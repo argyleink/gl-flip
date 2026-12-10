@@ -130,7 +130,11 @@ export class TexturePool {
     const slot = entry.texTo;
     const gl = this.gl;
 
-    if (this.supportsHtmlInCanvas && el.hasAttribute("drawable")) {
+    // HTML-in-Canvas can only snapshot `drawable` descendants of this canvas
+    // (WICG explainer: it throws for anything else). The fixed glass layer has no
+    // children, so page elements always take the raster path; live interactive
+    // content goes through DrawableSurface instead.
+    if (this.supportsHtmlInCanvas && el.hasAttribute("drawable") && el.parentElement?.closest("canvas") === this.canvas) {
       const { width, height } = this.canvas.getElementImageDefaultSize(el);
       const w = Math.max(1, Math.ceil(width));
       const h = Math.max(1, Math.ceil(height));
@@ -140,6 +144,7 @@ export class TexturePool {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       }
       gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width: w, height: h });
+      this._tier1Uploads = (this._tier1Uploads || 0) + 1;
     } else if (
       el instanceof HTMLImageElement ||
       el instanceof HTMLVideoElement ||
@@ -394,7 +399,8 @@ export class TexturePool {
       cachedElements: this.entries.size,
       vramMB: (this.totalBytes / (1024 * 1024)).toFixed(2),
       budgetMB: (this.maxBytes / (1024 * 1024)).toFixed(0),
-      tier: this.supportsHtmlInCanvas ? "Tier 1 (HTML-in-Canvas)" : "Tier 2 (WebGL2 Raster)",
+      // Only claim Tier 1 once an element really went through it
+      tier: this._tier1Uploads ? "Tier 1 (HTML-in-Canvas)" : "Tier 2 (WebGL2 Raster)",
     };
   }
 

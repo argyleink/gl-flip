@@ -6,6 +6,7 @@
   <title>GlFlip v4 — Minimalist WebGL2 FLIP & Physics Playground</title>
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./carousel.css" />
+  <link rel="stylesheet" href="./inputs.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -441,11 +442,99 @@
         <button class="pill" id="c3d-next" aria-label="Next plate">Next</button>
       </div>
     </section>
+
+    <!-- DEMO 8: Live form drawn through WebGL via HTML-in-Canvas -->
+    <section class="surface-section" aria-labelledby="form-flight-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">08 · HTML-in-Canvas Inputs</div>
+          <h2 id="form-flight-title">Form in Flight</h2>
+          <p class="subtitle">
+            A real form, painted into WebGL by the browser and warped by the shader, stays a real form.
+            Start typing, then press <span class="kbd">Alt</span>+<span class="kbd">&larr;</span><span class="kbd">&rarr;</span><span class="kbd">&uarr;</span><span class="kbd">&darr;</span>
+            or turn on <strong>Turbulence</strong>: value, caret, selection and focus ride along, even when a flight is interrupted.
+          </p>
+        </div>
+        <div class="surface-actions">
+          <button id="btn-turbulence" class="pill" aria-pressed="false">Turbulence</button>
+          <select id="form-flight-fx" aria-label="Form in Flight effect">
+            <option value="cloth|none" selected>Cloth</option>
+            <option value="jelly|none">Jelly</option>
+            <option value="perspective3d|glassSheen">Perspective + sheen</option>
+            <option value="cloth|holo">Cloth + holo</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="surface-stage" id="form-flight-stage">
+        <form class="surface-card form-card" id="form-flight-card" autocomplete="off">
+          <div class="form-card-head">
+            <span class="bento-title">Studio booking</span>
+            <span class="bento-meta" aria-hidden="true">Alt + arrows</span>
+          </div>
+          <label class="field">Name
+            <input name="name" type="text" placeholder="Type while it flies" spellcheck="false" />
+          </label>
+          <label class="field">Notes
+            <textarea name="notes" rows="3" spellcheck="false" placeholder="Select some text, then interrupt the flight"></textarea>
+          </label>
+          <div class="field-row">
+            <label class="field">Room
+              <select name="room">
+                <option>Live room</option>
+                <option>Booth B</option>
+                <option>Rooftop</option>
+              </select>
+            </label>
+            <label class="field">Hours <output name="hoursOut">3</output>
+              <input name="hours" type="range" min="1" max="8" value="3" />
+            </label>
+          </div>
+          <label class="check"><input name="engineer" type="checkbox" checked /> Bring an engineer</label>
+        </form>
+      </div>
+      <output class="surface-readout" id="form-flight-readout" aria-live="off"></output>
+    </section>
+
+    <!-- DEMO 9: Every keystroke kicks the spring -->
+    <section class="surface-section" aria-labelledby="jelly-keys-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">09 · HTML-in-Canvas Inputs</div>
+          <h2 id="jelly-keys-title">Keystroke Jelly</h2>
+          <p class="subtitle">
+            Every key you press kicks the editor's spring, so the text you are writing wobbles under the shader while you write it.
+            Flip <strong>Compact</strong> mid-sentence to morph it: the caret and selection don't move.
+          </p>
+        </div>
+      </div>
+
+      <div class="surface-stage jelly-stage" id="jelly-stage">
+        <div class="surface-card jelly-card" id="jelly-card">
+          <textarea class="jelly-text" rows="4" spellcheck="false" aria-label="Keystroke Jelly editor">Shaders on a live textarea. Keep typing.</textarea>
+          <div class="jelly-controls">
+            <fieldset class="seg" aria-label="Vertex effect">
+              <label><input type="radio" name="jelly-v" value="jelly" checked /> Jelly</label>
+              <label><input type="radio" name="jelly-v" value="cloth" /> Cloth</label>
+              <label><input type="radio" name="jelly-v" value="rubberBand" /> Rubber</label>
+            </fieldset>
+            <fieldset class="seg" aria-label="Fragment effect">
+              <label><input type="radio" name="jelly-f" value="none" checked /> Plain</label>
+              <label><input type="radio" name="jelly-f" value="holo" /> Holo</label>
+              <label><input type="radio" name="jelly-f" value="ripple" /> Ripple</label>
+            </fieldset>
+            <label class="check"><input type="checkbox" name="compact" /> Compact</label>
+          </div>
+        </div>
+      </div>
+      <output class="surface-readout" id="jelly-readout" aria-live="off"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
 
   <script type="module" src="./app.js"></script>
   <script type="module" src="./carousel.js"></script>
+  <script type="module" src="./inputs.js"></script>
 </body>
 </html>
