@@ -470,6 +470,22 @@ export class ShaderPipeline {
       uTexFrom: gl.getUniformLocation(entry.program, "uTexFrom"),
       uTexTo: gl.getUniformLocation(entry.program, "uTexTo"),
     };
+    // Bind immutable sampler units once on program link (avoids 2 uniform1i calls per draw)
+    gl.useProgram(entry.program);
+    if (entry.loc.uTexFrom !== null) gl.uniform1i(entry.loc.uTexFrom, 0);
+    if (entry.loc.uTexTo !== null) gl.uniform1i(entry.loc.uTexTo, 1);
+    // Per-program uniform shadow state for skipping redundant GL uniform writes
+    entry.state = {
+      resW: -1, resH: -1,
+      time: NaN,
+      blur: NaN,
+      vx: NaN, vy: NaN,
+      mix: NaN,
+      radius: NaN,
+      effect: NaN,
+      opacity: NaN,
+      shadowOn: true, // initialize zero-shadow on first draw
+    };
     entry.ready = true;
   }
 

@@ -200,15 +200,51 @@ function art(i, { fg, ac, bg }) {
 // Small critically-tunable spring (index units need tighter rest thresholds than the engine's)
 // --------------------------------------------------------------------------------------------
 class S {
-  constructor(v, k = 170, c = 24) { this.value = v; this.target = v; this.velocity = 0; this.k = k; this.c = c; }
-  step(dt) {
-    let r = dt;
-    while (r > 0) {
-      const h = Math.min(r, 0.008);
-      this.velocity += (-this.k * (this.value - this.target) - this.c * this.velocity) * h;
-      this.value += this.velocity * h;
-      r -= h;
+  constructor(v, k = 170, c = 24) {
+    this.value = v; this.target = v; this.velocity = 0; this.k = k; this.c = c;
+    const w0 = Math.sqrt(k);
+    const zeta = c / (2 * w0);
+    this._w0 = w0;
+    this._zw = zeta * w0;
+    this._under = zeta < 1 - 1e-5;
+    if (this._under) {
+      this._wd = w0 * Math.sqrt(1 - zeta * zeta);
+      this._invWd = 1 / this._wd;
+    } else if (zeta > 1 + 1e-5) {
+      const sq = Math.sqrt(zeta * zeta - 1);
+      this._r1 = -w0 * (zeta - sq);
+      this._r2 = -w0 * (zeta + sq);
+      this._invDr = 1 / (this._r1 - this._r2);
     }
+  }
+  step(dt) {
+    if (dt <= 0) return;
+    const u0 = this.value - this.target;
+    const v0 = this.velocity;
+    if (u0 === 0 && v0 === 0) return;
+    let u, v;
+    if (this._under) {
+      const wd = this._wd, zw = this._zw;
+      const decay = Math.exp(-zw * dt);
+      const cos = Math.cos(wd * dt), sin = Math.sin(wd * dt);
+      const b = (v0 + zw * u0) * this._invWd;
+      u = decay * (u0 * cos + b * sin);
+      v = decay * ((b * wd - u0 * zw) * cos - (u0 * wd + b * zw) * sin);
+    } else if (this._r1 !== undefined) {
+      const c1 = (v0 - this._r2 * u0) * this._invDr;
+      const c2 = u0 - c1;
+      const e1 = Math.exp(this._r1 * dt), e2 = Math.exp(this._r2 * dt);
+      u = c1 * e1 + c2 * e2;
+      v = c1 * this._r1 * e1 + c2 * this._r2 * e2;
+    } else {
+      const w0 = this._w0;
+      const decay = Math.exp(-w0 * dt);
+      const b = v0 + w0 * u0;
+      u = decay * (u0 + b * dt);
+      v = decay * (v0 - b * w0 * dt);
+    }
+    this.value = this.target + u;
+    this.velocity = v;
   }
   snap(v) { this.value = this.target = v; this.velocity = 0; }
   resting(eps) { return Math.abs(this.value - this.target) < eps && Math.abs(this.velocity) < eps * 4; }
@@ -252,8 +288,16 @@ const clampPos = (p) => Math.max(0, Math.min(st.slots - 1, p));
 // enough times that no fling can reach an end, and is silently re-centred by whole laps
 // (no visual change) whenever a scroll ends far from the middle.
 // --------------------------------------------------------------------------------------------
-const LOOP_SPAN_PX = 160000;
+const LOOP_SPAN_PX = 80000;
 let railKey = "";
+let stageRectDirty = true;
+function getStageRect() {
+  if (stageRectDirty || !st.stageRect) {
+    st.stageRect = stage.getBoundingClientRect();
+    stageRectDirty = false;
+  }
+  return st.stageRect;
+}
 function layoutRail(keep = settling()) {
   const vw = stage.clientWidth || innerWidth;
   const p = pitch();
@@ -267,10 +311,23 @@ function layoutRail(keep = settling()) {
   st.loopBase = st.loop ? ((laps - 1) / 2) * st.n : 0;
   root.style.setProperty("--c3d-vw", `${vw}px`);
   rail.style.width = `${vw + (st.slots - 1) * p}px`;
-  while (snaps.children.length < st.slots) snaps.appendChild(document.createElement("i"));
-  while (snaps.children.length > st.slots) snaps.lastChild.remove();
   const half = vw / 2 - 0.5;
-  for (let k = 0; k < st.slots; k++) snaps.children[k].style.left = `${half + k * p}px`;
+  const existing = snaps.children.length;
+  // Batch new snap markers in one DocumentFragment instead of N live appends
+  if (existing < st.slots) {
+    const frag = document.createDocumentFragment();
+    for (let k = existing; k < st.slots; k++) {
+      const marker = document.createElement("i");
+      marker.style.left = `${half + k * p}px`;
+      frag.appendChild(marker);
+    }
+    for (let k = 0; k < existing; k++) snaps.children[k].style.left = `${half + k * p}px`;
+    snaps.appendChild(frag);
+  } else {
+    while (snaps.children.length > st.slots) snaps.lastChild.remove();
+    for (let k = 0; k < st.slots; k++) snaps.children[k].style.left = `${half + k * p}px`;
+  }
+  stageRectDirty = true;
   // Keep the same plate (and fraction) in view across pitch, width, count and loop changes
   cancelFling();
   st.target = null;
@@ -299,31 +356,60 @@ const drumR = (curve) => {
   return r + (1 - curve) * (1 - curve) * 7000;
 };
 
-// JS mirror of the shader's card-centre position (DOM hit targets, CSS fallback, draw order)
-function modeCenter(mode, off, sv) {
+// JS mirror of the shader's card-centre position (zero per-frame allocations)
+const _mA = { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
+const _mB = { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
+const _pOut = { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
+const _relScratch = new Float64Array(32);
+
+function modeCenterInto(out, mode, off, sv, dR, vw) {
   const c = st.curve;
   switch (mode) {
-    case 0: { const R = drumR(c), th = off / R; return { x: R * Math.sin(th), y: 0, z: R * (Math.cos(th) - 1), ry: th, rx: 0 }; }
-    case 1: {
-      const R = 9000 + (Math.max(innerWidth * 0.62, st.W * 1.7) - 9000) * c;
-      const th = Math.max(-1.25, Math.min(1.25, off / R));
-      return { x: R * Math.sin(th), y: 0, z: R * (1 - Math.cos(th)) * 0.8 - 160 * c, ry: -th, rx: 0 };
+    case 0: {
+      const th = off / dR;
+      out.x = dR * Math.sin(th); out.y = 0; out.z = dR * (Math.cos(th) - 1); out.ry = th; out.rx = 0;
+      return;
     }
-    case 2: return { x: off, y: 0, z: -Math.abs(off) * 0.1 * c, ry: 0, rx: off * (0.0012 * c + sv * 0.0024) };
+    case 1: {
+      const R = 9000 + (Math.max(vw * 0.62, st.W * 1.7) - 9000) * c;
+      const th = Math.max(-1.25, Math.min(1.25, off / R));
+      out.x = R * Math.sin(th); out.y = 0; out.z = R * (1 - Math.cos(th)) * 0.8 - 160 * c; out.ry = -th; out.rx = 0;
+      return;
+    }
+    case 2:
+      out.x = off; out.y = 0; out.z = -Math.abs(off) * 0.1 * c; out.ry = 0; out.rx = off * (0.0012 * c + sv * 0.0024);
+      return;
     case 3: {
       const ph = (off * 2 * Math.PI) / (st.W * 3.6) + sv * 1.4, A = 170 * c + Math.abs(sv) * 110;
-      return { x: off, y: A * 0.42 * Math.sin(ph), z: A * (Math.cos(ph) - 1), ry: 0, rx: 0 };
+      out.x = off; out.y = A * 0.42 * Math.sin(ph); out.z = A * (Math.cos(ph) - 1); out.ry = 0; out.rx = 0;
+      return;
     }
-    default: { const a = Math.min(1.3, c + Math.abs(sv) * 0.55); return { x: off, y: 0, z: (st.W / 2) * Math.sin(a) * 0.5, ry: 0, rx: 0 }; }
+    default: {
+      const a = Math.min(1.3, c + Math.abs(sv) * 0.55);
+      out.x = off; out.y = 0; out.z = (st.W / 2) * Math.sin(a) * 0.5; out.ry = 0; out.rx = 0;
+      return;
+    }
   }
 }
-function centerOf(off, focus, sv) {
-  const a = modeCenter(st.modeFrom, off, sv), b = modeCenter(st.mode, off, sv), t = st.blend.value;
-  const m = (k) => a[k] + (b[k] - a[k]) * t;
-  const p = { x: m("x"), y: m("y"), z: m("z"), ry: m("ry"), rx: m("rx") };
-  p.x += (off - p.x) * focus * 0.88; p.y *= 1 - focus * 0.88; p.z = p.z * (1 - focus * 0.88) + focus * 120 + Math.abs(sv) * 80;
-  p.ry *= 1 - focus; p.rx *= 1 - focus;
-  return p;
+function centerOfInto(out, off, focus, sv, dR, vw) {
+  const t = st.blend.value;
+  if (t >= 0.999) {
+    modeCenterInto(out, st.mode, off, sv, dR, vw);
+  } else {
+    modeCenterInto(_mA, st.modeFrom, off, sv, dR, vw);
+    modeCenterInto(_mB, st.mode, off, sv, dR, vw);
+    out.x = _mA.x + (_mB.x - _mA.x) * t;
+    out.y = _mA.y + (_mB.y - _mA.y) * t;
+    out.z = _mA.z + (_mB.z - _mA.z) * t;
+    out.ry = _mA.ry + (_mB.ry - _mA.ry) * t;
+    out.rx = _mA.rx + (_mB.rx - _mA.rx) * t;
+  }
+  const f88 = focus * 0.88;
+  out.x += (off - out.x) * f88;
+  out.y *= 1 - f88;
+  out.z = out.z * (1 - f88) + focus * 120 + Math.abs(sv) * 80;
+  out.ry *= 1 - focus;
+  out.rx *= 1 - focus;
 }
 
 // --------------------------------------------------------------------------------------------
@@ -344,6 +430,7 @@ function makeBody(card) {
 function build() {
   for (const c of st.cards) { if (c.track) flip.release(c.el); c.el.remove(); }
   st.cards = [];
+  const frag = document.createDocumentFragment();
   for (let i = 0; i < st.n; i++) {
     const [name, tone, blurb] = PLATES[i % PLATES.length];
     const el = document.createElement("article");
@@ -358,11 +445,17 @@ function build() {
       <div class="c3d-meta"><span>PLATE ${num}</span><span>FORM STUDY</span></div>
       <div class="c3d-body">${art(i, TONE[tone])}<p class="c3d-detail">${blurb} Edition of 40, screen printed on 300gsm cotton.</p></div>
       <div class="c3d-foot"><h3>${name}</h3><span class="c3d-num">${num}</span></div>`;
-    track.appendChild(el);
-    const card = { el, i, name, open: false, w: new S(st.W, 210, 26), mix: new S(1, 160, 24), track: null, params: new Float32Array(8), body: null };
+    frag.appendChild(el);
+    const card = {
+      el, i, name, open: false,
+      w: new S(st.W, 210, 26), mix: new S(1, 160, 24),
+      track: null, params: new Float32Array(8), body: null,
+      _lastW: -1, _lastZ: -99999, _lastTx: NaN, _lastTy: NaN, _lastTz: NaN, _lastRx: NaN, _lastRy: NaN,
+    };
     card.body = makeBody(card);
     st.cards.push(card);
   }
+  track.appendChild(frag);
   st.lastIndex = -1;
   applyRenderMode(true);
 }
@@ -395,7 +488,15 @@ function setMode(want, force) {
   if (want === "gl") {
     for (const c of st.cards) {
       if (!c.track || flip.active.get(c.el) !== c.track) {
-        c.track = flip.drive(c.el, c.body, { vertexEffect: "c3d", fragmentEffect: "c3d", params: c.params, cull: false, zIndex: 2 });
+        c.track = flip.drive(c.el, c.body, {
+          vertexEffect: "c3d",
+          fragmentEffect: "c3d",
+          params: c.params,
+          cull: false,
+          zIndex: 2,
+          lazy: true,
+          upgrade: false,
+        });
       }
     }
   } else {
@@ -448,60 +549,112 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
   st.speed += (rawSpeed - st.speed) * Math.min(1, fdt * 14);
   if (Math.abs(st.speed) < 0.5 && Math.abs(rawSpeed) < 0.5) st.speed = 0;
 
-  const r = stage.getBoundingClientRect();
-  st.stageRect = r;
+  const r = getStageRect();
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;
+  const vw = r.width || innerWidth;
   const sv = Math.max(-1, Math.min(1, st.speed / 2400));
   const calm = 1 - Math.min(1, Math.abs(st.speed) / (pitch() * 3.2));
   const flat = st.renderMode === "flat";
+  const isCss = st.renderMode === "css";
   const focusEl = document.activeElement;
-  const ringOn = focusEl && focusEl.classList?.contains("c3d-card") && focusEl.matches(":focus-visible");
+  const ringOn = Boolean(focusEl && focusEl.classList?.contains("c3d-card") && focusEl.matches(":focus-visible"));
+  const pPitch = pitch();
+  const dR = drumR(st.curve);
+  const modePacked = st.modeFrom * 8 + st.mode;
+  const blendVal = st.blend.value;
+  const halfBand = r.height / 2;
+  const cards = st.cards;
+  const nCards = cards.length;
+  const pool = flip.glass.isWebGL2 ? flip.glass.pool : null;
 
-  // Relative slot of each card; the open card pushes its neighbours aside
-  const rel = st.cards.map((c) => wrap(c.i - st.pos));
-  let uploads = 0;
-  st.cards.forEach((c, k) => {
+  // Relative slot of each card; check once if any card is expanded to skip O(N^2) work at rest
+  let anyExpanded = false;
+  for (let k = 0; k < nCards; k++) {
+    const c = cards[k];
     c.w.step(dt);
     c.mix.step(dt);
-    let off = rel[k] * pitch();
-    for (const o of st.cards) {
-      if (o === c) continue;
-      const extra = o.w.value - st.W;
-      if (extra > 0.5) off += Math.sign(rel[k] - rel[o.i]) * extra / 2;
+    _relScratch[k] = wrap(c.i - st.pos);
+    if (c.w.value - st.W > 0.5) anyExpanded = true;
+  }
+
+  let uploads = 0;
+  for (let k = 0; k < nCards; k++) {
+    const c = cards[k];
+    const relK = _relScratch[k];
+    let off = relK * pPitch;
+    if (anyExpanded) {
+      for (let j = 0; j < nCards; j++) {
+        if (j === k) continue;
+        const extra = cards[j].w.value - st.W;
+        if (extra > 0.5) off += Math.sign(relK - _relScratch[j]) * extra * 0.5;
+      }
     }
-    const d = Math.abs(rel[k]);
+    const d = Math.abs(relK);
     const focus = flat ? 0 : Math.max(0, 1 - d * 1.35) ** 2 * calm;
     const w = c.w.value;
-    const p = flat ? { x: off, y: 0, z: 0, ry: 0, rx: 0 } : centerOf(off, focus, sv);
-    const persp = FOV / Math.max(100, FOV - p.z);
+    if (flat) {
+      _pOut.x = off; _pOut.y = 0; _pOut.z = 0; _pOut.ry = 0; _pOut.rx = 0;
+    } else {
+      centerOfInto(_pOut, off, focus, sv, dR, vw);
+    }
+    const px = _pOut.x, py = _pOut.y, pz = _pOut.z, pry = _pOut.ry, prx = _pOut.rx;
+    const persp = FOV / Math.max(100, FOV - pz);
     const ring = ringOn && focusEl === c.el;
 
-    // DOM card: hit target / a11y everywhere; the visible card in css + flat modes
-    const sx = r.width / 2 - w / 2;
-    if (st.renderMode === "css") {
-      c.el.style.transform = `translate3d(${(sx + p.x).toFixed(2)}px, ${p.y.toFixed(2)}px, ${p.z.toFixed(2)}px) rotateY(${p.ry.toFixed(4)}rad) rotateX(${(-p.rx).toFixed(4)}rad)`;
-      c.el.style.zIndex = String(Math.round(1000 + p.z));
-    } else {
-      c.el.style.transform = `translate3d(${(sx + p.x * persp).toFixed(2)}px, ${(p.y * persp).toFixed(2)}px, 0)`;
-      c.el.style.zIndex = String(Math.round(1000 + p.z));
+    // Viewport culling in GL mode: skip offscreen cards horizontally (drum back-faces stay inside [0..vw])
+    const screenCx = cx + px * persp;
+    const halfSpan = w * 0.72 * persp + 60;
+    const onScreen = st.visible && pz > -9000 && screenCx + halfSpan >= 0 && screenCx - halfSpan <= vw;
+
+    // Only write DOM styles when values actually changed (avoids forcing style/layout on all 16 cards per frame)
+    const desiredW = c.track ? c.w.target : w;
+    if (Math.abs(desiredW - c._lastW) > 0.05) {
+      c._lastW = desiredW;
+      c.el.style.width = `${desiredW.toFixed(2)}px`;
     }
-    // GL mode: DOM jumps to its final width (raster source); the glass animates the morph
-    c.el.style.width = `${(c.track ? c.w.target : w).toFixed(2)}px`;
+    if (onScreen || isCss || flat) {
+      const sx = r.width * 0.5 - w * 0.5;
+      const zInt = Math.round(1000 + pz);
+      if (zInt !== c._lastZ) {
+        c._lastZ = zInt;
+        c.el.style.zIndex = String(zInt);
+      }
+      if (isCss) {
+        const tx = sx + px;
+        if (Math.abs(tx - c._lastTx) > 0.1 || Math.abs(py - c._lastTy) > 0.1 || Math.abs(pz - c._lastTz) > 0.1 || Math.abs(pry - c._lastRy) > 0.0005 || Math.abs(prx - c._lastRx) > 0.0005) {
+          c._lastTx = tx; c._lastTy = py; c._lastTz = pz; c._lastRy = pry; c._lastRx = prx;
+          c.el.style.transform = `translate3d(${tx.toFixed(2)}px, ${py.toFixed(2)}px, ${pz.toFixed(2)}px) rotateY(${pry.toFixed(4)}rad) rotateX(${(-prx).toFixed(4)}rad)`;
+        }
+      } else {
+        const tx = sx + px * persp;
+        const ty = py * persp;
+        if (Math.abs(tx - c._lastTx) > 0.25 || Math.abs(ty - c._lastTy) > 0.25) {
+          c._lastTx = tx; c._lastTy = ty;
+          c.el.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
+        }
+      }
+    }
 
     if (c.track) {
       const cur = c.body.current;
-      cur.x = cx - w / 2; cur.y = cy - st.H / 2; cur.w = w; cur.h = st.H;
+      cur.x = cx - w * 0.5; cur.y = cy - st.H * 0.5; cur.w = w; cur.h = st.H;
       c.body.velocity.vx = st.speed;
-      c.params[0] = off; c.params[1] = focus + (ring ? 2 : 0); c.params[2] = st.speed; c.params[3] = st.curve;
-      c.params[4] = st.modeFrom * 8 + st.mode; c.params[5] = st.blend.value; c.params[6] = drumR(st.curve); c.params[7] = r.height / 2;
-      c.track.zIndex = 2 + (p.z + 6000) / 12000;
-      c.track.visible = st.visible && (p.z > -9000);
-      // Lazily re-raster cards whose DOM changed (resize, size slider), a few per frame
-      const entry = flip.glass.pool.entries.get(c.el);
-      if (entry && entry.dirty && uploads < 4) { flip.glass.pool.upload(c.el); uploads++; }
+      const params = c.params;
+      params[0] = off; params[1] = focus + (ring ? 2 : 0); params[2] = st.speed; params[3] = st.curve;
+      params[4] = modePacked; params[5] = blendVal; params[6] = dR; params[7] = halfBand;
+      c.track.zIndex = 2 + (pz + 6000) / 12000;
+      c.track.visible = onScreen;
+      // Lazily rasterize visible cards first (or dirty ones), capped per frame to prevent spikes
+      if (pool && onScreen) {
+        const entry = pool.entries.get(c.el);
+        if (entry && (entry.dirty || entry.texTo.w <= 1) && uploads < 4) {
+          pool.upload(c.el, { upgrade: false });
+          uploads++;
+        }
+      }
     }
-  });
+  }
 
   const idx = activeIndex();
   if (idx !== st.lastIndex) {
@@ -519,7 +672,10 @@ function worldResting() {
   if (st.moved || Math.abs(st.speed) > 0.5 || !st.blend.resting(0.002)) return false;
   for (const c of st.cards) {
     if (!c.w.resting(0.2) || !c.mix.resting(0.003)) return false;
-    if (c.track) { const e = flip.glass.pool.entries.get(c.el); if (e && e.dirty) return false; }
+    if (c.track && c.track.visible) {
+      const e = flip.glass.pool.entries.get(c.el);
+      if (e && (e.dirty || e.texTo.w <= 1)) return false;
+    }
   }
   return true;
 }
@@ -554,8 +710,9 @@ function setOpen(card, open) {
   card.el.classList.toggle("is-open", open);
   card.el.setAttribute("aria-expanded", String(open));
   if (card.track && pool) {
-    card.el.style.width = `${open ? st.openW : st.W}px`;
-    pool.upload(card.el, { force: true }); // new face (at final width) becomes texTo
+    card._lastW = open ? st.openW : st.W;
+    card.el.style.width = `${card._lastW.toFixed(2)}px`;
+    pool.upload(card.el, { force: true, upgrade: false }); // new face (at final width) becomes texTo
     card.mix.snap(0);
     card.mix.target = 1;
   }
@@ -708,6 +865,7 @@ setInterval(() => {
 
 new IntersectionObserver(([entry]) => {
   st.visible = entry.isIntersecting;
+  stageRectDirty = true;
   for (const c of st.cards) if (c.track) c.track.visible = st.visible;
   if (st.visible) kick(); else flip.wake(); // one more frame clears the glass
 }, { rootMargin: "80px" }).observe(stage);
@@ -782,7 +940,11 @@ ui.snap.addEventListener("change", applySnap);
 // Reduced motion can flip at runtime (OS setting or the toolbar override button)
 matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => queueMicrotask(() => applyRenderMode()));
 $("btn-reduced")?.addEventListener("click", () => queueMicrotask(() => applyRenderMode()));
-addEventListener("resize", () => { readSizes(); kick(); }, { passive: true });
+addEventListener("scroll", () => { stageRectDirty = true; if (st.visible) kick(); }, { passive: true });
+addEventListener("resize", () => { stageRectDirty = true; readSizes(); kick(); }, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => { stageRectDirty = true; if (st.visible) kick(); }, { passive: true });
+}
 
 // --------------------------------------------------------------------------------------------
 // Boot

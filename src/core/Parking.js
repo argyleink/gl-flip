@@ -45,7 +45,9 @@ const FINGERPRINT = [
   "padding-left", "border-top-width", "border-top-color", "border-left-width",
   "opacity", "text-transform", "gap", "flex-direction", "grid-template-columns",
 ];
-const FINGERPRINT_MAX_NODES = 40;
+const FINGERPRINT_MAX_NODES = 24;
+
+const LAYOUT_SKIP_VALS = new Set(["", "0px", "auto", "none", "normal", "baseline", "0"]);
 
 const UNCLONABLE = /^(video|audio|iframe|canvas|object|embed|frame|frameset|portal|dialog)$/;
 const UNCLONABLE_SEL = "video, audio, iframe, canvas, object, embed, frame, dialog";
@@ -206,6 +208,10 @@ export class Parking {
     const jobs = [];
 
     // 1. Reads (layout is already clean: the caller just measured)
+    // Cache body's inherited styles once per batch so we only copy properties that actually differ
+    const bodyCs = getComputedStyle(document.body);
+    const bodyInherited = INHERITED.map((p) => bodyCs.getPropertyValue(p));
+
     for (const el of els) {
       if (this.records.has(el)) continue;
       if (!this.canTry(el)) { rejected.add(el); continue; }
@@ -219,17 +225,34 @@ export class Parking {
       const v = this._verdicts.get(el);
       const verify = !v || v.sig !== el.className;
       const box = el.getBoundingClientRect();
+      const position = cs.position;
+      const outOfFlow = position === "absolute" || position === "fixed";
+      const inherited = [];
+      for (let i = 0; i < INHERITED.length; i++) {
+        const p = INHERITED[i];
+        const val = cs.getPropertyValue(p);
+        if (val && val !== bodyInherited[i]) inherited.push([p, val]);
+      }
+      const layout = outOfFlow ? null : [];
+      if (layout) {
+        for (let i = 0; i < LAYOUT_COPY.length; i++) {
+          const p = LAYOUT_COPY[i];
+          const val = cs.getPropertyValue(p);
+          if (val && !LAYOUT_SKIP_VALS.has(val)) layout.push([p, val]);
+        }
+      }
       jobs.push({
         el,
         cs,
         display,
         size: this._borderBoxSize(el, cs),
         rect: box,
-        position: cs.position,
+        position,
+        outOfFlow,
         transformed: cs.transform !== "none" || cs.translate !== "none" || cs.scale !== "none" || cs.rotate !== "none",
         pointerEvents: cs.pointerEvents,
-        inherited: INHERITED.map((p) => [p, cs.getPropertyValue(p)]),
-        layout: LAYOUT_COPY.map((p) => [p, cs.getPropertyValue(p)]),
+        inherited,
+        layout,
         before: verify ? this._fingerprint(el) : null,
       });
     }
@@ -320,7 +343,7 @@ export class Parking {
     s.setProperty("padding", "0", "important");
     s.setProperty("border", "0", "important");
     s.setProperty("pointer-events", "none", "important");
-    for (const [p, v] of job.layout) s.setProperty(p, v, "important");
+    if (job.layout) for (const [p, v] of job.layout) s.setProperty(p, v, "important");
     if (job.position === "relative" || job.position === "sticky") {
       s.setProperty("position", "relative", "important");
     }
@@ -453,18 +476,24 @@ export class Parking {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let node = root;
     let n = 0;
+    const fLen = FINGERPRINT.length;
     while (node && n < FINGERPRINT_MAX_NODES) {
       const cs = getComputedStyle(node);
-      const vals = FINGERPRINT.map((p) => {
+      const vals = new Array(node === root ? fLen : fLen + 4);
+      for (let i = 0; i < fLen; i++) {
+        const p = FINGERPRINT[i];
         const v = cs.getPropertyValue(p);
         // The canvas blockifies its children: inline-flex parks as flex, etc.
-        return node === root && p === "display" ? v.replace(/^inline-/, "") : v;
-      });
+        vals[i] = node === root && p === "display" ? v.replace(/^inline-/, "") : v;
+      }
       if (node !== root) {
         const b = node.getBoundingClientRect();
-        vals.push(Math.round(b.left - rootBox.left), Math.round(b.top - rootBox.top), Math.round(b.width), Math.round(b.height));
+        vals[fLen] = Math.round(b.left - rootBox.left);
+        vals[fLen + 1] = Math.round(b.top - rootBox.top);
+        vals[fLen + 2] = Math.round(b.width);
+        vals[fLen + 3] = Math.round(b.height);
       }
-      out.push(vals.join("|"));
+      out.push(vals);
       node = walker.nextNode();
       n++;
     }
@@ -474,14 +503,12 @@ export class Parking {
   _diff(a, b) {
     if (a.length !== b.length) return "subtree changed";
     for (let i = 0; i < a.length; i++) {
-      if (a[i] !== b[i]) {
-        const pa = a[i].split("|");
-        const pb = b[i].split("|");
-        for (let k = 0; k < pa.length; k++) {
-          if (pa[k] !== pb[k]) {
-            const prop = FINGERPRINT[k] || ["left", "top", "width", "height"][k - FINGERPRINT.length];
-            return `node ${i} ${prop}: ${pa[k]} -> ${pb[k]}`;
-          }
+      const pa = a[i];
+      const pb = b[i];
+      for (let k = 0; k < pa.length; k++) {
+        if (pa[k] !== pb[k]) {
+          const prop = FINGERPRINT[k] || ["left", "top", "width", "height"][k - FINGERPRINT.length];
+          return `node ${i} ${prop}: ${pa[k]} -> ${pb[k]}`;
         }
       }
     }

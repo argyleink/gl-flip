@@ -29,6 +29,22 @@ const FO_HTML_PROPS = [
   "-webkit-font-smoothing", "font-optical-sizing",
 ];
 
+// Leaf HTML elements with no child nodes skip text/font/flex-container/grid-container properties
+const FO_LEAF_PROPS = [
+  "display", "position", "top", "right", "bottom", "left",
+  "width", "height", "min-width", "min-height", "max-width", "max-height",
+  "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "align-self", "flex-grow", "flex-shrink", "flex-basis",
+  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end",
+  "background-color", "background-image", "opacity", "visibility",
+  "border-top-width", "border-top-style", "border-top-color",
+  "border-right-width", "border-right-style", "border-right-color",
+  "border-bottom-width", "border-bottom-style", "border-bottom-color",
+  "border-left-width", "border-left-style", "border-left-color",
+  "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+];
+
 const FO_SVG_PROPS = [
   "display", "width", "height", "opacity", "color", "flex-shrink",
   "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
@@ -46,6 +62,8 @@ function applyTextTransform(str, transform) {
   return str;
 }
 
+const IS_WEBKIT = typeof navigator !== "undefined" && navigator.vendor === "Apple Computer, Inc.";
+
 export class TexturePool {
   constructor(gl, canvas, { maxBytes = 128 * 1024 * 1024 } = {}) {
     this.gl = gl;
@@ -54,11 +72,15 @@ export class TexturePool {
     this.totalBytes = 0;
 
     this._scratchCanvas = document.createElement("canvas");
-    this._scratchCtx = this._scratchCanvas.getContext("2d");
+    // WebKit (Safari/iOS) uploads CPU-backed 2D canvases to WebGL ~4x faster (avoids Metal
+    // IOSurface sync stall); Blink (Chrome) uploads GPU-backed 2D canvases via zero-copy (~0.01ms).
+    this._scratchCtx = this._scratchCanvas.getContext("2d", IS_WEBKIT ? { willReadFrequently: true } : undefined);
     this._copyFbo = gl.createFramebuffer();
     this._textRange = document.createRange();
     this._fontMetricsCache = new Map();
     this._foreignObjectSupported = typeof XMLSerializer !== "undefined";
+    this._foQueue = [];
+    this._foTimer = 0;
     this._disposed = false;
 
     // Ensure premultiplied alpha uploads match premultiplied WebGL blending
@@ -112,8 +134,12 @@ export class TexturePool {
     return { texture, w: 1, h: 1, bytes: 4 };
   }
 
-  register(el) {
-    if (this.entries.has(el)) return this.entries.get(el);
+  register(el, { upgrade = true } = {}) {
+    const existing = this.entries.get(el);
+    if (existing) {
+      if (!upgrade) existing.noUpgrade = true;
+      return existing;
+    }
     const mo = new MutationObserver(() => {
       this.markDirty(el);
       this.onMutate?.(el);
@@ -126,17 +152,19 @@ export class TexturePool {
       characterData: true,
     });
     const entry = {
-      texFrom: this._createSlot(),
+      // Lazily allocate texFrom only when a crossfade snapshot is actually needed
+      texFrom: null,
       texTo: this._createSlot(),
       dirty: true,
       version: 0,
       lastCssW: 0,
       lastCssH: 0,
+      noUpgrade: !upgrade,
       lastUsed: performance.now(),
       mo,
     };
     this.entries.set(el, entry);
-    this.totalBytes += 8;
+    this.totalBytes += 4;
     this._resizeObserver.observe(el);
     this._intersectionObserver.observe(el);
     return entry;
@@ -148,9 +176,12 @@ export class TexturePool {
     this._resizeObserver.unobserve(el);
     this._intersectionObserver.unobserve(el);
     if (entry.mo) entry.mo.disconnect();
-    this.gl.deleteTexture(entry.texFrom.texture);
+    if (entry.texFrom) {
+      this.gl.deleteTexture(entry.texFrom.texture);
+      this.totalBytes -= entry.texFrom.bytes;
+    }
     this.gl.deleteTexture(entry.texTo.texture);
-    this.totalBytes -= entry.texFrom.bytes + entry.texTo.bytes;
+    this.totalBytes -= entry.texTo.bytes;
     this.entries.delete(el);
   }
 
@@ -174,6 +205,10 @@ export class TexturePool {
   snapshotToFrom(el) {
     const entry = this.register(el);
     if (entry.texTo.w > 1) {
+      if (!entry.texFrom) {
+        entry.texFrom = this._createSlot();
+        this.totalBytes += 4;
+      }
       this._copySlot(entry.texTo, entry.texFrom);
     }
     entry.lastUsed = performance.now();
@@ -183,7 +218,7 @@ export class TexturePool {
     const run = () => {
       const entry = this.entries.get(el);
       // Parked (HTML-in-Canvas) entries never need the rasterizer
-      if (entry && entry.dirty && !entry.hic) this.upload(el);
+      if (entry && entry.dirty && !entry.hic) this.upload(el, { upgrade: !entry.noUpgrade });
     };
     if ("requestIdleCallback" in window) {
       requestIdleCallback(run, { timeout: 400 });
@@ -244,8 +279,8 @@ export class TexturePool {
     return Boolean(entry && !entry.dirty && entry.texTo.w > 1);
   }
 
-  upload(el, { force = false, raster = false } = {}) {
-    const entry = this.register(el);
+  upload(el, { force = false, raster = false, upgrade = true } = {}) {
+    const entry = this.register(el, { upgrade });
     entry.lastUsed = performance.now();
     if (!entry.dirty && !force && entry.texTo.w > 1) return entry;
 
@@ -272,7 +307,17 @@ export class TexturePool {
       const t0 = performance.now();
       entry.version++;
       const version = entry.version;
-      const { canvas: bitmap, width, height, cssW, cssH } = this._rasterizeDomCard(el);
+      const willUpgrade =
+        upgrade &&
+        !entry.noUpgrade &&
+        this._foreignObjectSupported &&
+        !el.querySelector("img, video, canvas, iframe, object, embed");
+      // When an async native-DPR foreignObject upgrade will replace this frame-0 snapshot in ~16ms,
+      // cap the synchronous frame-0 raster at 1.5x DPR to slash initial click blocking latency.
+      const rasterDpr = willUpgrade
+        ? Math.min(window.devicePixelRatio || 1, 1.5)
+        : Math.min(window.devicePixelRatio || 1, 2);
+      const { canvas: bitmap, width, height, cssW, cssH } = this._rasterizeDomCard(el, rasterDpr);
       entry.lastCssW = cssW;
       entry.lastCssH = cssH;
       this.stats.rasterUploads++;
@@ -285,14 +330,10 @@ export class TexturePool {
       }
       // Drain mutation records already reflected in this upload so MO doesn't re-dirty or cancel FO upgrade
       if (entry.mo) entry.mo.takeRecords();
-      if (this._foreignObjectSupported && !el.querySelector("img, video, canvas, iframe, object, embed")) {
+      if (willUpgrade) {
         this._scheduleForeignObjectUpgrade(el, entry, version);
       }
       this.stats.rasterMs += performance.now() - t0;
-    }
-
-    if (entry.texFrom.w === 1 && entry.texFrom.h === 1 && slot.w > 1) {
-      this._copySlot(slot, entry.texFrom);
     }
 
     entry.dirty = false;
@@ -326,148 +367,180 @@ export class TexturePool {
 
     for (const [el, entry] of sorted) {
       if (this.totalBytes <= this.maxBytes * 0.8) break;
-      this.gl.deleteTexture(entry.texFrom.texture);
+      if (entry.texFrom) {
+        this.gl.deleteTexture(entry.texFrom.texture);
+        this.totalBytes -= entry.texFrom.bytes;
+        entry.texFrom = null;
+      }
       this.gl.deleteTexture(entry.texTo.texture);
-      this.totalBytes -= entry.texFrom.bytes + entry.texTo.bytes;
-      entry.texFrom = this._createSlot();
+      this.totalBytes -= entry.texTo.bytes;
       entry.texTo = this._createSlot();
       entry.dirty = true;
-      this.totalBytes += 8;
+      this.totalBytes += 4;
     }
   }
 
   /**
-   * Async native-DOM SVG <foreignObject> texture upgrade:
-   * - Runs off the click stack after synchronous Canvas2D Frame-0 upload (0ms added click latency)
-   * - Preserves Safari/iOS CoreText -webkit-font-smoothing, optical sizing, kerning, and native DPR (up to 3x)
-   * - Eliminates text aliasing/weight shift when settling from WebGL back to live DOM
+   * Paced async native-DOM SVG <foreignObject> texture upgrade:
+   * - Serializes at most 1 element per frame/idle slice so multi-card transitions never spike Frame 1
+   * - Decodes SVG off-thread via img.decode() when supported before canvas/WebGL upload
+   * - Preserves Safari/iOS CoreText -webkit-font-smoothing, optical sizing, kerning, and native DPR
    */
   _scheduleForeignObjectUpgrade(el, entry, version) {
-    setTimeout(() => {
-      if (this._disposed || !this._foreignObjectSupported) return;
-      if (this.entries.get(el) !== entry || entry.version !== version || !el.isConnected) return;
-      // Parked (HTML-in-Canvas) elements get real paint snapshots instead
-      if (el.parentElement === this.canvas) return;
-      if (this.gl.isContextLost()) return;
+    this._foQueue.push({ el, entry, version });
+    if (!this._foTimer) this._pumpForeignObjectQueue();
+  }
 
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return;
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      const cssW = rect.width;
-      const cssH = rect.height;
-      const targetW = Math.max(1, Math.round(cssW * dpr));
-      const targetH = Math.max(1, Math.round(cssH * dpr));
-
-      const rootCs = getComputedStyle(el);
-      const gradAttr = el.dataset.glGrad;
-      const fullBleedBg = gradAttr
-        ? `linear-gradient(135deg, ${gradAttr})`
-        : (rootCs.backgroundColor && rootCs.backgroundColor !== "rgba(0, 0, 0, 0)"
-            ? rootCs.backgroundColor
-            : "#ffffff");
-
-      const cloneNodeWithStyles = (orig, isRoot, inSvg) => {
-        if (orig.nodeType === Node.TEXT_NODE) return document.createTextNode(orig.textContent);
-        if (orig.nodeType !== Node.ELEMENT_NODE) return null;
-
-        const isSvgEl = inSvg || orig.tagName === "svg" || orig.tagName === "SVG";
-        const clone = orig.cloneNode(false);
-        const cs = getComputedStyle(orig);
-        if (cs.display === "none") return null;
-
-        const props = isSvgEl ? FO_SVG_PROPS : FO_HTML_PROPS;
-        let css = "";
-        for (let i = 0; i < props.length; i++) {
-          const p = props[i];
-          const v = cs.getPropertyValue(p);
-          if (!v) continue;
-          if (FO_SKIP_VALS.has(v)) {
-            if (p !== "white-space" && p !== "letter-spacing" && p !== "line-height" && p !== "text-transform") continue;
-          }
-          if (!isSvgEl && p === "flex-shrink" && v === "1") continue;
-          if (!isSvgEl && p === "flex-grow" && v === "0") continue;
-          if (!isSvgEl && p === "opacity" && v === "1") continue;
-          css += `${p}:${v};`;
+  _pumpForeignObjectQueue() {
+    this._foTimer = setTimeout(() => {
+      this._foTimer = 0;
+      if (this._disposed || !this._foreignObjectSupported) {
+        this._foQueue.length = 0;
+        return;
+      }
+      // Pull next valid job (skipping stale/disconnected/parked entries in one pass)
+      let job = null;
+      while (this._foQueue.length > 0) {
+        const cand = this._foQueue.shift();
+        if (
+          this.entries.get(cand.el) === cand.entry &&
+          cand.entry.version === cand.version &&
+          cand.el.isConnected &&
+          cand.el.parentElement !== this.canvas
+        ) {
+          job = cand;
+          break;
         }
+      }
+      if (job) this._runForeignObjectUpgrade(job.el, job.entry, job.version);
+      if (this._foQueue.length > 0) this._pumpForeignObjectQueue();
+    }, 16);
+  }
 
-        if (isRoot) {
-          css +=
-            `position:static;margin:0;transform:none;opacity:1;visibility:visible;box-shadow:none;` +
-            `width:${cssW}px;height:${cssH}px;min-width:0;max-width:none;min-height:0;max-height:none;`;
-          if (gradAttr) css += `background:${fullBleedBg};`;
-        }
-        if (css) clone.setAttribute("style", css);
-        if (orig.tagName === "svg" || orig.tagName === "SVG") {
-          clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-        }
+  _runForeignObjectUpgrade(el, entry, version) {
+    if (this.gl.isContextLost()) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return;
 
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const cssW = rect.width;
+    const cssH = rect.height;
+    const targetW = Math.max(1, Math.round(cssW * dpr));
+    const targetH = Math.max(1, Math.round(cssH * dpr));
+
+    const rootCs = getComputedStyle(el);
+    const gradAttr = el.dataset.glGrad;
+    const fullBleedBg = gradAttr
+      ? `linear-gradient(135deg, ${gradAttr})`
+      : (rootCs.backgroundColor && rootCs.backgroundColor !== "rgba(0, 0, 0, 0)"
+          ? rootCs.backgroundColor
+          : "#ffffff");
+
+    const cloneNodeWithStyles = (orig, isRoot, inSvg) => {
+      if (orig.nodeType === Node.TEXT_NODE) return document.createTextNode(orig.textContent);
+      if (orig.nodeType !== Node.ELEMENT_NODE) return null;
+
+      const isSvgEl = inSvg || orig.tagName === "svg" || orig.tagName === "SVG";
+      const clone = orig.cloneNode(false);
+      const cs = isRoot ? rootCs : getComputedStyle(orig);
+      if (cs.display === "none") return null;
+
+      const isLeaf = !isRoot && !isSvgEl && orig.childNodes.length === 0;
+      const props = isSvgEl ? FO_SVG_PROPS : (isLeaf ? FO_LEAF_PROPS : FO_HTML_PROPS);
+      let css = "";
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        const v = cs.getPropertyValue(p);
+        if (!v) continue;
+        if (FO_SKIP_VALS.has(v)) {
+          if (p !== "white-space" && p !== "letter-spacing" && p !== "line-height" && p !== "text-transform") continue;
+        }
+        if (!isSvgEl && p === "flex-shrink" && v === "1") continue;
+        if (!isSvgEl && p === "flex-grow" && v === "0") continue;
+        if (!isSvgEl && p === "opacity" && v === "1") continue;
+        css += `${p}:${v};`;
+      }
+
+      if (isRoot) {
+        css +=
+          `position:static;margin:0;transform:none;opacity:1;visibility:visible;box-shadow:none;` +
+          `width:${cssW}px;height:${cssH}px;min-width:0;max-width:none;min-height:0;max-height:none;`;
+        if (gradAttr) css += `background:${fullBleedBg};`;
+      }
+      if (css) clone.setAttribute("style", css);
+      if (orig.tagName === "svg" || orig.tagName === "SVG") {
+        clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      }
+
+      if (!isLeaf) {
         for (const ch of orig.childNodes) {
           const c = cloneNodeWithStyles(ch, false, isSvgEl);
           if (c) clone.appendChild(c);
         }
-        return clone;
-      };
-
-      let xhtml;
-      try {
-        const cloned = cloneNodeWithStyles(el, true, false);
-        if (!cloned) return;
-        cloned.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-        xhtml = new XMLSerializer().serializeToString(cloned);
-      } catch (_) {
-        return;
       }
+      return clone;
+    };
 
-      const svg =
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${targetW}" height="${targetH}" viewBox="0 0 ${cssW} ${cssH}">` +
-        `<foreignObject x="0" y="0" width="${cssW}" height="${cssH}">` +
-        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${cssW}px;height:${cssH}px;background:${fullBleedBg};">` +
-        `<style>*{box-sizing:border-box;margin:0;padding:0;}</style>` +
-        `${xhtml}` +
-        `</div></foreignObject></svg>`;
+    let xhtml;
+    try {
+      const cloned = cloneNodeWithStyles(el, true, false);
+      if (!cloned) return;
+      cloned.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+      xhtml = new XMLSerializer().serializeToString(cloned);
+    } catch (_) {
+      return;
+    }
 
-      const img = new Image();
-      img.decoding = "async";
-      img.onload = () => {
-        if (this._disposed || !this._foreignObjectSupported) return;
-        if (this.entries.get(el) !== entry || entry.version !== version) return;
-        const gl = this.gl;
-        if (gl.isContextLost()) return;
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${targetW}" height="${targetH}" viewBox="0 0 ${cssW} ${cssH}">` +
+      `<foreignObject x="0" y="0" width="${cssW}" height="${cssH}">` +
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${cssW}px;height:${cssH}px;background:${fullBleedBg};">` +
+      `<style>*{box-sizing:border-box;margin:0;padding:0;}</style>` +
+      `${xhtml}` +
+      `</div></foreignObject></svg>`;
 
-        try {
-          const off = this._scratchCanvas;
-          const ctx = this._scratchCtx;
-          if (targetW > off.width || targetH > off.height) {
-            off.width = Math.max(off.width, Math.ceil(targetW / 64) * 64);
-            off.height = Math.max(off.height, Math.ceil(targetH / 64) * 64);
-          }
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.clearRect(0, 0, targetW, targetH);
-          ctx.drawImage(img, 0, 0, targetW, targetH);
+    const img = new Image();
+    img.decoding = "async";
+    const commit = () => {
+      if (this._disposed || !this._foreignObjectSupported) return;
+      if (this.entries.get(el) !== entry || entry.version !== version) return;
+      const gl = this.gl;
+      if (gl.isContextLost()) return;
 
-          const slot = entry.texTo;
-          gl.bindTexture(gl.TEXTURE_2D, slot.texture);
-          if (slot.w === targetW && slot.h === targetH) {
-            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, targetW, targetH, gl.RGBA, gl.UNSIGNED_BYTE, off);
-          } else {
-            this._updateSlotBytes(slot, targetW, targetH);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, off);
-          }
-          if (gl.getError() !== gl.NO_ERROR) {
-            this._foreignObjectSupported = false;
-            return;
-          }
-          this._enforceBudget(el);
-        } catch (_) {
-          this._foreignObjectSupported = false;
+      try {
+        const off = this._scratchCanvas;
+        const ctx = this._scratchCtx;
+        if (targetW > off.width || targetH > off.height) {
+          off.width = Math.max(off.width, Math.ceil(targetW / 64) * 64);
+          off.height = Math.max(off.height, Math.ceil(targetH / 64) * 64);
         }
-      };
-      img.onerror = () => {
-        // Silently keep synchronous Canvas2D texture
-      };
-      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-    }, 0);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const slot = entry.texTo;
+        gl.bindTexture(gl.TEXTURE_2D, slot.texture);
+        if (slot.w === targetW && slot.h === targetH) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, targetW, targetH, gl.RGBA, gl.UNSIGNED_BYTE, off);
+        } else {
+          this._updateSlotBytes(slot, targetW, targetH);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, off);
+        }
+        if (gl.getError() !== gl.NO_ERROR) {
+          this._foreignObjectSupported = false;
+          return;
+        }
+        this._enforceBudget(el);
+      } catch (_) {
+        this._foreignObjectSupported = false;
+      }
+    };
+    img.onload = () => {
+      if (typeof img.decode === "function") img.decode().then(commit, () => {});
+      else commit();
+    };
+    img.onerror = () => {};
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   }
 
   /**
@@ -477,9 +550,8 @@ export class TexturePool {
    * - Exact Range-trimmed text layout with alphabetic font metrics, text-transform, and
    *   Safari-safe letterSpacing ("0px" instead of "normal") so typography matches DOM at rest
    */
-  _rasterizeDomCard(el) {
+  _rasterizeDomCard(el, dpr = Math.min(window.devicePixelRatio || 1, 2)) {
     const rect = el.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cssW = Math.max(1, rect.width);
     const cssH = Math.max(1, rect.height);
     const targetW = Math.max(1, Math.round(cssW * dpr));
@@ -530,10 +602,15 @@ export class TexturePool {
     };
 
     const drawBorders = (style, x, y, rw, rh, radius) => {
-      const btw = style.borderTopStyle !== "none" ? (parseFloat(style.borderTopWidth) || 0) : 0;
-      const brw = style.borderRightStyle !== "none" ? (parseFloat(style.borderRightWidth) || 0) : 0;
-      const bbw = style.borderBottomStyle !== "none" ? (parseFloat(style.borderBottomWidth) || 0) : 0;
-      const blw = style.borderLeftStyle !== "none" ? (parseFloat(style.borderLeftWidth) || 0) : 0;
+      const bts = style.borderTopStyle;
+      const brs = style.borderRightStyle;
+      const bbs = style.borderBottomStyle;
+      const bls = style.borderLeftStyle;
+      if (bts === "none" && brs === "none" && bbs === "none" && bls === "none") return;
+      const btw = bts !== "none" ? (parseFloat(style.borderTopWidth) || 0) : 0;
+      const brw = brs !== "none" ? (parseFloat(style.borderRightWidth) || 0) : 0;
+      const bbw = bbs !== "none" ? (parseFloat(style.borderBottomWidth) || 0) : 0;
+      const blw = bls !== "none" ? (parseFloat(style.borderLeftWidth) || 0) : 0;
       if (btw === 0 && brw === 0 && bbw === 0 && blw === 0) return;
 
       const uniform =
@@ -596,7 +673,14 @@ export class TexturePool {
       ctx.fillText(transformed, tr.left - rect.left, baselineY);
     };
 
-    const walk = (node) => {
+    const hasLetterSpacing = "letterSpacing" in ctx;
+    let lastFontStr = "";
+    let lastLetterSpacing = "0px";
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+
+    // Pass parent's computed style down to eliminate duplicate getComputedStyle calls on Text nodes
+    const walk = (node, parentStyle) => {
       for (const child of node.childNodes) {
         if (child.nodeType === Node.TEXT_NODE) {
           const raw = child.textContent;
@@ -606,20 +690,23 @@ export class TexturePool {
           let lastNonWs = raw.length;
           while (lastNonWs > firstNonWs && /\s/.test(raw[lastNonWs - 1])) lastNonWs--;
 
-          const parent = child.parentElement;
-          if (!parent) continue;
-          const pStyle = getComputedStyle(parent);
-          if (pStyle.display === "none" || pStyle.visibility === "hidden") continue;
+          const pStyle = parentStyle || (child.parentElement ? getComputedStyle(child.parentElement) : null);
+          if (!pStyle || pStyle.display === "none" || pStyle.visibility === "hidden") continue;
 
           ctx.fillStyle = pStyle.color || "#111111";
           const fontStr = `${pStyle.fontStyle} ${pStyle.fontWeight} ${pStyle.fontSize} ${pStyle.fontFamily}`;
-          ctx.font = fontStr;
-          if ("letterSpacing" in ctx) {
-            const ls = pStyle.letterSpacing;
-            ctx.letterSpacing = !ls || ls === "normal" ? "0px" : ls;
+          if (fontStr !== lastFontStr) {
+            ctx.font = fontStr;
+            lastFontStr = fontStr;
           }
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
+          if (hasLetterSpacing) {
+            const ls = pStyle.letterSpacing;
+            const normLs = !ls || ls === "normal" ? "0px" : ls;
+            if (normLs !== lastLetterSpacing) {
+              ctx.letterSpacing = normLs;
+              lastLetterSpacing = normLs;
+            }
+          }
 
           // Slice Range strictly to visible non-whitespace bounds so HTML indentation never shifts X
           range.setStart(child, firstNonWs);
@@ -670,21 +757,31 @@ export class TexturePool {
 
         const cx = cRect.left - rect.left;
         const cy = cRect.top - rect.top;
-        const cr = Math.min(parseFloat(cStyle.borderRadius) || 0, cRect.width * 0.5, cRect.height * 0.5);
-        const cOp = parseFloat(cStyle.opacity);
+        const rawCr = parseFloat(cStyle.borderRadius) || 0;
+        const cr = rawCr > 0 ? Math.min(rawCr, cRect.width * 0.5, cRect.height * 0.5) : 0;
+        const cOp = cStyle.opacity === "1" ? 1 : (parseFloat(cStyle.opacity) || 1);
         const clipped = cStyle.overflow === "hidden" || cStyle.overflow === "clip";
-        const needsSave = clipped || (Number.isFinite(cOp) && cOp < 1);
+        const needsSave = clipped || cOp < 1;
 
         if (needsSave) {
           ctx.save();
-          if (Number.isFinite(cOp) && cOp < 1) ctx.globalAlpha *= cOp;
+          if (cOp < 1) ctx.globalAlpha *= cOp;
         }
 
         if (cStyle.visibility !== "hidden") {
-          if (cStyle.backgroundColor && cStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
-            roundRect(cx, cy, cRect.width, cRect.height, cr);
-            ctx.fillStyle = cStyle.backgroundColor;
-            ctx.fill();
+          const bg = cStyle.backgroundColor;
+          if (bg && bg !== "rgba(0, 0, 0, 0)") {
+            ctx.fillStyle = bg;
+            if (cr === 0) {
+              ctx.fillRect(cx, cy, cRect.width, cRect.height);
+            } else if (cr >= cRect.width * 0.49 && Math.abs(cRect.width - cRect.height) < 0.5) {
+              ctx.beginPath();
+              ctx.arc(cx + cRect.width * 0.5, cy + cRect.height * 0.5, cr, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              roundRect(cx, cy, cRect.width, cRect.height, cr);
+              ctx.fill();
+            }
           }
           drawBorders(cStyle, cx, cy, cRect.width, cRect.height, cr);
         }
@@ -694,13 +791,13 @@ export class TexturePool {
           ctx.clip();
         }
 
-        walk(child);
+        if (child.childNodes.length > 0) walk(child, cStyle);
 
         if (needsSave) ctx.restore();
       }
     };
 
-    walk(el);
+    walk(el, cs);
     // Draw root element border inset inside border-box so SDF edges match CSS 1:1 at rest
     drawBorders(cs, 0, 0, cssW, cssH, rootRadius);
     ctx.restore();
@@ -766,6 +863,8 @@ export class TexturePool {
 
   dispose() {
     this._disposed = true;
+    clearTimeout(this._foTimer);
+    this._foQueue.length = 0;
     this._resizeObserver.disconnect();
     this._intersectionObserver.disconnect();
     for (const el of [...this.entries.keys()]) this.unregister(el);

@@ -10,6 +10,7 @@ import { Parking, supportsHtmlInCanvas } from "./Parking.js";
 
 let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
+const _hitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
 
 export class GlassLayer {
   static getInstance(opts = {}) {
@@ -34,6 +35,9 @@ export class GlassLayer {
 
     this._cssRect = { left: 0, top: 0, width: 1, height: 1 };
     this._dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this._viewportDirty = true;
+    this._lastInnerW = 0;
+    this._lastInnerH = 0;
 
     // Premultiplied alpha = true eliminates dark/gray scrims around rounded borders
     this.gl = this.canvas.getContext("webgl2", {
@@ -74,8 +78,11 @@ export class GlassLayer {
     this.canvas.addEventListener("webglcontextlost", this._onContextLost);
     this.canvas.addEventListener("webglcontextrestored", this._onContextRestored);
 
-    this.syncViewport();
-    this._onResize = () => this.syncViewport();
+    this.syncViewport(true);
+    this._onResize = () => {
+      this._viewportDirty = true;
+      this.syncViewport();
+    };
     window.addEventListener("resize", this._onResize, { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", this._onResize, { passive: true });
@@ -138,14 +145,41 @@ export class GlassLayer {
     const ebo = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    // 2-triangle quad VAO fast-path for flat / resting / reduced-motion draws
+    this.quadIndexCount = 6;
+    this.quadVao = gl.createVertexArray();
+    gl.bindVertexArray(this.quadVao);
+    const qVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, qVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const qEbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, qEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 1, 3, 2]), gl.STATIC_DRAW);
+
+    // Premultiplied alpha blend state set once (never mutated elsewhere on this context)
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0, 0, 0, 0);
   }
 
-  syncViewport() {
+  syncViewport(force = false) {
     if (!this.isWebGL2) return false;
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(1, rect.width || window.innerWidth || 1);
-    const cssH = Math.max(1, rect.height || window.innerHeight || 1);
+    const iw = window.innerWidth;
+    const ih = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    if (!force && !this._viewportDirty && iw === this._lastInnerW && ih === this._lastInnerH && dpr === this._dpr) {
+      return false;
+    }
+    this._viewportDirty = false;
+    this._lastInnerW = iw;
+    this._lastInnerH = ih;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const cssW = Math.max(1, rect.width || iw || 1);
+    const cssH = Math.max(1, rect.height || ih || 1);
     const pxW = Math.max(1, Math.round(cssW * dpr));
     const pxH = Math.max(1, Math.round(cssH * dpr));
 
@@ -165,7 +199,7 @@ export class GlassLayer {
   }
 
   resize() {
-    this.syncViewport();
+    this.syncViewport(true);
   }
 
   clear() {
@@ -179,40 +213,90 @@ export class GlassLayer {
     if (!this.isWebGL2 || this.contextLost) return 0;
     this.syncViewport();
     const gl = this.gl;
-    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (items.length === 0) return 0;
+    const count = items.length;
+    if (count === 0) return 0;
 
-    // Premultiplied alpha blend mode
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindVertexArray(this.vao);
-
-    items.sort((a, b) => a.zIndex - b.zIndex);
+    // Sort only when out-of-order (common case: already in z order)
+    if (count > 1) {
+      let ordered = true;
+      for (let i = 1; i < count; i++) {
+        if (items[i - 1].zIndex > items[i].zIndex) { ordered = false; break; }
+      }
+      if (!ordered) items.sort((a, b) => a.zIndex - b.zIndex);
+    }
 
     const resW = this._cssRect.width;
     const resH = this._cssRect.height;
     const offX = this._cssRect.left;
     const offY = this._cssRect.top;
+    const dpr = this._dpr;
 
+    let lastProg = null;
+    let lastVao = null;
+    let lastTex0 = null;
+    let lastTex1 = null;
     let draws = 0;
-    for (const item of items) {
+
+    for (let i = 0; i < count; i++) {
+      const item = items[i];
       const prog = this.pipeline.getProgram(item.vertexEffect, item.fragmentEffect);
-      gl.useProgram(prog.program);
+      const loc = prog.loc;
+      const st = prog.state;
 
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, item.texEntry.texFrom.texture);
-      gl.uniform1i(prog.loc.uTexFrom, 0);
-
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, item.texEntry.texTo.texture);
-      gl.uniform1i(prog.loc.uTexTo, 1);
+      if (prog !== lastProg) {
+        gl.useProgram(prog.program);
+        lastProg = prog;
+        if (st.resW !== resW || st.resH !== resH) {
+          gl.uniform2f(loc.uResolution, resW, resH);
+          st.resW = resW;
+          st.resH = resH;
+        }
+        if (st.time !== nowSec) {
+          gl.uniform1f(loc.uTime, nowSec);
+          st.time = nowSec;
+        }
+        if (st.blur !== motionBlur) {
+          gl.uniform1f(loc.uMotionBlur, motionBlur);
+          st.blur = motionBlur;
+        }
+      }
 
       const r = item.spring.current;
       const v = item.spring.velocity;
       const sh = item.inHandoff ? null : item.shadow;
-      const eff = Math.max(0, Math.min(1, item.spring.effect ?? 1));
-      const opacity = item.handoffOpacity !== undefined ? item.handoffOpacity : 1;
+      const rawEff = item.spring.effect;
+      const eff = rawEff === undefined ? 1 : (rawEff < 0 ? 0 : rawEff > 1 ? 1 : rawEff);
+      const rawOp = item.handoffOpacity;
+      const opacity = rawOp === undefined ? 1 : (rawOp < 0 ? 0 : rawOp > 1 ? 1 : rawOp);
+      const rawMix = item.spring.mix.value;
+      const mixVal = rawMix < 0 ? 0 : rawMix > 1 ? 1 : rawMix;
+
+      // Use 2-triangle quad when flat (vertexEffect "none" or settled/handoff eff === 0)
+      const useQuad = item.vertexEffect === "none" || eff === 0;
+      const vao = useQuad ? this.quadVao : this.vao;
+      if (vao !== lastVao) {
+        gl.bindVertexArray(vao);
+        lastVao = vao;
+      }
+
+      // Skip binding uTexFrom when mixVal >= 0.995 unless a fragment preset samples tFrom directly
+      if (mixVal < 0.995 || item.fragmentEffect === "dissolve" || item.fragmentEffect === "refraction") {
+        const fromSlot = item.texEntry.texFrom;
+        const texFrom = fromSlot && fromSlot.w > 1 ? fromSlot.texture : item.texEntry.texTo.texture;
+        if (texFrom !== lastTex0) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texFrom);
+          lastTex0 = texFrom;
+        }
+      }
+
+      const texTo = item.texEntry.texTo.texture;
+      if (texTo !== lastTex1) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, texTo);
+        lastTex1 = texTo;
+      }
 
       // Snap near-resting rects to exact physical pixel grid so gl.LINEAR samples texel centers cleanly
       let rx = r.x - offX;
@@ -220,39 +304,53 @@ export class GlassLayer {
       let rw = r.w;
       let rh = r.h;
       if (item.inHandoff || (eff < 0.04 && Math.abs(v.vx) < 15 && Math.abs(v.vy) < 15)) {
-        const dpr = this._dpr;
         rx = Math.round(rx * dpr) / dpr;
         ry = Math.round(ry * dpr) / dpr;
         rw = Math.round(rw * dpr) / dpr;
         rh = Math.round(rh * dpr) / dpr;
       }
 
-      gl.uniform2f(prog.loc.uResolution, resW, resH);
-      gl.uniform4f(prog.loc.uRect, rx, ry, rw, rh);
-      gl.uniform2f(prog.loc.uVel, v.vx, v.vy);
-      gl.uniform1f(prog.loc.uMix, Math.max(0, Math.min(1, item.spring.mix.value)));
-      gl.uniform1f(prog.loc.uTime, nowSec);
-      gl.uniform1f(prog.loc.uRadius, r.radius);
-      gl.uniform1f(prog.loc.uMotionBlur, motionBlur);
+      gl.uniform4f(loc.uRect, rx, ry, rw, rh);
+      if (st.vx !== v.vx || st.vy !== v.vy) {
+        gl.uniform2f(loc.uVel, v.vx, v.vy);
+        st.vx = v.vx;
+        st.vy = v.vy;
+      }
+      if (st.mix !== mixVal) {
+        gl.uniform1f(loc.uMix, mixVal);
+        st.mix = mixVal;
+      }
+      if (st.radius !== r.radius) {
+        gl.uniform1f(loc.uRadius, r.radius);
+        st.radius = r.radius;
+      }
       // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets
-      if (prog.loc.uParams) gl.uniform4fv(prog.loc.uParams, item.params || ZERO_PARAMS);
-      gl.uniform1f(prog.loc.uEffect, eff);
-      gl.uniform1f(prog.loc.uOpacity, Math.max(0, Math.min(1, opacity)));
-
-      if (sh && sh.a > 0.001) {
-        gl.uniform1f(prog.loc.uShadowPad, sh.pad);
-        gl.uniform4f(prog.loc.uShadowGeom, sh.ox, sh.oy, sh.blur, sh.spread);
-        gl.uniform4f(prog.loc.uShadowColor, sh.r, sh.g, sh.b, sh.a);
-      } else {
-        gl.uniform1f(prog.loc.uShadowPad, 0);
-        gl.uniform4f(prog.loc.uShadowGeom, 0, 0, 0, 0);
-        gl.uniform4f(prog.loc.uShadowColor, 0, 0, 0, 0);
+      if (loc.uParams !== null) gl.uniform4fv(loc.uParams, item.params || ZERO_PARAMS);
+      if (st.effect !== eff) {
+        gl.uniform1f(loc.uEffect, eff);
+        st.effect = eff;
+      }
+      if (st.opacity !== opacity) {
+        gl.uniform1f(loc.uOpacity, opacity);
+        st.opacity = opacity;
       }
 
-      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+      if (sh && sh.a > 0.001) {
+        gl.uniform1f(loc.uShadowPad, sh.pad);
+        gl.uniform4f(loc.uShadowGeom, sh.ox, sh.oy, sh.blur, sh.spread);
+        gl.uniform4f(loc.uShadowColor, sh.r, sh.g, sh.b, sh.a);
+        st.shadowOn = true;
+      } else if (st.shadowOn) {
+        gl.uniform1f(loc.uShadowPad, 0);
+        gl.uniform4f(loc.uShadowGeom, 0, 0, 0, 0);
+        gl.uniform4f(loc.uShadowColor, 0, 0, 0, 0);
+        st.shadowOn = false;
+      }
+
+      gl.drawElements(gl.TRIANGLES, useQuad ? this.quadIndexCount : this.indexCount, gl.UNSIGNED_SHORT, 0);
       draws++;
       // Hit box follows the pixel-snapped quad actually drawn (viewport coordinates)
-      if (item.parked && this.parking) this._syncGeometry(item, { x: rx + offX, y: ry + offY, w: rw, h: rh });
+      if (item.parked && this.parking) this._syncGeometryXYWH(item.el, rx, ry, rw, rh);
     }
     return draws;
   }
@@ -265,19 +363,24 @@ export class GlassLayer {
   // Called in z order, so the topmost drawn element also hit tests on top.
   /** Hit-test geometry for a parked item that is not drawn this frame. */
   syncGeometry(item) {
-    if (item.parked && this.parking) this._syncGeometry(item, item.spring.current);
+    if (item.parked && this.parking) {
+      const r = item.spring.current;
+      this._syncGeometryXYWH(item.el, r.x - this._cssRect.left, r.y - this._cssRect.top, r.w, r.h);
+    }
   }
 
-  _syncGeometry(item, r) {
-    const size = this.parking.parkedSize(item.el);
+  _syncGeometryXYWH(el, x, y, w, h) {
+    const size = this.parking.parkedSize(el);
     if (!size) return;
-    // r is in viewport px; the canvas may be offset from the viewport origin
-    // (synced to its bounding rect, see syncViewport)
-    const m = new DOMMatrix()
-      .translateSelf(r.x - this._cssRect.left, r.y - this._cssRect.top)
-      .scaleSelf(r.w / Math.max(1, size.w), r.h / Math.max(1, size.h));
+    const m = _hitMatrix || new DOMMatrix();
+    m.a = w / Math.max(1, size.w);
+    m.b = 0;
+    m.c = 0;
+    m.d = h / Math.max(1, size.h);
+    m.e = x;
+    m.f = y;
     try {
-      this.canvas.updateElementGeometry(item.el, { canvasTransform: m });
+      this.canvas.updateElementGeometry(el, { canvasTransform: m });
     } catch { /* element left the canvas this frame */ }
   }
 

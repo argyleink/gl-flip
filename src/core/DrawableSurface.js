@@ -33,6 +33,7 @@ export function supportsHtmlInCanvas() {
 }
 
 const SEGMENTS = 32;
+const _surfaceHitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
 
 export class DrawableSurface {
   /**
@@ -118,6 +119,9 @@ export class DrawableSurface {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0, 0, 0, 0);
   }
 
   _createTexture() {
@@ -226,17 +230,26 @@ export class DrawableSurface {
     if (this.mode === "html-in-canvas") {
       const dpr = Math.min(devicePixelRatio || 1, 2);
       const { w, h } = this.size;
-      this.canvas.width = Math.max(1, Math.round(w * dpr));
-      this.canvas.height = Math.max(1, Math.round(h * dpr));
+      const pw = Math.max(1, Math.round(w * dpr));
+      const ph = Math.max(1, Math.round(h * dpr));
+      this._cssW = w;
+      this._cssH = h;
+      if (this.canvas.width !== pw || this.canvas.height !== ph) {
+        this.canvas.width = pw;
+        this.canvas.height = ph;
+        this.gl.viewport(0, 0, pw, ph);
+      }
       this._dpr = dpr;
     }
     // Item sizes can change with the stage (responsive widths).
     for (const item of this.items.values()) {
       const s = item.spring;
-      const w = item.el.offsetWidth * item.scale;
-      const h = item.el.offsetHeight * item.scale;
-      s.w.snap(w);
-      s.h.snap(h);
+      const baseW = item.el.offsetWidth;
+      const baseH = item.el.offsetHeight;
+      item.baseW = baseW;
+      item.baseH = baseH;
+      s.w.snap(baseW * item.scale);
+      s.h.snap(baseH * item.scale);
     }
     this._wake();
   }
@@ -266,10 +279,11 @@ export class DrawableSurface {
   _tickCss(now) {
     this._raf = 0;
     this._step(now);
-    for (const { el, spring: s } of this.items.values()) {
-      const sx = s.w.value / Math.max(1, el.offsetWidth);
-      const sy = s.h.value / Math.max(1, el.offsetHeight);
-      el.style.transform = `translate(${s.x.value}px, ${s.y.value}px) scale(${sx}, ${sy})`;
+    for (const item of this.items.values()) {
+      const { el, spring: s } = item;
+      const sx = s.w.value / Math.max(1, item.baseW || el.offsetWidth);
+      const sy = s.h.value / Math.max(1, item.baseH || el.offsetHeight);
+      el.style.transform = `translate3d(${s.x.value}px, ${s.y.value}px, 0) scale(${sx}, ${sy})`;
     }
     if (!this.resting) this._wake();
   }
@@ -279,14 +293,11 @@ export class DrawableSurface {
     if (this._lost) return;
     this._step(performance.now());
     const gl = this.gl;
-    const { w: cssW, h: cssH } = this.size;
+    const cssW = this._cssW || this.stage.clientWidth;
+    const cssH = this._cssH || this.stage.clientHeight;
     this.stats.paints++;
 
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(this.vao);
 
     const vFx = this.reducedMotion ? "none" : this.vertexEffect;
@@ -294,6 +305,28 @@ export class DrawableSurface {
     // getProgram hands back a ready fallback while the real one compiles in parallel
     const wanted = this.pipeline.cache.get(`${vFx}::${this.fragmentEffect}`);
     const t = performance.now() / 1000;
+    const loc = prog.loc;
+    const st = prog.state;
+    const blur = this.reducedMotion ? 0 : this.motionBlur;
+
+    gl.useProgram(prog.program);
+    if (st.resW !== cssW || st.resH !== cssH) {
+      gl.uniform2f(loc.uResolution, cssW, cssH);
+      st.resW = cssW;
+      st.resH = cssH;
+    }
+    gl.uniform1f(loc.uTime, t);
+    st.time = t;
+    if (st.blur !== blur) { gl.uniform1f(loc.uMotionBlur, blur); st.blur = blur; }
+    if (st.mix !== 1) { gl.uniform1f(loc.uMix, 1); st.mix = 1; }
+    if (st.effect !== 1) { gl.uniform1f(loc.uEffect, 1); st.effect = 1; }
+    if (st.opacity !== 1) { gl.uniform1f(loc.uOpacity, 1); st.opacity = 1; }
+    if (st.shadowOn) {
+      gl.uniform1f(loc.uShadowPad, 0);
+      gl.uniform4f(loc.uShadowGeom, 0, 0, 0, 0);
+      gl.uniform4f(loc.uShadowColor, 0, 0, 0, 0);
+      st.shadowOn = false;
+    }
 
     for (const item of this.items.values()) {
       const { el, spring: s, tex } = item;
@@ -307,7 +340,13 @@ export class DrawableSurface {
       }
       const tw = Math.max(1, Math.ceil(size.width));
       const th = Math.max(1, Math.ceil(size.height));
+      gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tex.texture);
+      if (this.fragmentEffect === "dissolve" || this.fragmentEffect === "refraction") {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, tex.texture);
+        gl.activeTexture(gl.TEXTURE1);
+      }
       if (tex.w !== tw || tex.h !== th) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
         tex.w = tw;
@@ -320,34 +359,22 @@ export class DrawableSurface {
         continue;
       }
 
-      gl.useProgram(prog.program);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tex.texture);
-      gl.uniform1i(prog.loc.uTexFrom, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, tex.texture);
-      gl.uniform1i(prog.loc.uTexTo, 1);
-      gl.uniform2f(prog.loc.uResolution, cssW, cssH);
-      gl.uniform4f(prog.loc.uRect, s.x.value, s.y.value, s.w.value, s.h.value);
-      gl.uniform2f(prog.loc.uVel, this.reducedMotion ? 0 : s.x.velocity, this.reducedMotion ? 0 : s.y.velocity);
-      gl.uniform1f(prog.loc.uMix, 1);
-      gl.uniform1f(prog.loc.uTime, t);
-      gl.uniform1f(prog.loc.uRadius, s.radius.value);
-      gl.uniform1f(prog.loc.uMotionBlur, this.reducedMotion ? 0 : this.motionBlur);
-      // Live surfaces keep their effect fully on (velocity drives it), fully opaque, no shadow pass
-      gl.uniform1f(prog.loc.uEffect, 1);
-      gl.uniform1f(prog.loc.uOpacity, 1);
-      gl.uniform1f(prog.loc.uShadowPad, 0);
-      gl.uniform4f(prog.loc.uShadowGeom, 0, 0, 0, 0);
-      gl.uniform4f(prog.loc.uShadowColor, 0, 0, 0, 0);
+      const vx = this.reducedMotion ? 0 : s.x.velocity;
+      const vy = this.reducedMotion ? 0 : s.y.velocity;
+      gl.uniform4f(loc.uRect, s.x.value, s.y.value, s.w.value, s.h.value);
+      if (st.vx !== vx || st.vy !== vy) {
+        gl.uniform2f(loc.uVel, vx, vy);
+        st.vx = vx;
+        st.vy = vy;
+      }
+      if (st.radius !== s.radius.value) {
+        gl.uniform1f(loc.uRadius, s.radius.value);
+        st.radius = s.radius.value;
+      }
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       this.stats.draws++;
 
       // Hit testing follows the drawn quad (the shader's wobble is cosmetic).
-      // canvasTransform maps the element's border box into the canvas's CSS
-      // pixels, not its grid pixels (WICG Examples/webGL.html): scaling it by
-      // devicePixelRatio put the hit box DPR times too far out and too large on
-      // any DPR != 1 screen, so clicks fell through to the canvas.
       this.canvas.updateElementGeometry(el, { canvasTransform: this._elementTransform(item) });
     }
 
@@ -355,10 +382,16 @@ export class DrawableSurface {
   }
 
   /** Element border box -> drawn rect, in the stage's (= canvas's) CSS px. */
-  _elementTransform({ el, spring: s }) {
-    return new DOMMatrix()
-      .translateSelf(s.x.value, s.y.value)
-      .scaleSelf(s.w.value / Math.max(1, el.offsetWidth), s.h.value / Math.max(1, el.offsetHeight));
+  _elementTransform(item) {
+    const s = item.spring;
+    const m = _surfaceHitMatrix || new DOMMatrix();
+    m.a = s.w.value / Math.max(1, item.baseW || item.el.offsetWidth);
+    m.b = 0;
+    m.c = 0;
+    m.d = s.h.value / Math.max(1, item.baseH || item.el.offsetHeight);
+    m.e = s.x.value;
+    m.f = s.y.value;
+    return m;
   }
 
   dispose() {

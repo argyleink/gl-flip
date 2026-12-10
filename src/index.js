@@ -101,22 +101,36 @@ export class GlFlip {
     this._rafId = null;
     this._lastTime = 0;
     this._sleeping = true;
+    this._layoutDirty = false;
+    // Reusable per-frame scratch buffers to avoid GC churn inside _tick/_draw
+    this._toRender = [];
+    this._toReveal = [];
+    this._toFinish = [];
+    this._toDelete = [];
+    this._ready = [];
+    this._drawnSet = new Set();
 
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
 
-    this._onScrollWake = () => {
-      // A parked element at rest would have to be redrawn on every scroll frame
-      // (the glass layer is fixed); its slot scrolls natively for free. Measured
-      // in the PR: go home.
-      if (this._homeIdle(() => true)) this._renderNow();
+    this._onScrollWake = (e) => {
+      this._layoutDirty = true;
+      // Only home idle parked elements on document scroll, not unrelated nested scrolls
+      if (e.target === document || e.target === window) {
+        // A parked element at rest would have to be redrawn on every scroll frame
+        // (the glass layer is fixed); its slot scrolls natively for free. Measured
+        // in the PR: go home.
+        if (this._homeIdle(() => true)) this._renderNow();
+      }
       if (this._hasMoving()) this._wake();
     };
-    window.addEventListener("scroll", this._onScrollWake, { passive: true });
+    // Capture phase also observes nested scroll containers without polling every frame
+    window.addEventListener("scroll", this._onScrollWake, { passive: true, capture: true });
     // A resize clears the glass canvas: idle parked elements go home, and
     // resting keepAlive (driven) tracks must redraw. iOS Safari's dynamic
     // toolbar only reports through visualViewport.
     this._onResizeHome = () => {
+      this._layoutDirty = true;
       if (this._homeIdle(() => true)) this._renderNow();
       this.wake();
     };
@@ -154,6 +168,7 @@ export class GlFlip {
     this.glass.canvas.addEventListener("pointerover", this._onCanvasIntent);
     this.glass.canvas.addEventListener("focusin", this._onCanvasIntent);
     this.glass.pool.onMutate = (el) => {
+      this._layoutDirty = true;
       // Author changed a settled element: its slot layout may be stale.
       const track = this.active.get(el);
       if (track?.idle && track.parked && this._homeIdle((t) => t === track)) this._renderNow();
@@ -192,7 +207,7 @@ export class GlFlip {
       // The move-in frame has no snapshot yet. Cover it with the cached
       // texture, else a one-frame ghost clone, else a one-off raster.
       if (cached.has(t.el)) continue;
-      if (parking.ghost(t.el, t.spring.current)) {
+      if (parking.ghost(t.el, { ...t.spring.current })) {
         t.ghost = true;
         ghosts = true;
       } else {
@@ -328,12 +343,19 @@ export class GlFlip {
   _draw(list, now) {
     const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
     // Never draw a parked element before its first snapshot exists
-    const ready = list.filter((t) => !t.ghost && (!t.parked || t.texEntry.texTo.w > 1));
+    const ready = this._ready;
+    ready.length = 0;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (!t.ghost && t.texEntry.texTo.w > 1) ready.push(t);
+    }
     // Parked tracks not drawn this frame (culled offscreen, or covered by a
     // ghost) still hit test: keep their geometry where they are now, or a card
     // scrolled away mid-flight keeps catching clicks where it was last drawn.
     if (this.glass.parking?.count) {
-      const drawn = new Set(ready);
+      const drawn = this._drawnSet;
+      drawn.clear();
+      for (let i = 0; i < ready.length; i++) drawn.add(ready[i]);
       for (const t of this.active.values()) if (t.parked && !drawn.has(t)) this.glass.syncGeometry(t);
     }
     const draws = this.glass.renderItems(ready, now * 0.001, blurAmt);
@@ -398,19 +420,38 @@ export class GlFlip {
     return p || PHYSICS_PRESETS.fluid;
   }
 
-  _measure(el) {
+  _measureBox(el) {
     const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+
+  _measure(el, existingRect = null) {
+    const r = existingRect || el.getBoundingClientRect();
+    const w = existingRect ? existingRect.w : r.width;
+    const h = existingRect ? existingRect.h : r.height;
     const cs = getComputedStyle(el);
     const rawRadius = parseFloat(cs.borderRadius) || 0;
+    const z = parseInt(cs.zIndex, 10);
     return {
-      x: r.left,
-      y: r.top,
-      w: r.width,
-      h: r.height,
-      radius: Math.min(rawRadius, r.width * 0.5, r.height * 0.5),
+      x: existingRect ? existingRect.x : r.left,
+      y: existingRect ? existingRect.y : r.top,
+      w,
+      h,
+      radius: Math.min(rawRadius, w * 0.5, h * 0.5),
       shadow: parseBoxShadow(cs.boxShadow),
       opaqueBg: Boolean(el.dataset.glGrad) || isOpaqueColor(cs.backgroundColor),
+      isFixed: cs.position === "fixed" || this._hasFixedAncestor(el),
+      zIndex: Number.isFinite(z) ? z : 1,
     };
+  }
+
+  _hasFixedAncestor(el) {
+    let cur = el.parentElement;
+    while (cur && cur !== document.body) {
+      if (getComputedStyle(cur).position === "fixed") return true;
+      cur = cur.parentElement;
+    }
+    return false;
   }
 
   _isOnScreen(rect, margin = 48) {
@@ -425,12 +466,7 @@ export class GlFlip {
   }
 
   _isFixed(el) {
-    let cur = el;
-    while (cur && cur !== document.body) {
-      if (getComputedStyle(cur).position === "fixed") return true;
-      cur = cur.parentElement;
-    }
-    return false;
+    return getComputedStyle(el).position === "fixed" || this._hasFixedAncestor(el);
   }
 
   _getZIndex(el) {
@@ -469,28 +505,31 @@ export class GlFlip {
         // Keep current GPU texture safely copied into texFrom so retargeting never loses content
         if (pool) pool.snapshotToFrom(el);
         snapshot.set(el, {
-          rect: existing.spring.current,
+          rect: { ...existing.spring.current },
           interrupted: true,
           fromReady: Boolean(pool && pool.hasTexture(el)),
         });
       } else {
-        const rect = this._measure(el);
-        if (rect.w === 0 || rect.h === 0) continue;
-        // Cross-fade source: reuse the cached texture when nothing changed since
-        // it was taken (a GPU copy); only rasterize when there is no valid cache.
+        // Light capture read: skip parseBoxShadow/isOpaqueColor/ancestor walk for unmoved siblings
+        const box = this._measureBox(el);
+        if (box.w === 0 || box.h === 0) continue;
+        const rawR = parseFloat(getComputedStyle(el).borderRadius) || 0;
+        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5) };
+        // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
+        // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
+        // Only snapshot here when contentChanged/forceUpload needs a pre-mutation capture.
         let fromReady = false;
+        let hadValidCache = false;
         if (pool && this._isOnScreen(rect)) {
           if (wantPreSnapshot) {
-            if (!pool.hasValidTexture(el)) pool.upload(el, { force: true });
+            if (!pool.hasValidTexture(el)) pool.upload(el, { force: true, upgrade: false });
             pool.snapshotToFrom(el);
             fromReady = true;
           } else if (pool.hasValidTexture(el)) {
-            // A resize can still cross-fade from what the element looked like before
-            pool.snapshotToFrom(el);
-            fromReady = true;
+            hadValidCache = true;
           }
         }
-        snapshot.set(el, { rect, interrupted: false, fromReady });
+        snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache });
       }
     }
     return snapshot;
@@ -521,11 +560,11 @@ export class GlFlip {
     const pending = [];
 
     for (const [el, info] of snapshot.entries()) {
-      const targetRect = this._measure(el);
+      const box = this._measureBox(el);
       const hiddenOrOffscreen =
-        targetRect.w === 0 ||
-        targetRect.h === 0 ||
-        (!this._isOnScreen(info.rect) && !this._isOnScreen(targetRect));
+        box.w === 0 ||
+        box.h === 0 ||
+        (!this._isOnScreen(info.rect) && !this._isOnScreen(box));
 
       if (hiddenOrOffscreen) {
         // Restore the element cleanly if it was previously active in WebGL
@@ -535,38 +574,46 @@ export class GlFlip {
       }
 
       const moved =
-        Math.abs(targetRect.x - info.rect.x) > 0.5 ||
-        Math.abs(targetRect.y - info.rect.y) > 0.5;
+        Math.abs(box.x - info.rect.x) > 0.5 ||
+        Math.abs(box.y - info.rect.y) > 0.5;
       const resized =
-        Math.abs(targetRect.w - info.rect.w) > 0.5 ||
-        Math.abs(targetRect.h - info.rect.h) > 0.5;
+        Math.abs(box.w - info.rect.w) > 0.5 ||
+        Math.abs(box.h - info.rect.h) > 0.5;
 
-      // Stationary culling: don't pull unmoved elements into WebGL textures!
+      // Stationary culling: skip getComputedStyle and WebGL texture work for unmoved siblings
       if (!moved && !resized && !contentChanged && !info.interrupted) {
         continue;
       }
 
       if (!this.glass.isWebGL2) {
-        cssFallbacks.push({ el, from: info.rect, to: targetRect });
+        cssFallbacks.push({ el, from: info.rect, to: box });
         continue;
       }
 
+      // Single getComputedStyle pass for radius, boxShadow, opacity, fixed, and zIndex
+      const targetRect = this._measure(el, box);
       const useHic = Boolean(hic && hic.canTry(el));
       let texEntry;
+      let fromReady = info.fromReady;
       if (useHic) {
         // No rasterizing: the live snapshot arrives with the next paint event
+        if (resized && info.hadValidCache && !fromReady) {
+          this.glass.pool.snapshotToFrom(el);
+          fromReady = true;
+        }
         texEntry = this.glass.pool.register(el);
       } else {
-        // Only snapshot texFrom if content/size changed; otherwise keep crisp single texture
-        if ((contentChanged || resized) && !info.fromReady) {
-          this.glass.pool.upload(el, { force: false });
+        // Only snapshot texFrom when a pre-mutation cached texture exists; avoids
+        // double-rasterizing and copying the new DOM onto itself on cold resizes.
+        if ((contentChanged || resized) && info.hadValidCache && !fromReady) {
           this.glass.pool.snapshotToFrom(el);
+          fromReady = true;
         }
         texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
       }
       const crossFade = useHic
-        ? contentChanged && info.fromReady
-        : contentChanged || (resized && info.fromReady);
+        ? contentChanged && fromReady
+        : contentChanged || (resized && fromReady);
 
       pending.push({
         el,
@@ -575,8 +622,8 @@ export class GlFlip {
         texEntry,
         useHic,
         crossFade,
-        fixed: this._isFixed(el),
-        zIndex: opts.zIndex ?? this._getZIndex(el),
+        fixed: targetRect.isFixed,
+        zIndex: opts.zIndex ?? targetRect.zIndex,
       });
     }
 
@@ -697,8 +744,8 @@ export class GlFlip {
         track = {
           el, spring, texEntry: this.glass.pool.register(el),
           vertexEffect, fragmentEffect,
-          zIndex: this._getZIndex(el) + 10,
-          isFixed: this._isFixed(el),
+          zIndex: r.zIndex + 10,
+          isFixed: r.isFixed,
           shadow: r.shadow,
           opaqueBg: r.opaqueBg,
           dragging: false,
@@ -786,7 +833,7 @@ export class GlFlip {
           el, spring, texEntry: this.glass.pool.register(el),
           vertexEffect, fragmentEffect,
           zIndex: 500,
-          isFixed: this._isFixed(el),
+          isFixed: measured.isFixed,
           shadow: measured.shadow,
           opaqueBg: measured.opaqueBg,
           dragging: true,
@@ -867,7 +914,7 @@ export class GlFlip {
 
       this._lastScrollX = window.scrollX;
       this._lastScrollY = window.scrollY;
-      track.isFixed = this._isFixed(el);
+      track.isFixed = dest.isFixed;
       track.shadow = dest.shadow;
       track.opaqueBg = dest.opaqueBg;
       if (wasParked && stillTracked) this._parkTracks([track]);
@@ -908,11 +955,15 @@ export class GlFlip {
     params = null,
     cull = true,
     keepAlive = true,
+    lazy = false,
+    upgrade = false,
   } = {}) {
     if (!this.glass.isWebGL2 || !el || !body) return null;
     // Driven tracks never park: their bodies move every frame, so they keep the
     // rasterized texture (Tier 2) with the element hidden in place.
-    const texEntry = this.glass.pool.upload(el, { force: false });
+    const texEntry = lazy
+      ? this.glass.pool.register(el, { upgrade })
+      : this.glass.pool.upload(el, { force: false, upgrade });
     const track = {
       el,
       spring: body,
@@ -1002,15 +1053,70 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
 
-    // Phase 1: DOM reads to reconcile live target geometry (scroll clamping,
-    // nested scrollers, window resize, iOS dynamic toolbar) with no style writes
+    // Phase 1: Reconcile live target geometry only when scroll/resize/mutation
+    // dirtied layout or on the settle frame (cuts per-frame getBoundingClientRect calls)
     const scrolled = scrollDx !== 0 || scrollDy !== 0;
-    const toRender = [];
-    const toReveal = []; // rasterized tracks starting their settle dissolve
-    const toFinish = []; // done: home, visible, untracked
-    const toDelete = []; // dissolve done (already visible)
+    const needLiveCheck = scrolled || this._layoutDirty;
+    this._layoutDirty = false;
+    const toRender = this._toRender;
+    const toReveal = this._toReveal;
+    const toFinish = this._toFinish;
+    const toDelete = this._toDelete;
+    toRender.length = 0;
+    toReveal.length = 0;
+    toFinish.length = 0;
+    toDelete.length = 0;
     let newlyIdle = false;
     let moving = false;
+
+    const reconcileLive = (track, el, live) => {
+      const s = track.spring;
+      const dx = live.x - s.x.target;
+      const dy = live.y - s.y.target;
+      const dw = live.w - s.w.target;
+      const dh = live.h - s.h.target;
+
+      if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
+        if (track.parked) {
+          // The snapshot follows the parked element; only the geometry moves
+          s.x.target = live.x;
+          s.y.target = live.y;
+          s.w.target = live.w;
+          s.h.target = live.h;
+        } else {
+          const measured = this._measure(el);
+          s.x.target = measured.x;
+          s.y.target = measured.y;
+          s.w.target = measured.w;
+          s.h.target = measured.h;
+          s.radius.target = measured.radius;
+          track.shadow = measured.shadow;
+          track.opaqueBg = measured.opaqueBg;
+          if (track.inHandoff) {
+            track.inHandoff = false;
+            track.handoffOpacity = 1;
+            toReveal.push({ track, hide: true });
+          }
+          if (this.glass.isWebGL2) {
+            this.glass.pool.snapshotToFrom(el);
+            track.texEntry = this.glass.pool.upload(el, { force: true });
+          }
+        }
+        return true;
+      }
+      if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+        if (scrolled) {
+          // Keep locked to scrolling page even across subpixel/rubber-band rounding
+          s.shiftPosition(dx, dy);
+        } else {
+          // Smoothly retarget to updated layout / iOS dynamic toolbar position
+          s.x.target = live.x;
+          s.y.target = live.y;
+        }
+        return Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
+      }
+      return false;
+    };
 
     for (const track of this.active.values()) {
       const el = track.el;
@@ -1038,56 +1144,13 @@ export class GlFlip {
       }
 
       let live = null;
-      if (!track.dragging) {
+      if (!track.dragging && needLiveCheck) {
         live = this._liveRect(track);
         if (live && (live.w === 0 || live.h === 0)) {
           toFinish.push(track);
           continue;
         }
-      }
-      if (live) {
-        const s = track.spring;
-        const dx = live.x - s.x.target;
-        const dy = live.y - s.y.target;
-        const dw = live.w - s.w.target;
-        const dh = live.h - s.h.target;
-
-        if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
-          if (track.parked) {
-            // The snapshot follows the parked element; only the geometry moves
-            s.x.target = live.x;
-            s.y.target = live.y;
-            s.w.target = live.w;
-            s.h.target = live.h;
-          } else {
-            const measured = this._measure(el);
-            s.x.target = measured.x;
-            s.y.target = measured.y;
-            s.w.target = measured.w;
-            s.h.target = measured.h;
-            s.radius.target = measured.radius;
-            track.shadow = measured.shadow;
-            track.opaqueBg = measured.opaqueBg;
-            if (track.inHandoff) {
-              track.inHandoff = false;
-              track.handoffOpacity = 1;
-              toReveal.push({ track, hide: true });
-            }
-            if (this.glass.isWebGL2) {
-              this.glass.pool.snapshotToFrom(el);
-              track.texEntry = this.glass.pool.upload(el, { force: true });
-            }
-          }
-        } else if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
-          if (scrolled) {
-            // Keep locked to scrolling page even across subpixel/rubber-band rounding
-            s.shiftPosition(dx, dy);
-          } else {
-            // Smoothly retarget to updated layout / iOS dynamic toolbar position
-            s.x.target = live.x;
-            s.y.target = live.y;
-          }
-        }
+        if (live) reconcileLive(track, el, live);
       }
 
       // Settle dissolve: the live DOM is already visible underneath; fade the
@@ -1114,11 +1177,24 @@ export class GlFlip {
       track.spring.step(dt, { keepEffect });
 
       // keepAlive tracks only sleep once their held effect has fully ramped in
-      const resting =
+      let resting =
         !track.dragging &&
         !track.hovered &&
         track.spring.isResting(keepEffect) &&
         (!keepEffect || track.spring.effect >= 1);
+
+      // Final exact placement check before resting (catches unannounced layout shifts)
+      if (resting && !track.keepAlive && !live) {
+        live = this._liveRect(track);
+        if (live && (live.w === 0 || live.h === 0)) {
+          toFinish.push(track);
+          continue;
+        }
+        if (live && reconcileLive(track, el, live)) {
+          resting = false;
+        }
+      }
+
       if (!resting) moving = true;
 
       if (resting && !track.keepAlive) {
@@ -1202,7 +1278,7 @@ export class GlFlip {
 
   dispose() {
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
-    window.removeEventListener("scroll", this._onScrollWake);
+    window.removeEventListener("scroll", this._onScrollWake, { capture: true });
     window.removeEventListener("resize", this._onResizeHome);
     if (window.visualViewport) {
       window.visualViewport.removeEventListener("resize", this._onResizeHome);
