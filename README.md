@@ -2,7 +2,9 @@
 
 **A zero-dependency WebGL2 FLIP & spring-physics UI transition engine.**
 
-GlFlip bridges native DOM layout and GPU shaders. Instead of fighting CSS keyframes or losing momentum on interruption, GlFlip measures your real DOM elements, projects only the elements that are actively moving onto a single shared fixed full-screen WebGL2 glass layer, and drives them with damped harmonic oscillator springs and composable GLSL ES 3.00 shaders.
+GlFlip bridges native DOM layout and GPU shaders. Instead of fighting CSS keyframes or losing momentum on interruption, GlFlip measures your real DOM elements, projects only the elements that are actively moving onto a single shared fixed full-screen WebGL2 glass layer, and drives them with damped harmonic oscillator springs and composable GLSL ES 3.00 shaders. Where the browser supports HTML-in-Canvas, it draws your real elements, moved into the canvas on demand and moved back when they settle; elsewhere it draws a rasterized copy.
+
+Plain ES modules, no build step, no dependencies. LLMs and coding agents: see [`llms.txt`](./llms.txt).
 
 ---
 
@@ -10,10 +12,11 @@ GlFlip bridges native DOM layout and GPU shaders. Instead of fighting CSS keyfra
 
 - **Interruptible Layout Transitions (FLIP):** Bento grids, filterable/sortable catalogs, modals, and shared-element morphs that can be retargeted mid-flight at any moment—preserving velocity and curving naturally into the new destination.
 - **Tactile Physics Gestures:** Drag-and-flick Kanban cards, corner-snapping Picture-in-Picture docks, and magnetic hover states where release velocity predicts landing zones.
+- **Live, Interactive Surfaces:** Forms you can keep typing into while they fly and wobble (`DrawableSurface`), and custom-driven scenes such as a 3D carousel (`drive()`).
 - **Shader-Driven UI Polish:** 3D cloth billowing, analytical SDF rounded-corner masking, GlinUI-inspired Liquid Glass optical refraction, directional velocity motion blur, ink dissolves, and page curls—without writing a line of GLSL.
 - **Progressive Enhancement:** Automatically scales across browsers using a 3-tier pipeline:
   1. **Tier 1:** Chrome HTML-in-Canvas (`gl.texElementSubImage2D`) for native GPU DOM snapshots.
-  2. **Tier 2:** Zero-allocation WebGL2 high-DPI Canvas2D DOM rasterizer with `Range`-measured typography (works in all WebGL2 browsers).
+  2. **Tier 2:** High-DPI Canvas2D DOM rasterizer feeding WebGL2, with `Range`-measured typography (works in all WebGL2 browsers).
   3. **Tier 3:** Standard Web Animations API CSS Transform FLIP fallback.
 
 ---
@@ -27,7 +30,21 @@ python3 -m http.server 8080
 # or: npx serve .
 ```
 
-Open `http://localhost:8080/playground/` to explore all 6 interactive demos.
+Open `http://localhost:8080/playground/` to explore the demos. The toolbar switches vertex effect, fragment effect, physics and motion blur, and toggles the telemetry HUD and reduced motion.
+
+| # | Demo | Shows |
+| :-- | :--- | :--- |
+| 01 | Interruptible Widget Bento | `transition()` retargeted mid-flight, magnetic hover |
+| 02 | Industrial Object Archive | filtering and sorting a catalog |
+| 03 | Dual-Pane Studio Showcase | elements flying between panes |
+| 04 | Swoop Trajectories & 3D Dialog Morph | `swoop` physics, content-changing morph |
+| 05 | Momentum Kanban & Corner-Snap PiP | `makeDraggable()` with grip handles |
+| 06 | Fixed Glass Scroll Casting | the fixed glass layer staying in sync with scroll |
+| 07 | Form Studies in Real 3D | 3D carousel on a native scroll container, custom shaders through `drive()` |
+| 08 | Form in Flight | `DrawableSurface`: a working form while it moves |
+| 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
+
+To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 
 ---
 
@@ -49,7 +66,7 @@ const flip = createGlFlip({
 // 1. Standard FLIP layout transition (always interruptible)
 const cards = [...document.querySelectorAll(".card")];
 flip.transition(cards, () => {
-  card.classList.toggle("expanded");
+  cards[0].classList.toggle("expanded");
 });
 
 // 2. Content-changing morph (enables cross-fade between old & new DOM snapshots)
@@ -85,9 +102,85 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 
 ---
 
+## API
+
+`createGlFlip(options)` (or `new GlFlip(options)`) returns a controller. Create one per page and share it. The glass canvas is a page-wide singleton, so `segments` (default 28) and `maxVramMB` (default 128) only apply to the first instance.
+
+| Method | What it does |
+| :--- | :--- |
+| `transition(els, mutate, opts)` | `capture()`, run `mutate()`, `play()`. `els` is one element or an array. |
+| `capture(els, opts)` / `play(snapshot, opts)` | The two halves, for when the mutation can't be a synchronous callback. |
+| `attachMagnetic(el, { strength, vertexEffect, fragmentEffect })` | Cursor pull on hover (not for touch). Returns an unbind function. |
+| `makeDraggable(el, { handle, onDrop, vertexEffect, fragmentEffect })` | Drag and flick. Returns an unbind function. |
+| `drive(el, body, { vertexEffect, fragmentEffect, zIndex, params, cull, keepAlive })` | Hand an element to your own physics body (see below). Returns the track, or `null` without WebGL2. |
+| `release(el)` / `wake()` | Return an element to plain DOM; restart the loop after changing a driven body. |
+| `setEffects({ vertexEffect, fragmentEffect })`, `setPhysics(preset)`, `setMotionBlur(n)` | Change defaults at runtime. |
+| `setDebug(bool)`, `setReducedMotionOverride(bool)` | HUD; force reduced motion. |
+| `dispose()` | Homes every element and removes listeners. |
+
+Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`, `fragmentEffect`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`. Pass `contentChanged` to `capture()` too if you call the halves yourself.
+
+`attachMagnetic` and `makeDraggable` default to `cloth` + `liquidGlass`, not the instance's effects, and do nothing without WebGL2 (a draggable element does not drag there).
+
+`physics` takes a preset name or a config: `{ stiffness, damping, mass, timeScale }`, optionally with per-axis `x`, `y`, `w`, `h` objects.
+
+Named exports: `createGlFlip`, `GlFlip`, `DrawableSurface`, `supportsHtmlInCanvas`, `Parking`, `PHYSICS_PRESETS`, `VERTEX_PRESETS`, `FRAGMENT_PRESETS`, `VelocityTracker`.
+
+The rasterizer reads an optional `data-gl-grad="#111, #333"` attribute and paints that gradient as the element's background.
+
+### Custom shaders
+
+Add a GLSL snippet to `VERTEX_PRESETS` or `FRAGMENT_PRESETS` under a new name before first use, then pass that name as an effect.
+
+```js
+VERTEX_PRESETS.lift = `
+  vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
+    normal = vec3(0.0, 0.0, 1.0);
+    return vec3(local, sin(aPos.x * 3.14159265) * 40.0 * effect);
+  }
+`;
+FRAGMENT_PRESETS.dim = `
+  vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
+    vec4 c = sampleBase(tFrom, tTo, uv, vel, mixVal);
+    return vec4(c.rgb * (1.0 - 0.3 * effect), c.a);
+  }
+`;
+```
+
+`effect` ramps from 0 to 1 and back, so a shader that scales by it starts and ends flat. Colors are premultiplied alpha. `uniform vec4 uParams[2]` carries per-track data from `drive()`.
+
+### Driven tracks
+
+`drive()` replaces the built-in spring with your `body`, which must provide `step(dt)`, `isResting()`, `current` (`{x, y, w, h, radius}` in viewport px), `velocity` (`{vx, vy}`), `mix` (`{value}`), `shiftPosition(dx, dy)` and `setConfig()`. Driven tracks always use the rasterizer (Tier 2), and reduced motion is yours to handle. [`playground/carousel.js`](./playground/carousel.js) is the worked example.
+
+### DrawableSurface
+
+For HTML that stays live and interactive while a shader warps it. The stage's element children become items.
+
+```js
+import { DrawableSurface } from "./src/index.js";
+
+const surface = new DrawableSurface(stage, { vertexEffect: "jelly", physics: "bouncy" });
+surface.moveTo(card, { x: 40, y: 20, scale: 1 }); // stage CSS px, interruptible
+surface.kick(card, 0, 300);                        // nudge without moving the rest position
+```
+
+Also: `add(el)`, `rectOf(el)`, `size`, `resting`, `mode`, `setEffects()`, `setPhysics()`, `setReducedMotionOverride()`, `dispose()`. Options: `vertexEffect`, `fragmentEffect`, `physics`, `motionBlur`, `forceFallback`.
+
+Unlike parking, items move into the canvas once, at construction. Without HTML-in-Canvas the same springs drive a CSS transform, with no shader. You supply the layout CSS:
+
+```css
+.stage { position: relative; height: 400px; }
+.gl-surface-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.gl-surface-item { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.gl-surface-canvas > .gl-surface-item { position: static; }
+```
+
+---
+
 ## Rendering tiers (progressive enhancement)
 
-GlFlip picks the best tier per element, at the moment it starts moving. You add no markup.
+For `transition`, `attachMagnetic` and `makeDraggable`, GlFlip picks the best tier per element, at the moment it starts moving. You add no markup.
 
 1. **HTML-in-Canvas (Tier 1).** Where `texElementSubImage2D` exists (Chrome with `CanvasDrawElement`), a moving element is *parked*. It is moved with `moveBefore()` into the glass canvas, marked `drawable`, and drawn from the browser's own paint record, so text, fonts, filters and form controls match exactly. A `<glflip-slot>` placeholder holds its place in layout. Hit testing follows it via `updateElementGeometry()`.
 2. **Canvas2D rasterizer (Tier 2).** Used when Tier 1 is unavailable, or when an element fails the fidelity check (below). The element is hidden in place and drawn from a rasterized texture.
@@ -166,12 +259,13 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 
 | File | Responsibility |
 | :--- | :--- |
-| `src/index.js` | Public `GlFlip` controller (`capture`, `play`, `transition`, `attachMagnetic`, `makeDraggable`), offscreen/stationary culling, scroll-delta sync, and `prefers-reduced-motion` handling. |
+| `src/index.js` | Public `GlFlip` controller (`capture`, `play`, `transition`, `attachMagnetic`, `makeDraggable`, `drive`), offscreen/stationary culling, scroll-delta sync, and `prefers-reduced-motion` handling. |
 | `src/core/GlassLayer.js` | Strict singleton fixed full-screen WebGL2 `<canvas>` (`z-index: 900`), premultiplied alpha blending, shared 28×28 subdivided mesh, z-index draw sorting, and `webglcontextlost` recovery. |
 | `src/core/TexturePool.js` | LRU VRAM cache (128 MB budget), persistent scratch `<canvas>`, reusable copy FBO, `texSubImage2D` storage reuse, `Range`-accurate text layout, and per-element observer cleanup. |
 | `src/core/ShaderPipeline.js` | Composable GLSL ES 3.00 shader builder with analytical SDF rounded-box masking, 9-tap directional motion blur, `KHR_parallel_shader_compile` async linking, and idle pre-warming. |
-| `src/core/Physics.js` | Sub-stepped damped harmonic oscillator springs (`<= 8ms` integration steps), independent X/Y swoop configs, `0.1x` slow-motion debug preset, and `VelocityTracker`. |
+| `src/core/Physics.js` | Closed-form damped harmonic oscillator springs (framerate independent), independent X/Y swoop configs, `0.1x` slow-motion debug preset, and `VelocityTracker`. |
 | `src/core/Parking.js` | Tier 1 parking: `<glflip-slot>` placeholders, batched `moveBefore` in/out of the glass canvas, cached fidelity verdicts, one-frame ghosts, orphan sweep. |
+| `src/core/DrawableSurface.js` | Standalone live-HTML surface (its own canvas), and `supportsHtmlInCanvas()`. |
 | `src/core/DebugHUD.js` | Optional floating telemetry pill (FPS, sleep state, active springs, shader compilation mode, VRAM usage). |
 
 ---

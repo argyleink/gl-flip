@@ -1,0 +1,68 @@
+# GlFlip
+
+> Zero-dependency WebGL2 FLIP and spring-physics transition library for the DOM. Moving elements are drawn on one fixed full-screen canvas with GLSL effects. Where HTML-in-Canvas exists, the real element is drawn; otherwise a Canvas2D raster; without WebGL2, a CSS transform animation.
+
+Plain ES modules. No build step, no package.json, no npm package: import `./src/index.js` from a served page (not `file://`).
+
+## Use
+
+```js
+import { createGlFlip } from "./src/index.js";
+
+const flip = createGlFlip();                 // one per page, shared
+flip.transition(elements, () => {            // elements: one or an array
+  // synchronous DOM change: classes, reorder, re-parent
+});
+```
+
+Calling it again mid-flight retargets and keeps velocity.
+
+## API
+
+Options (defaults): `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
+
+- `transition(els, mutate, opts)`, or `capture(els, opts)` then `play(snapshot, opts)`
+- Per-call opts: `contentChanged` (cross-fade old to new), `vertexEffect`, `fragmentEffect`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive`
+- `attachMagnetic(el, { strength: 12 })` returns an unbind function
+- `makeDraggable(el, { handle, onDrop(el, { x, y, vx, vy }) })` returns an unbind function. `onDrop` is where you move the element in the DOM
+- `drive(el, body, opts)`, `release(el)`, `wake()`: custom physics body, see README
+- `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setDebug()`, `setReducedMotionOverride()`, `dispose()`
+- `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
+
+Vertex effects: `none`, `jelly`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
+Fragment effects: `none`, `liquidGlass`, `glassSheen`, `dissolve`, `glitch`, `refraction`, `holo`, `ripple`.
+Physics presets: `fluid`, `snappy`, `bouncy`, `swoop`, `heavy`, `whip`, `debugSlow`.
+
+## Rules for generated code
+
+- Do not add canvases, wrappers or `drawable` attributes for `transition`/magnetic/drag. The library handles it.
+- Make the DOM change inside the `mutate` callback, synchronously.
+- A parked element is temporarily a child of the glass canvas, with a `<glflip-slot>` placeholder in its place. Don't rely on its `parentElement`, ancestor selectors or parent `querySelectorAll` while it is moving or within `parkIdleMs` after.
+- Give drag handles `touch-action: none; cursor: grab;`. Without `handle`, the whole element drags and its text can't be selected.
+- `attachMagnetic` and `makeDraggable` do nothing without WebGL2, so provide another way to do any essential action (keyboard included: the library adds no keyboard dragging).
+- `prefers-reduced-motion` is handled for transitions and `DrawableSurface`, not for `drive()` bodies.
+- The glass canvas is `position: fixed; z-index: 900; pointer-events: none`.
+
+## Docs
+
+- [README](./README.md): full API, custom shaders, rendering tiers, parking policy, limits, measurements
+
+## Source
+
+- [src/index.js](./src/index.js): public controller and exports
+- [src/core/Parking.js](./src/core/Parking.js): HTML-in-Canvas parking
+- [src/core/DrawableSurface.js](./src/core/DrawableSurface.js): live surfaces, feature detection
+- [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets and shader uniforms
+- [src/core/Physics.js](./src/core/Physics.js): springs and presets
+- [src/core/TexturePool.js](./src/core/TexturePool.js): rasterizer and texture cache
+- [src/core/GlassLayer.js](./src/core/GlassLayer.js): shared canvas
+
+## Examples
+
+- [playground/app.js](./playground/app.js): transitions, magnetic, drag
+- [playground/carousel.js](./playground/carousel.js): `drive()` with custom shaders
+- [playground/inputs.js](./playground/inputs.js): `DrawableSurface`
+
+## Optional
+
+- [WICG HTML-in-Canvas](https://github.com/WICG/html-in-canvas): the underlying proposal
