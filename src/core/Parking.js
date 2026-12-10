@@ -1,0 +1,497 @@
+/**
+ * Parking.js
+ * On-demand HTML-in-Canvas for ordinary page elements.
+ *
+ * "Parking" an element moves it, as a `drawable` child, into the shared glass
+ * layer canvas (made `content="drawable"` the first time anything parks), leaving
+ * an invisible placeholder in its slot so the page around it does not reflow.
+ * While parked, the browser records a paint snapshot of the live element and the
+ * glass layer copies it to a texture with `texElementSubImage2D()` inside the
+ * canvas `paint` event; `updateElementGeometry()` keeps hit testing where the
+ * element is drawn. "Homing" moves it back into its slot.
+ *
+ * Moves use `Element.moveBefore()` (state-preserving: focus, caret, selection,
+ * running CSS animations, media and iframes survive), falling back to
+ * insertBefore + focus/selection restore where moveBefore refuses.
+ *
+ * Nothing here is eager: the canvas becomes drawable on first park, placeholders
+ * are created per element on first park and reused, the fidelity check runs once
+ * per element (and again only when its class list changed).
+ *
+ * https://github.com/WICG/html-in-canvas
+ */
+
+import { supportsHtmlInCanvas } from "./DrawableSurface.js";
+
+export { supportsHtmlInCanvas };
+
+// Inherited properties copied onto the parked root so it renders as it did in
+// its slot even though its new ancestor is the canvas (which inherits from body).
+const INHERITED = [
+  "color", "font-family", "font-size", "font-style", "font-weight", "font-stretch",
+  "font-variant", "font-feature-settings", "font-variation-settings", "line-height",
+  "letter-spacing", "word-spacing", "text-align", "text-indent", "text-transform",
+  "text-rendering", "white-space", "direction", "writing-mode", "tab-size",
+  "hyphens", "overflow-wrap", "word-break", "cursor", "list-style-type",
+  "-webkit-font-smoothing",
+];
+
+// Compared before and after the move to decide whether the parked copy still
+// looks like the original (descendant/ancestor selectors, custom properties
+// set on ancestors and container queries can all change it).
+const FINGERPRINT = [
+  "display", "color", "background-color", "background-image", "font-size",
+  "font-weight", "font-family", "line-height", "letter-spacing", "padding-top",
+  "padding-left", "border-top-width", "border-top-color", "border-left-width",
+  "opacity", "text-transform", "gap", "flex-direction", "grid-template-columns",
+];
+const FINGERPRINT_MAX_NODES = 40;
+
+const UNCLONABLE = /^(video|audio|iframe|canvas|object|embed|frame|frameset|portal|dialog)$/;
+const UNCLONABLE_SEL = "video, audio, iframe, canvas, object, embed, frame, dialog";
+function hasCustomElement(el) {
+  if (el.localName.includes("-")) return true;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.localName.includes("-")) return true;
+  return false;
+}
+
+const LAYOUT_COPY = [
+  "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "grid-row-start", "grid-row-end", "grid-column-start", "grid-column-end",
+  "order", "align-self", "justify-self", "float", "clear", "vertical-align",
+];
+
+export class Parking {
+  /**
+   * @param {HTMLCanvasElement} canvas the glass layer canvas
+   * @param {{ onLost?: (el: Element) => void }} hooks
+   */
+  constructor(canvas, { onLost } = {}) {
+    this.canvas = canvas;
+    this.onLost = onLost || null;
+    this.records = new Map(); // parked el -> record
+    this._placeholders = new WeakMap(); // el -> reusable placeholder element
+    this._verdicts = new WeakMap(); // el -> { ok, sig, reason }
+    this.stats = {
+      parks: 0, homes: 0, rejects: 0, lost: 0, ghosts: 0,
+      parkMs: 0, homeMs: 0, checks: 0, checkMs: 0,
+      lastReject: "",
+    };
+    this._enabled = false;
+  }
+
+  _enable() {
+    if (this._enabled) return;
+    this._enabled = true;
+    this.canvas.setAttribute("content", "drawable");
+    // An author removing or re-homing a parked element must not leave our
+    // placeholder and inline overrides behind.
+    this._mo = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.removedNodes) {
+          const rec = this.records.get(node);
+          if (rec && node.parentNode !== this.canvas) this._forget(node, rec, true);
+        }
+      }
+    });
+    this._mo.observe(this.canvas, { childList: true });
+  }
+
+  get count() {
+    return this.records.size;
+  }
+
+  isParked(el) {
+    return this.records.has(el);
+  }
+
+  /** Cheap pre-check, before any measuring: can this element be parked at all? */
+  /**
+   * A parked element has no paint snapshot until the browser's next rendering
+   * update, so the frame it moves in cannot be drawn by the glass layer. A ghost
+   * covers exactly that one frame: an inert, id-less clone in the element's own
+   * parent (same inherited styles and ancestor selectors), fixed at `rect` and
+   * scaled from its laid-out size the way the first GL frame would draw it.
+   * Returns false for subtrees a clone would disturb (media, frames, canvases,
+   * custom elements, plugins); the caller rasterizes those once instead.
+   */
+  ghost(el, rect) {
+    const rec = this.records.get(el);
+    if (!rec || !rec.ph.parentNode) return false;
+    if (UNCLONABLE.test(el.localName) || el.querySelector(UNCLONABLE_SEL) || hasCustomElement(el)) return false;
+    const g = el.cloneNode(true);
+    for (const n of [g, ...g.querySelectorAll("[id],[name],[autofocus]")]) {
+      n.removeAttribute("id");
+      n.removeAttribute("name");
+      n.removeAttribute("autofocus");
+    }
+    g.removeAttribute("drawable");
+    if (rec.style === null) g.removeAttribute("style");
+    else g.setAttribute("style", rec.style);
+    g.setAttribute("aria-hidden", "true");
+    g.inert = true;
+    const s = g.style;
+    const { w, h } = rec.size;
+    s.setProperty("position", "fixed", "important");
+    s.setProperty("left", `${rect.x}px`, "important");
+    s.setProperty("top", `${rect.y}px`, "important");
+    s.setProperty("right", "auto", "important");
+    s.setProperty("bottom", "auto", "important");
+    s.setProperty("margin", "0", "important");
+    s.setProperty("box-sizing", "border-box", "important");
+    s.setProperty("width", `${w}px`, "important");
+    s.setProperty("height", `${h}px`, "important");
+    s.setProperty("max-width", "none", "important");
+    s.setProperty("max-height", "none", "important");
+    s.setProperty("transform-origin", "0 0", "important");
+    s.setProperty("transform", `scale(${rect.w / w}, ${rect.h / h})`, "important");
+    s.setProperty("translate", "none", "important");
+    s.setProperty("rotate", "none", "important");
+    s.setProperty("scale", "none", "important");
+    s.setProperty("transition", "none", "important");
+    s.setProperty("pointer-events", "none", "important");
+    rec.ph.parentNode.appendChild(g);
+    rec.ghost = g;
+    rec.ghostRect = rect;
+    this.stats.ghosts++;
+    return true;
+  }
+
+  /** Corrects ghosts whose fixed position is relative to a transformed ancestor (one read). */
+  alignGhosts() {
+    const fixes = [];
+    for (const rec of this.records.values()) {
+      if (!rec.ghost || rec.ghostAligned) continue;
+      rec.ghostAligned = true;
+      const r = rec.ghost.getBoundingClientRect();
+      const dx = rec.ghostRect.x - r.left;
+      const dy = rec.ghostRect.y - r.top;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) fixes.push([rec, dx, dy]);
+    }
+    for (const [rec, dx, dy] of fixes) {
+      rec.ghost.style.setProperty("left", `${rec.ghostRect.x + dx}px`, "important");
+      rec.ghost.style.setProperty("top", `${rec.ghostRect.y + dy}px`, "important");
+    }
+  }
+
+  hasGhost(el) {
+    return Boolean(this.records.get(el)?.ghost);
+  }
+
+  dropGhost(el) {
+    const rec = this.records.get(el);
+    if (!rec?.ghost) return;
+    rec.ghost.remove();
+    rec.ghost = null;
+  }
+
+  canTry(el) {
+    if (!el || !el.isConnected || el === this.canvas || el.contains(this.canvas)) return false;
+    if (el.closest("canvas")) return false; // already inside some canvas
+    const v = this._verdicts.get(el);
+    if (v && !v.ok && v.sig === el.className) return false;
+    return true;
+  }
+
+  /**
+   * Parks elements in one batch (reads, then writes, then one verifying read).
+   * @param {Element[]} els elements whose final layout has already happened
+   * @returns {Set<Element>} the elements that were NOT parked (rejected)
+   */
+  parkMany(els) {
+    const t0 = performance.now();
+    this._enable();
+    const rejected = new Set();
+    const jobs = [];
+
+    // 1. Reads (layout is already clean: the caller just measured)
+    for (const el of els) {
+      if (this.records.has(el)) continue;
+      if (!this.canTry(el)) { rejected.add(el); continue; }
+      const cs = getComputedStyle(el);
+      const display = cs.display;
+      if (display === "none" || display === "contents" || display.startsWith("table")) {
+        this._reject(el, `display:${display}`);
+        rejected.add(el);
+        continue;
+      }
+      const v = this._verdicts.get(el);
+      const verify = !v || v.sig !== el.className;
+      const box = el.getBoundingClientRect();
+      jobs.push({
+        el,
+        cs,
+        display,
+        size: this._borderBoxSize(el, cs),
+        rect: box,
+        position: cs.position,
+        transformed: cs.transform !== "none" || cs.translate !== "none" || cs.scale !== "none" || cs.rotate !== "none",
+        pointerEvents: cs.pointerEvents,
+        inherited: INHERITED.map((p) => [p, cs.getPropertyValue(p)]),
+        layout: LAYOUT_COPY.map((p) => [p, cs.getPropertyValue(p)]),
+        before: verify ? this._fingerprint(el) : null,
+      });
+    }
+
+    // 2. Writes
+    for (const job of jobs) this._move(job);
+
+    // 3. One verifying read: did the slot keep its layout, and does the parked
+    //    copy still compute the same styles?
+    const tc = performance.now();
+    let checked = 0;
+    for (const job of jobs) {
+      const rec = this.records.get(job.el);
+      if (!rec) continue;
+      let reason = "";
+      if (!job.outOfFlow && !job.transformed) {
+        const p = rec.ph.getBoundingClientRect();
+        if (Math.abs(p.left - job.rect.left) > 0.5 || Math.abs(p.top - job.rect.top) > 0.5 ||
+            Math.abs(p.width - job.rect.width) > 0.5 || Math.abs(p.height - job.rect.height) > 0.5) {
+          reason = "placeholder changed the slot layout";
+        }
+      }
+      if (!reason && job.before) {
+        checked++;
+        reason = this._diff(job.before, this._fingerprint(job.el));
+        this._verdicts.set(job.el, { ok: !reason, sig: job.el.className, reason });
+      }
+      if (reason) {
+        this.home(job.el);
+        this._reject(job.el, reason);
+        rejected.add(job.el);
+      }
+    }
+    if (checked) {
+      this.stats.checks += checked;
+      this.stats.checkMs += performance.now() - tc;
+    }
+    this.stats.parkMs += performance.now() - t0;
+    return rejected;
+  }
+
+  _reject(el, reason) {
+    this.stats.rejects++;
+    this.stats.lastReject = reason;
+    this._verdicts.set(el, { ok: false, sig: el.className, reason });
+  }
+
+  _borderBoxSize(el, cs) {
+    let w = parseFloat(cs.width) || 0;
+    let h = parseFloat(cs.height) || 0;
+    if (cs.boxSizing !== "border-box") {
+      w += (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) +
+        (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+      h += (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) +
+        (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    }
+    // `width: auto` on inline-level boxes reads back as "auto"
+    if (!w || !h) {
+      w = w || el.offsetWidth;
+      h = h || el.offsetHeight;
+    }
+    return { w, h };
+  }
+
+  _placeholderFor(job) {
+    let ph = this._placeholders.get(job.el);
+    if (!ph) {
+      ph = document.createElement("glflip-slot");
+      ph.setAttribute("aria-hidden", "true");
+      ph.inert = true;
+      this._placeholders.set(job.el, ph);
+    }
+    const s = ph.style;
+    s.cssText = "";
+    const outOfFlow = job.position === "absolute" || job.position === "fixed";
+    job.outOfFlow = outOfFlow;
+    if (outOfFlow) {
+      // Out-of-flow boxes do not shape their siblings; the slot only keeps DOM order.
+      s.setProperty("display", "none", "important");
+      return ph;
+    }
+    s.setProperty("display", job.display.startsWith("inline") ? "inline-block" : "block", "important");
+    s.setProperty("visibility", "hidden", "important");
+    s.setProperty("box-sizing", "border-box", "important");
+    s.setProperty("width", `${job.size.w}px`, "important");
+    s.setProperty("height", `${job.size.h}px`, "important");
+    s.setProperty("flex", "0 0 auto", "important");
+    s.setProperty("padding", "0", "important");
+    s.setProperty("border", "0", "important");
+    s.setProperty("pointer-events", "none", "important");
+    for (const [p, v] of job.layout) s.setProperty(p, v, "important");
+    if (job.position === "relative" || job.position === "sticky") {
+      s.setProperty("position", "relative", "important");
+    }
+    return ph;
+  }
+
+  _move(job) {
+    const { el } = job;
+    const ph = this._placeholderFor(job);
+    el.parentNode.insertBefore(ph, el);
+    const rec = { ph, style: el.getAttribute("style"), size: job.size };
+    this.records.set(el, rec);
+
+    const s = el.style;
+    for (const [p, v] of job.inherited) if (v) s.setProperty(p, v, "important");
+    s.setProperty("position", "absolute", "important");
+    s.setProperty("left", "0", "important");
+    s.setProperty("top", "0", "important");
+    s.setProperty("right", "auto", "important");
+    s.setProperty("bottom", "auto", "important");
+    s.setProperty("margin", "0", "important");
+    s.setProperty("box-sizing", "border-box", "important");
+    s.setProperty("width", `${job.size.w}px`, "important");
+    s.setProperty("height", `${job.size.h}px`, "important");
+    s.setProperty("max-width", "none", "important");
+    s.setProperty("max-height", "none", "important");
+    s.setProperty("min-width", "0", "important");
+    s.setProperty("min-height", "0", "important");
+    // The snapshot is pre-transform and hit testing follows our canvas transform
+    s.setProperty("transform", "none", "important");
+    s.setProperty("translate", "none", "important");
+    s.setProperty("rotate", "none", "important");
+    s.setProperty("scale", "none", "important");
+    // The canvas is pointer-events:none; hit testing needs the element to opt back in
+    s.setProperty("pointer-events", job.pointerEvents === "none" ? "none" : "auto", "important");
+    el.setAttribute("drawable", "");
+    this._relocate(el, this.canvas, null);
+    this.stats.parks++;
+  }
+
+  /** Moves an element back into its slot. Returns false if it was not parked. */
+  home(el) {
+    const rec = this.records.get(el);
+    if (!rec) return false;
+    const t0 = performance.now();
+    this.records.delete(el);
+    rec.ghost?.remove();
+    try { this.canvas.clearElementGeometry(el); } catch { /* never drawn */ }
+    if (rec.ph.isConnected) {
+      this._relocate(el, rec.ph.parentNode, rec.ph);
+      rec.ph.remove();
+      this._restoreStyle(el, rec);
+    } else {
+      // The slot's container was removed by the author: the element goes with it.
+      this._restoreStyle(el, rec);
+      el.remove();
+      this.stats.lost++;
+      this.onLost?.(el);
+    }
+    this.stats.homes++;
+    this.stats.homeMs += performance.now() - t0;
+    return true;
+  }
+
+  homeAll() {
+    for (const el of [...this.records.keys()]) this.home(el);
+  }
+
+  /** Any parked element whose slot has been removed from the document. */
+  sweepOrphans() {
+    for (const [el, rec] of [...this.records]) {
+      if (!rec.ph.isConnected) this.home(el);
+    }
+  }
+
+  _forget(el, rec, notify) {
+    this.records.delete(el);
+    try { this.canvas.clearElementGeometry(el); } catch { /* ignore */ }
+    rec.ph.remove();
+    this._restoreStyle(el, rec);
+    this.stats.lost++;
+    if (notify) this.onLost?.(el);
+  }
+
+  _restoreStyle(el, rec) {
+    el.removeAttribute("drawable");
+    if (rec.style === null) el.removeAttribute("style");
+    else el.setAttribute("style", rec.style);
+  }
+
+  /** Where the element sits in its slot right now (CSS px, viewport). */
+  slotRect(el) {
+    const rec = this.records.get(el);
+    if (!rec || rec.ph.style.display === "none") return null;
+    const r = rec.ph.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+
+  /** Border-box size the element was parked at (the snapshot's CSS size). */
+  parkedSize(el) {
+    return this.records.get(el)?.size || null;
+  }
+
+  _relocate(el, parent, before) {
+    if (typeof parent.moveBefore === "function") {
+      try {
+        parent.moveBefore(el, before);
+        return;
+      } catch {
+        // e.g. HierarchyRequestError across documents: fall through
+      }
+    }
+    // insertBefore blurs focused descendants and drops selection; put them back.
+    const active = document.activeElement;
+    const hadFocus = active && el.contains(active) ? active : null;
+    let sel = null;
+    if (hadFocus && "selectionStart" in hadFocus) {
+      try { sel = [hadFocus.selectionStart, hadFocus.selectionEnd, hadFocus.selectionDirection]; } catch { /* not text */ }
+    }
+    parent.insertBefore(el, before);
+    if (hadFocus) {
+      hadFocus.focus({ preventScroll: true });
+      if (sel) try { hadFocus.setSelectionRange(...sel); } catch { /* ignore */ }
+    }
+  }
+
+  _fingerprint(root) {
+    const out = [];
+    const rootBox = root.getBoundingClientRect();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    let node = root;
+    let n = 0;
+    while (node && n < FINGERPRINT_MAX_NODES) {
+      const cs = getComputedStyle(node);
+      const vals = FINGERPRINT.map((p) => {
+        const v = cs.getPropertyValue(p);
+        // The canvas blockifies its children: inline-flex parks as flex, etc.
+        return node === root && p === "display" ? v.replace(/^inline-/, "") : v;
+      });
+      if (node !== root) {
+        const b = node.getBoundingClientRect();
+        vals.push(Math.round(b.left - rootBox.left), Math.round(b.top - rootBox.top), Math.round(b.width), Math.round(b.height));
+      }
+      out.push(vals.join("|"));
+      node = walker.nextNode();
+      n++;
+    }
+    return out;
+  }
+
+  _diff(a, b) {
+    if (a.length !== b.length) return "subtree changed";
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) {
+        const pa = a[i].split("|");
+        const pb = b[i].split("|");
+        for (let k = 0; k < pa.length; k++) {
+          if (pa[k] !== pb[k]) {
+            const prop = FINGERPRINT[k] || ["left", "top", "width", "height"][k - FINGERPRINT.length];
+            return `node ${i} ${prop}: ${pa[k]} -> ${pb[k]}`;
+          }
+        }
+      }
+    }
+    return "";
+  }
+
+  dispose() {
+    this.homeAll();
+    this._mo?.disconnect();
+    if (this._enabled) this.canvas.removeAttribute("content");
+    this._enabled = false;
+  }
+}

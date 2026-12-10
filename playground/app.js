@@ -43,6 +43,26 @@ btnReduced.addEventListener("click", () => {
   flip.setReducedMotionOverride(reducedOn);
 });
 
+// Cards are real HTML: their text selects. A drag that selects text is not a
+// click, so it must not also fire the card's action. A plain click still is,
+// even with an old selection elsewhere on the page.
+function onCardClick(el, fn) {
+  let down = null;
+  el.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+  el.addEventListener("click", (e) => {
+    const start = down;
+    down = null;
+    const sel = getSelection();
+    const selectedHere = !sel.isCollapsed && sel.rangeCount > 0 && sel.getRangeAt(0).intersectsNode(el);
+    if (selectedHere) {
+      const dragged = start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 3;
+      // detail > 1: double/triple click selecting a word or line
+      if (dragged || e.detail > 1) return;
+    }
+    fn(e);
+  });
+}
+
 // ============================================================================
 // DEMO 1: Swiss Minimalist Bento Grid (Radiento-inspired)
 // ============================================================================
@@ -65,7 +85,7 @@ const bentoCards = [...bentoGrid.querySelectorAll(".bento-card")];
 let featuredBento = null;
 
 bentoCards.forEach((card) => {
-  card.addEventListener("click", () => {
+  onCardClick(card, () => {
     flip.transition(bentoCards, () => {
       if (featuredBento === card) {
         card.classList.remove("featured");
@@ -148,7 +168,7 @@ const prodEls = catalogItems.map((item, idx) => {
 
 let focusedProd = prodEls[0];
 prodEls.forEach((el) => {
-  el.addEventListener("click", () => {
+  onCardClick(el, () => {
     const visible = prodEls.filter((p) => !p.classList.contains("hidden-item"));
     flip.transition(visible, () => {
       if (focusedProd === el) {
@@ -247,7 +267,7 @@ function setupAirPane({ listEl, cardEl, progEl, nextBtn, items }) {
   }
 
   nextBtn.addEventListener("click", () => select((activeIdx + 1) % items.length));
-  cardEl.addEventListener("click", () => select((activeIdx + 1) % items.length));
+  onCardClick(cardEl, () => select((activeIdx + 1) % items.length));
 }
 
 setupAirPane({
@@ -298,7 +318,7 @@ setupAirPane({
 const swoopArena = document.getElementById("swoop-arena");
 const swoopPuck = document.getElementById("swoop-puck");
 
-swoopArena.addEventListener("click", (e) => {
+onCardClick(swoopArena, (e) => {
   const r = swoopArena.getBoundingClientRect();
   const targetX = Math.max(8, Math.min(r.width - 80, e.clientX - r.left - 36));
   const targetY = Math.max(8, Math.min(r.height - 80, e.clientY - r.top - 36));
@@ -333,7 +353,7 @@ function toggleDialog(forceState) {
   );
 }
 
-morphDialog.addEventListener("click", () => toggleDialog());
+onCardClick(morphDialog, () => toggleDialog());
 backdrop.addEventListener("click", () => toggleDialog(false));
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && dialogOpen) toggleDialog(false);
@@ -345,8 +365,11 @@ window.addEventListener("keydown", (e) => {
 const columns = [...document.querySelectorAll(".drop-col")];
 const dragCards = [...document.querySelectorAll(".drag-card")];
 
+// Drags start on the handle only; the card body selects text and, on touch,
+// scrolls the page.
 dragCards.forEach((card) => {
   flip.makeDraggable(card, {
+    handle: ".drag-handle",
     vertexEffect: "cloth",
     fragmentEffect: "glassSheen",
     onDrop(el, { x, y, vx, vy }) {
@@ -371,6 +394,7 @@ const dockCorners = [...document.querySelectorAll(".dock-corner")];
 const pipPlayer = document.getElementById("pip-player");
 
 flip.makeDraggable(pipPlayer, {
+  handle: ".drag-handle",
   vertexEffect: "rubberBand",
   fragmentEffect: "liquidGlass",
   onDrop(el, { x, y, vx, vy }) {
@@ -387,6 +411,36 @@ flip.makeDraggable(pipPlayer, {
   },
 });
 
+// Keyboard moves from the focused handle: arrows pick a column / corner.
+dragCards.forEach((card) => {
+  const handle = card.querySelector(".drag-handle");
+  handle.addEventListener("keydown", (e) => {
+    const col = columns.indexOf(card.parentElement);
+    const inCol = [...card.parentElement.querySelectorAll(".drag-card")];
+    const i = inCol.indexOf(card);
+    let move = null;
+    if (e.key === "ArrowLeft" && col > 0) move = () => columns[col - 1].appendChild(card);
+    else if (e.key === "ArrowRight" && col < columns.length - 1) move = () => columns[col + 1].appendChild(card);
+    else if (e.key === "ArrowUp" && i > 0) move = () => inCol[i - 1].before(card);
+    else if (e.key === "ArrowDown" && i < inCol.length - 1) move = () => inCol[i + 1].after(card);
+    if (!move) return;
+    e.preventDefault();
+    flip.transition(dragCards, move, { physics: "snappy" });
+    handle.focus({ preventScroll: true });
+  });
+});
+
+const pipHandle = pipPlayer.querySelector(".drag-handle");
+pipHandle.addEventListener("keydown", (e) => {
+  const i = dockCorners.indexOf(pipPlayer.parentElement); // 0 TL, 1 TR, 2 BL, 3 BR
+  const next = { ArrowLeft: i & 2, ArrowRight: (i & 2) | 1, ArrowUp: i & 1, ArrowDown: 2 | (i & 1) }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  if (next === i) return;
+  flip.transition(pipPlayer, () => dockCorners[next].appendChild(pipPlayer), { physics: "snappy" });
+  pipHandle.focus({ preventScroll: true });
+});
+
 // ============================================================================
 // DEMO 6: Zero-Tear Scroll-Synced Fixed Glass Casting
 // ============================================================================
@@ -395,7 +449,7 @@ const slotTop = document.getElementById("slot-top");
 const slotBottom = document.getElementById("slot-bottom");
 let atBottom = false;
 
-scrollCard.addEventListener("click", () => {
+onCardClick(scrollCard, () => {
   flip.transition(
     scrollCard,
     () => {
