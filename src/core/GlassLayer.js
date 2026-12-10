@@ -8,6 +8,7 @@ import { ShaderPipeline } from "./ShaderPipeline.js";
 import { TexturePool } from "./TexturePool.js";
 
 let _singleton = null;
+const ZERO_PARAMS = new Float32Array(8);
 
 export class GlassLayer {
   static getInstance(opts = {}) {
@@ -165,6 +166,8 @@ export class GlassLayer {
       gl.uniform1f(prog.loc.uTime, nowSec);
       gl.uniform1f(prog.loc.uRadius, r.radius);
       gl.uniform1f(prog.loc.uMotionBlur, motionBlur);
+      // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets
+      if (prog.loc.uParams) gl.uniform4fv(prog.loc.uParams, item.params || ZERO_PARAMS);
 
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       draws++;

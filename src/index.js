@@ -52,6 +52,8 @@ export class GlFlip {
       if (this.active.size > 0) this._wake();
     };
     window.addEventListener("scroll", this._onScrollWake, { passive: true });
+    // A resize clears the glass canvas, so resting (sleeping) keepAlive tracks must redraw
+    window.addEventListener("resize", this._onScrollWake, { passive: true });
   }
 
   setEffects({ vertexEffect, fragmentEffect } = {}) {
@@ -382,6 +384,61 @@ export class GlFlip {
     };
   }
 
+  /**
+   * Hand an element to a custom-driven body instead of the built-in FLIP spring.
+   * `body` must expose the SpringRect surface the render loop reads:
+   * `step(dt)`, `isResting()`, `current` ({x,y,w,h,radius} in viewport px),
+   * `velocity` ({vx,vy}), `mix` ({value}), plus no-op `shiftPosition()` / `setConfig()`.
+   * Mutate the returned track's `params` (Float32Array(8) -> `uniform vec4 uParams[2]`),
+   * `zIndex`, `visible` and `vertexEffect` / `fragmentEffect` freely between frames.
+   * `cull: false` skips the flat on-screen test (for bodies whose shader moves them
+   * outside their rect). Resting keepAlive tracks stay painted while the loop sleeps.
+   */
+  drive(el, body, {
+    vertexEffect = "none",
+    fragmentEffect = "none",
+    zIndex = 1,
+    params = null,
+    cull = true,
+    keepAlive = true,
+  } = {}) {
+    if (!this.glass.isWebGL2 || !el || !body) return null;
+    const texEntry = this.glass.pool.upload(el, { force: false });
+    el.style.opacity = "0";
+    const track = {
+      el,
+      spring: body,
+      texEntry,
+      vertexEffect,
+      fragmentEffect,
+      zIndex,
+      isFixed: this._isFixed(el),
+      dragging: false,
+      hovered: false,
+      keepAlive,
+      params,
+      cull,
+      visible: true,
+    };
+    this.active.set(el, track);
+    this._wake();
+    return track;
+  }
+
+  /** Return a driven (or any active) element to plain DOM rendering. */
+  release(el) {
+    if (!this.active.has(el)) return;
+    el.style.opacity = "";
+    this.active.delete(el);
+    if (this.active.size > 0) this._wake();
+    else if (this.glass.isWebGL2) this.glass.clear();
+  }
+
+  /** Wake the render loop after mutating a driven body. */
+  wake() {
+    if (this.active.size > 0) this._wake();
+  }
+
   _cssFallbackFlip(el, from, to) {
     const dx = from.x - to.x;
     const dy = from.y - to.y;
@@ -414,18 +471,24 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
 
+    const scrolled = scrollDx !== 0 || scrollDy !== 0;
     const toRender = [];
+    let allIdle = true;
     for (const [el, track] of this.active.entries()) {
-      if ((scrollDx !== 0 || scrollDy !== 0) && !track.dragging && !track.isFixed) {
+      if (scrolled && !track.dragging && !track.isFixed) {
         track.spring.shiftPosition(-scrollDx, -scrollDy);
       }
 
       track.spring.step(dt);
 
-      if (!track.dragging && !track.hovered && !track.keepAlive && track.spring.isResting()) {
+      const resting = !track.dragging && !track.hovered && track.spring.isResting();
+      if (resting && !track.keepAlive) {
         el.style.opacity = "";
         this.active.delete(el);
-      } else if (this._isOnScreen(track.spring.current)) {
+        continue;
+      }
+      if (!resting) allIdle = false;
+      if (track.visible !== false && (track.cull === false || this._isOnScreen(track.spring.current))) {
         toRender.push(track);
       }
     }
@@ -434,8 +497,13 @@ export class GlFlip {
     const draws = this.glass.renderItems(toRender, now * 0.001, blurAmt);
     this._updateHud(draws);
 
-    if (this.active.size > 0) {
+    if (this.active.size > 0 && !(allIdle && !scrolled)) {
       this._rafId = requestAnimationFrame((t) => this._tick(t));
+    } else if (this.active.size > 0) {
+      // Only resting keepAlive tracks remain: keep the last frame on the glass and sleep (0% GPU)
+      this._rafId = null;
+      this._sleeping = true;
+      this._updateHud(draws);
     } else {
       this.glass.clear();
       this._rafId = null;
@@ -460,6 +528,7 @@ export class GlFlip {
   dispose() {
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
     window.removeEventListener("scroll", this._onScrollWake);
+    window.removeEventListener("resize", this._onScrollWake);
     this._mql.removeEventListener("change", this._onMqlChange);
     for (const el of this.active.keys()) el.style.opacity = "";
     this.active.clear();

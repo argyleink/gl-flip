@@ -7,6 +7,8 @@ const flip = createGlFlip({
   motionBlur: 0.65,
   debug: false,
 });
+// Shared with carousel.js: one controller per page keeps every demo on a single render loop
+export { flip };
 
 // --- Top Toolbar ---
 const vertexSelect = document.getElementById("vertex-select");

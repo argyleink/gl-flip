@@ -249,6 +249,7 @@ export class ShaderPipeline {
       uniform vec2 uVel;
       uniform float uMix;
       uniform float uTime;
+      uniform vec4 uParams[2];
       out vec2 vUv;
       out vec3 vNormal;
 
@@ -282,6 +283,7 @@ export class ShaderPipeline {
       uniform float uTime;
       uniform float uRadius;
       uniform float uMotionBlur;
+      uniform vec4 uParams[2];
       out vec4 fragColor;
 
       float hash(vec2 p) {
@@ -393,6 +395,7 @@ export class ShaderPipeline {
       uTime: gl.getUniformLocation(entry.program, "uTime"),
       uRadius: gl.getUniformLocation(entry.program, "uRadius"),
       uMotionBlur: gl.getUniformLocation(entry.program, "uMotionBlur"),
+      uParams: gl.getUniformLocation(entry.program, "uParams"),
       uTexFrom: gl.getUniformLocation(entry.program, "uTexFrom"),
       uTexTo: gl.getUniformLocation(entry.program, "uTexTo"),
     };
