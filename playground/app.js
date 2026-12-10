@@ -90,8 +90,11 @@ function shuffleBento() {
 }
 
 document.getElementById("btn-bento-shuffle").addEventListener("click", shuffleBento);
+// Page-level shortcuts must never eat keys typed into a field (textareas included)
+const isTypingTarget = (t) => t instanceof Element && Boolean(t.closest("input, textarea, select, button, [contenteditable]"));
+
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && !["BUTTON", "SELECT", "INPUT"].includes(document.activeElement.tagName)) {
+  if (e.code === "Space" && !isTypingTarget(e.target)) {
     e.preventDefault();
     shuffleBento();
   }
@@ -190,7 +193,7 @@ sortBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (!focusedProd) return;
+  if (!focusedProd || isTypingTarget(e.target)) return;
   const visible = prodEls.filter((p) => !p.classList.contains("hidden-item"));
   const idx = visible.indexOf(focusedProd);
   if (idx === -1) return;

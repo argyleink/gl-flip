@@ -539,3 +539,6 @@ export class GlFlip {
 export function createGlFlip(options) {
   return new GlFlip(options);
 }
+
+// Live interactive HTML drawn through the shader stack (WICG HTML-in-Canvas, CSS fallback)
+export { DrawableSurface, supportsHtmlInCanvas } from "./core/DrawableSurface.js";
