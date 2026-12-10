@@ -163,6 +163,8 @@ function watchReadout(surface, root, readout) {
   new ResizeObserver(() => place()).observe(stage);
 
   text.addEventListener("keydown", (e) => {
+    // One kick per real press: no auto-repeat pile-up, no shortcuts, no IME composition
+    if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Enter") surface.kick(card, 0, 900);
     else if (e.key === "Backspace" || e.key === "Delete") surface.kick(card, -520, 0);
     else if (e.key.length === 1) surface.kick(card, (Math.random() - 0.5) * 520, -220 - Math.random() * 160);

@@ -57,7 +57,7 @@ export class DrawableSurface {
     this._mql = matchMedia("(prefers-reduced-motion: reduce)");
     this._reducedOverride = false;
     this.reducedMotion = this._mql.matches;
-    this._onMql = (e) => { this.reducedMotion = e.matches || this._reducedOverride; };
+    this._onMql = (e) => this._setReduced(e.matches || this._reducedOverride);
     this._mql.addEventListener("change", this._onMql);
 
     this.mode = !forceFallback && supportsHtmlInCanvas() ? this._initCanvas() : "css";
@@ -71,6 +71,7 @@ export class DrawableSurface {
     this._raf = 0;
     this._ro = new ResizeObserver(() => this._resize());
     this._ro.observe(stage);
+    this._watchDpr();
     this._resize();
   }
 
@@ -202,7 +203,18 @@ export class DrawableSurface {
 
   setReducedMotionOverride(on) {
     this._reducedOverride = on;
-    this.reducedMotion = this._mql.matches || on;
+    this._setReduced(this._mql.matches || on);
+  }
+
+  _setReduced(on) {
+    this.reducedMotion = on;
+    if (on) {
+      // Land any flight in progress right away instead of finishing it
+      for (const { spring: s } of this.items.values()) {
+        for (const k of ["x", "y", "w", "h"]) s[k].snap(s[k].target);
+      }
+    }
+    this._wake();
   }
 
   get resting() {
@@ -227,6 +239,13 @@ export class DrawableSurface {
       s.h.snap(h);
     }
     this._wake();
+  }
+
+  // Moving to a screen with another devicePixelRatio doesn't resize the stage
+  _watchDpr() {
+    const mq = matchMedia(`(resolution: ${devicePixelRatio || 1}dppx)`);
+    this._dprMq = mq;
+    mq.addEventListener("change", () => { this._resize(); this._watchDpr(); }, { once: true });
   }
 
   _wake() {
@@ -272,6 +291,8 @@ export class DrawableSurface {
 
     const vFx = this.reducedMotion ? "none" : this.vertexEffect;
     const prog = this.pipeline.getProgram(vFx, this.fragmentEffect);
+    // getProgram hands back a ready fallback while the real one compiles in parallel
+    const wanted = this.pipeline.cache.get(`${vFx}::${this.fragmentEffect}`);
     const t = performance.now() / 1000;
 
     for (const item of this.items.values()) {
@@ -325,7 +346,7 @@ export class DrawableSurface {
       this.canvas.updateElementGeometry(el, { canvasTransform: m });
     }
 
-    if (!this.resting || !prog.ready) this.canvas.requestPaint();
+    if (!this.resting || (wanted && !wanted.ready)) this.canvas.requestPaint();
   }
 
   dispose() {
@@ -337,6 +358,7 @@ export class DrawableSurface {
       item.el.removeAttribute("drawable");
       item.el.style.transform = "";
       if (this.canvas) this.stage.append(item.el);
+      if (this.canvas) this.canvas.clearElementGeometry?.(item.el);
       if (item.tex) this.gl.deleteTexture(item.tex.texture);
     }
     if (this.pipeline) this.pipeline.dispose();
