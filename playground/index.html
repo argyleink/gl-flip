@@ -402,8 +402,8 @@
           <h2 id="c3d-title">Form Studies in Real 3D</h2>
           <p class="subtitle">
             Every plate is a live DOM card bent per-vertex on the glass layer: wrapped on a drum, curved like a cinema wall,
-            twisted into a ribbon by your fling speed, riding a swell or folded into a concertina. Drag, flick, wheel sideways
-            or use <span class="kbd">←</span> <span class="kbd">→</span>; the settled plate lifts forward, <span class="kbd">Enter</span> opens it.
+            twisted into a ribbon by your fling speed, riding a swell or folded into a concertina. Swipe, scroll sideways on a touchpad, <span class="kbd">Shift</span>+wheel,
+            drag with the mouse or use <span class="kbd">←</span> <span class="kbd">→</span>; the settled plate lifts forward, <span class="kbd">Enter</span> opens it.
           </p>
         </div>
       </div>
@@ -430,10 +430,16 @@
         </label>
         <button class="pill active" id="c3d-autoplay" aria-pressed="true">Autoplay</button>
         <button class="pill active" id="c3d-loop" aria-pressed="true">Loop</button>
+        <label class="c3d-field c3d-check"><input id="c3d-snap" type="checkbox" checked /> Scroll snap center</label>
       </div>
 
       <div class="c3d-stage" id="c3d-stage" role="region" aria-roledescription="carousel" aria-label="Form studies">
-        <div class="c3d-track" id="c3d-track"></div>
+        <!-- A real scroller: the browser owns wheel, touchpad, touch, momentum and snapping.
+             The rail sets the scroll extent, the sticky track holds the visible plates. -->
+        <div class="c3d-rail" id="c3d-rail">
+          <div class="c3d-track" id="c3d-track"></div>
+          <div class="c3d-snaps" id="c3d-snaps" aria-hidden="true"></div>
+        </div>
       </div>
 
       <div class="c3d-nav">

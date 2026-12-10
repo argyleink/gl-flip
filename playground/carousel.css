@@ -65,27 +65,62 @@ input[type="range"].c3d-range::-moz-range-thumb {
   outline-offset: 3px;
 }
 
-/* Edge-to-edge band: breaks out of main's max-width */
+/* Edge-to-edge band: breaks out of main's max-width.
+   It is a real horizontal scroller, so the browser owns wheel, touchpad, touch, momentum,
+   rubber banding and snapping; carousel.js only reads scrollLeft each frame. */
 .c3d-stage {
   position: relative;
   width: 100vw;
   margin-inline: calc(50% - 50vw);
   height: calc(var(--c3d-h) + var(--c3d-pad) * 2);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Edge swipes stop at the ends instead of triggering back/forward navigation */
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   background:
     linear-gradient(var(--border), var(--border)) top / 100% 1px no-repeat,
     linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat,
     #e9e9e7;
-  /* Horizontal drags are ours; vertical page panning stays native on touch */
-  touch-action: pan-y;
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+.c3d-stage::-webkit-scrollbar { display: none; }
 .c3d-stage.is-dragging { cursor: grabbing; }
+/* "Scroll snap center": native mandatory snapping on every plate position */
+.c3d-stage.is-snap { scroll-snap-type: x mandatory; }
+/* Mouse drags and flings write scrollLeft directly; snapping would fight them */
+.c3d-stage.is-snap.is-dragging,
+.c3d-stage.is-snap.is-flinging { scroll-snap-type: none; }
 
-.c3d-track { position: absolute; inset: 0; }
+/* Scroll extent: width is set from JS (plate count x pitch + one viewport) */
+.c3d-rail {
+  position: relative;
+  height: 100%;
+}
+/* The visible plates never scroll with the content: the track sticks to the viewport and
+   carousel.js lays the plates out from the scroll offset */
+.c3d-track {
+  position: sticky;
+  left: 0;
+  width: var(--c3d-vw, 100vw);
+  height: 100%;
+  /* Transformed plates must not grow the scrollable area */
+  overflow: clip;
+}
+.c3d-snaps { position: absolute; inset: 0; pointer-events: none; }
+.c3d-snaps > i {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  scroll-snap-align: center;
+}
+
+.c3d-check { cursor: pointer; }
+.c3d-check input { accent-color: var(--ink); margin: 0; cursor: pointer; }
 
 .c3d-card {
   position: absolute;
