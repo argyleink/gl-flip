@@ -1,0 +1,691 @@
+/**
+ * DEMO 7: Full-bleed 3D carousel.
+ *
+ * Every card is real DOM (focus, a11y, hit-testing, raster source). With WebGL2 each card is
+ * handed to the glass layer through `flip.drive()` and bent per-vertex by the custom `c3d`
+ * shader pair below. All tracks share one virtual rect centred on the stage, so they also share
+ * one perspective camera; each card's world offset, focus, speed and mode arrive via uParams.
+ * Without WebGL2 the cards fall back to CSS 3D transforms; with reduced motion they lay flat.
+ */
+import { flip } from "./app.js";
+import { VERTEX_PRESETS, FRAGMENT_PRESETS } from "../src/index.js";
+
+// --------------------------------------------------------------------------------------------
+// Shaders
+// uParams[0] = (world x offset px, focus [+2 when focus ring], signed speed px/s, curve 0..1)
+// uParams[1] = (modeA * 8 + modeB, mode blend 0..1, drum radius px, band half-height px)
+// --------------------------------------------------------------------------------------------
+const FOV = 950; // must match the engine's vertex projection
+const MODES = ["drum", "cinema", "ribbon", "tide", "fold"];
+
+VERTEX_PRESETS.c3d = /* glsl */ `
+  out vec3 vC3dWorld;
+  out vec2 vC3dScreen;
+
+  float c3dFocus() { float f = uParams[0].y; return f > 1.5 ? f - 2.0 : f; }
+  float c3dSpeed() { return clamp(uParams[0].z / 2400.0, -1.0, 1.0); }
+
+  vec3 c3dMode(float mode, vec2 l, vec2 size) {
+    float x = uParams[0].x + l.x;
+    float curve = uParams[0].w;
+    float sv = c3dSpeed();
+    if (mode < 0.5) {
+      // Drum: convex ring; with loop on the circumference equals the strip, so it closes
+      float R = uParams[1].z;
+      float th = x / R;
+      return vec3(R * sin(th), l.y, R * (cos(th) - 1.0));
+    } else if (mode < 1.5) {
+      // Cinema: concave wall wrapping around the viewer
+      float R = mix(9000.0, max(uResolution.x * 0.62, size.x * 1.7), curve);
+      float th = clamp(x / R, -1.25, 1.25);
+      return vec3(R * sin(th), l.y, R * (1.0 - cos(th)) * 0.8 - 160.0 * curve);
+    } else if (mode < 2.5) {
+      // Ribbon: the strip twists around its horizontal axis; fling speed winds it up
+      float ph = x * (0.0012 * curve + sv * 0.0024);
+      return vec3(x, l.y * cos(ph), l.y * sin(ph) - abs(x) * 0.1 * curve);
+    } else if (mode < 3.5) {
+      // Tide: plates ride a standing swell that rolls with speed
+      float ph = x * 6.2831853 / (size.x * 3.6) + sv * 1.4;
+      float A = 170.0 * curve + abs(sv) * 110.0;
+      return vec3(x, l.y + A * 0.42 * sin(ph), A * (cos(ph) - 1.0));
+    }
+    // Fold: every plate creases along its spine like a folded print; speed squeezes it
+    float a = clamp(1.0 * curve + abs(sv) * 0.55, 0.0, 1.3);
+    float hw = size.x * 0.5;
+    float ax = abs(l.x);
+    return vec3(uParams[0].x + sign(l.x) * ax * cos(a), l.y, (hw - ax) * sin(a) - hw * sin(a) * 0.5);
+  }
+
+  vec3 c3dPos(vec2 l, vec2 size) {
+    float m = uParams[1].x;
+    float mA = floor(m / 8.0 + 0.01);
+    float mB = m - mA * 8.0;
+    vec3 p = mix(c3dMode(mA, l, size), c3dMode(mB, l, size), uParams[1].y);
+    // Focused plate turns to face the camera and lifts forward
+    float f = c3dFocus();
+    p = mix(p, vec3(uParams[0].x + l.x, l.y, 0.0), f * 0.88);
+    p.z += f * 120.0;
+    // Speed bends every plate like a sail; top and bottom edges trail behind
+    float sv = c3dSpeed();
+    float u = l.x / (size.x * 0.5);
+    float v = l.y / (size.y * 0.5);
+    p.z += abs(sv) * 80.0 * (1.0 - u * u);
+    p.x -= sv * 34.0 * v * v;
+    return p;
+  }
+
+  vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
+    vec3 p = c3dPos(local, size);
+    vec2 e = size / 28.0;
+    vec3 px = c3dPos(local + vec2(e.x, 0.0), size) - p;
+    vec3 py = c3dPos(local + vec2(0.0, e.y), size) - p;
+    normal = normalize(cross(px, py));
+    vC3dWorld = p;
+    vec2 center = uRect.xy + uRect.zw * 0.5;
+    vC3dScreen = center + p.xy * (${FOV.toFixed(1)} / max(100.0, ${FOV.toFixed(1)} - p.z));
+    return p;
+  }
+`;
+
+FRAGMENT_PRESETS.c3d = /* glsl */ `
+  in vec3 vC3dWorld;
+  in vec2 vC3dScreen;
+
+  vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+    // Clip to the stage band so nothing spills over the page
+    vec2 center = uRect.xy + uRect.zw * 0.5;
+    float band = uParams[1].w;
+    float clipA = 1.0 - smoothstep(band - 1.5, band, abs(vC3dScreen.y - center.y));
+    if (clipA <= 0.0) return vec4(0.0);
+
+    vec3 n = normalize(normal);
+    bool back = n.z < 0.0;
+    vec4 base;
+    if (back) {
+      // Reverse of the plate: its own paper, unprinted and in shadow (no mirrored text)
+      base = texture(tTo, vec2(0.03, 0.5));
+      n = -n;
+    } else {
+      base = sampleBase(tFrom, tTo, uv, vel, mixVal);
+    }
+
+    // Key light from the upper left, a hard specular and a grazing falloff
+    vec3 L = normalize(vec3(-0.42, -0.5, 0.9));
+    float diff = max(dot(n, L), 0.0) / L.z;
+    float lit = mix(0.5, 1.0, clamp(diff, 0.0, 1.12));
+    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(n, H), 0.0), 70.0) * 0.22;
+    float graze = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0);
+    vec3 rgb = base.rgb * lit * (back ? 0.72 : 1.0) * (1.0 - graze * 0.35) + vec3(spec) * base.a;
+
+    // Atmospheric depth: far plates sink into the stage colour
+    float fog = clamp(-vC3dWorld.z / 1500.0, 0.0, 0.62);
+    rgb = mix(rgb, vec3(0.914, 0.914, 0.906) * base.a, fog);
+
+    // Keyboard focus ring drawn in the shader, contrasting with the plate tone
+    if (uParams[0].y > 1.5) {
+      float ring = smoothstep(-8.5, -7.0, sdf) * (1.0 - smoothstep(-4.0, -2.5, sdf));
+      float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+      vec3 rc = lum > 0.5 ? vec3(0.067) : vec3(0.97, 0.965, 0.95);
+      rgb = mix(rgb, rc * base.a, ring);
+    }
+    return vec4(rgb, base.a) * clipA;
+  }
+`;
+
+// --------------------------------------------------------------------------------------------
+// Content
+// --------------------------------------------------------------------------------------------
+const PLATES = [
+  ["Eclipse", "paper", "Two discs, one shadow. The plate that started the series."],
+  ["Meridian", "ink", "A single hairline divides the field; everything else waits."],
+  ["Lattice", "signal", "Sixteen cells, one missing. The gap is the subject."],
+  ["Monolith", "bone", "Mass against air. A slab, a moon, a horizon."],
+  ["Tessellate", "ink", "Triangles locked edge to edge without a seam."],
+  ["Orbit", "paper", "Rings at fixed intervals around a point that never moves."],
+  ["Fracture", "bone", "A square broken along three lines, then reassembled."],
+  ["Cadence", "ink", "Bars set to a rhythm you can almost hear."],
+  ["Prism", "signal", "Light enters one face and leaves as five lines."],
+  ["Halftone", "paper", "Dots grow toward the corner like ink soaking in."],
+  ["Axis", "ink", "A cross and a tilted square. Order, then doubt."],
+  ["Strata", "bone", "Sediment drawn as six waves of decreasing weight."],
+  ["Vessel", "paper", "A bowl reduced to the arc that holds it."],
+  ["Signal", "ink", "Three arcs radiating from a single dot."],
+  ["Drift", "signal", "Scattered discs, each a little further from home."],
+  ["Keystone", "bone", "The arch stands because one stone refuses to fall."],
+];
+const TONE = {
+  paper: { fg: "#111111", ac: "#ff3d1f", bg: "#f7f6f2" },
+  ink: { fg: "#ededeb", ac: "#ff3d1f", bg: "#121212" },
+  signal: { fg: "#111111", ac: "#f7f6f2", bg: "#ff3d1f" },
+  bone: { fg: "#111111", ac: "#ff3d1f", bg: "#d9d5cb" },
+};
+
+function art(i, { fg, ac, bg }) {
+  const s = (d) => `<svg viewBox="0 0 100 100" class="c3d-art" aria-hidden="true">${d}</svg>`;
+  const c = (x, y, r, f, extra = "") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${extra}/>`;
+  const ring = (x, y, r, col, w = 1.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${col}" stroke-width="${w}"/>`;
+  const rect = (x, y, w, h, f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`;
+  const line = (x1, y1, x2, y2, col, w = 1.5) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}"/>`;
+  const path = (d, f, st = "none", w = 1.5) => `<path d="${d}" fill="${f}" stroke="${st}" stroke-width="${w}"/>`;
+  switch (i % 16) {
+    case 0: return s(c(44, 50, 30, fg) + c(60, 46, 26, ac));
+    case 1: return s(ring(50, 50, 38, fg) + line(50, 4, 50, 96, ac, 2) + c(50, 50, 4, fg));
+    case 2: {
+      let d = "";
+      for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (!(x === 2 && y === 1)) d += rect(8 + x * 22, 8 + y * 22, 18, 18, x === 1 && y === 2 ? ac : fg);
+      return s(d);
+    }
+    case 3: return s(rect(30, 18, 30, 76, fg) + c(72, 26, 10, ac) + line(4, 94, 96, 94, fg));
+    case 4: return s(path("M10 86 L50 14 L90 86 Z", fg) + path("M30 50 L50 86 L70 50 Z", ac));
+    case 5: return s(ring(50, 50, 44, fg, 1) + ring(50, 50, 32, fg, 1) + ring(50, 50, 20, fg, 1) + c(50, 50, 7, ac) + c(82, 50, 4, fg));
+    case 6: return s(path("M12 12 L60 12 L44 52 L12 40 Z", fg) + path("M66 14 L88 14 L88 58 L50 56 Z", ac) + path("M12 48 L46 60 L54 88 L12 88 Z", fg) + path("M58 62 L88 64 L88 88 L62 88 Z", fg));
+    case 7: return s([40, 70, 25, 85, 55, 35, 75].map((h, k) => rect(8 + k * 12.5, 92 - h, 7, h, k === 3 ? ac : fg)).join(""));
+    case 8: return s(path("M50 10 L88 82 L12 82 Z", "none", fg, 2) + [0, 1, 2, 3, 4].map((k) => line(62, 46, 98, 30 + k * 8, k === 2 ? fg : ac, 1.5)).join("") + line(2, 54, 40, 46, fg, 2));
+    case 9: {
+      let d = "";
+      for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) d += c(10 + x * 16, 10 + y * 16, 1.2 + (x + y) * 0.62, (x + y) === 10 ? ac : fg);
+      return s(d);
+    }
+    case 10: return s(line(50, 6, 50, 94, fg, 2) + line(6, 50, 94, 50, fg, 2) + path("M50 22 L78 50 L50 78 L22 50 Z", "none", ac, 2.5));
+    case 11: return s([0, 1, 2, 3, 4, 5].map((k) => path(`M4 ${20 + k * 13} Q27 ${12 + k * 13} 50 ${20 + k * 13} T96 ${20 + k * 13}`, "none", k === 2 ? ac : fg, 4 - k * 0.5)).join(""));
+    case 12: return s(path("M14 40 A36 36 0 0 0 86 40 Z", fg) + c(50, 24, 8, ac) + line(14, 40, 86, 40, fg, 2));
+    case 13: return s(c(22, 78, 6, ac) + [24, 44, 64].map((r) => path(`M${22 + r} 78 A${r} ${r} 0 0 0 22 ${78 - r}`, "none", fg, 3)).join(""));
+    case 14: return s([[24, 30, 12], [58, 22, 7], [76, 54, 10], [40, 64, 15], [70, 84, 5], [18, 84, 6]].map(([x, y, r], k) => c(x, y, r, k === 3 ? ac : fg)).join(""));
+    default: return s(path("M18 92 L18 46 A32 32 0 0 1 82 46 L82 92 L66 92 L66 48 A16 16 0 0 0 34 48 L34 92 Z", fg) + path("M42 14 L58 14 L55 28 L45 28 Z", ac) + rect(4, 92, 92, 3, fg));
+  }
+}
+
+// --------------------------------------------------------------------------------------------
+// Small critically-tunable spring (index units need tighter rest thresholds than the engine's)
+// --------------------------------------------------------------------------------------------
+class S {
+  constructor(v, k = 170, c = 24) { this.value = v; this.target = v; this.velocity = 0; this.k = k; this.c = c; }
+  step(dt) {
+    let r = dt;
+    while (r > 0) {
+      const h = Math.min(r, 0.008);
+      this.velocity += (-this.k * (this.value - this.target) - this.c * this.velocity) * h;
+      this.value += this.velocity * h;
+      r -= h;
+    }
+  }
+  snap(v) { this.value = this.target = v; this.velocity = 0; }
+  resting(eps) { return Math.abs(this.value - this.target) < eps && Math.abs(this.velocity) < eps * 4; }
+}
+
+// --------------------------------------------------------------------------------------------
+// State
+// --------------------------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const root = document.querySelector(".c3d");
+const stage = $("c3d-stage");
+const track = $("c3d-track");
+const status = $("c3d-status");
+const ui = {
+  curve: $("c3d-curve"), size: $("c3d-size"), gap: $("c3d-gap"), count: $("c3d-count"),
+  autoplay: $("c3d-autoplay"), loop: $("c3d-loop"), modes: $("c3d-modes"),
+};
+
+const st = {
+  n: 10, W: 280, H: 370, openW: 532, gap: 28, curve: 0.6, loop: true, autoplay: true,
+  mode: 0, modeFrom: 0, blend: new S(1, 90, 19),
+  pos: new S(0, 120, 19.5), speed: 0, dragging: false, visible: true, hovering: false,
+  stageRect: null, lastFrame: -1, cards: [], gl: false, renderMode: "dom", lastIndex: -1,
+};
+const pitch = () => st.W + st.gap;
+const wrap = (d) => (st.loop ? (((d + st.n / 2) % st.n) + st.n) % st.n - st.n / 2 : d);
+const activeIndex = () => ((Math.round(st.pos.target) % st.n) + st.n) % st.n;
+const drumR = (curve) => {
+  const ring = (st.n * pitch()) / (2 * Math.PI);
+  const r = Math.max(ring, st.W * 0.9, (stage.clientWidth || 1200) * 0.22);
+  return r + (1 - curve) * (1 - curve) * 7000;
+};
+
+// JS mirror of the shader's card-centre position (DOM hit targets, CSS fallback, draw order)
+function modeCenter(mode, off, sv) {
+  const c = st.curve;
+  switch (mode) {
+    case 0: { const R = drumR(c), th = off / R; return { x: R * Math.sin(th), y: 0, z: R * (Math.cos(th) - 1), ry: th, rx: 0 }; }
+    case 1: {
+      const R = 9000 + (Math.max(innerWidth * 0.62, st.W * 1.7) - 9000) * c;
+      const th = Math.max(-1.25, Math.min(1.25, off / R));
+      return { x: R * Math.sin(th), y: 0, z: R * (1 - Math.cos(th)) * 0.8 - 160 * c, ry: -th, rx: 0 };
+    }
+    case 2: return { x: off, y: 0, z: -Math.abs(off) * 0.1 * c, ry: 0, rx: off * (0.0012 * c + sv * 0.0024) };
+    case 3: {
+      const ph = (off * 2 * Math.PI) / (st.W * 3.6) + sv * 1.4, A = 170 * c + Math.abs(sv) * 110;
+      return { x: off, y: A * 0.42 * Math.sin(ph), z: A * (Math.cos(ph) - 1), ry: 0, rx: 0 };
+    }
+    default: { const a = Math.min(1.3, c + Math.abs(sv) * 0.55); return { x: off, y: 0, z: (st.W / 2) * Math.sin(a) * 0.5, ry: 0, rx: 0 }; }
+  }
+}
+function centerOf(off, focus, sv) {
+  const a = modeCenter(st.modeFrom, off, sv), b = modeCenter(st.mode, off, sv), t = st.blend.value;
+  const m = (k) => a[k] + (b[k] - a[k]) * t;
+  const p = { x: m("x"), y: m("y"), z: m("z"), ry: m("ry"), rx: m("rx") };
+  p.x += (off - p.x) * focus * 0.88; p.y *= 1 - focus * 0.88; p.z = p.z * (1 - focus * 0.88) + focus * 120 + Math.abs(sv) * 80;
+  p.ry *= 1 - focus; p.rx *= 1 - focus;
+  return p;
+}
+
+// --------------------------------------------------------------------------------------------
+// Build
+// --------------------------------------------------------------------------------------------
+function makeBody(card) {
+  return {
+    current: { x: 0, y: 0, w: st.W, h: st.H, radius: 18 },
+    velocity: { vx: 0, vy: 0 },
+    mix: card.mix,
+    step: (dt) => worldStep(dt),
+    isResting: () => worldResting(),
+    shiftPosition() {},
+    setConfig() {},
+  };
+}
+
+function build() {
+  for (const c of st.cards) { if (c.track) flip.release(c.el); c.el.remove(); }
+  st.cards = [];
+  for (let i = 0; i < st.n; i++) {
+    const [name, tone, blurb] = PLATES[i % PLATES.length];
+    const el = document.createElement("article");
+    el.className = "c3d-card";
+    el.dataset.tone = tone;
+    el.tabIndex = -1;
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-roledescription", "slide");
+    el.setAttribute("aria-label", `${i + 1} of ${st.n}: ${name}`);
+    const num = String(i + 1).padStart(2, "0");
+    el.innerHTML = `
+      <div class="c3d-meta"><span>PLATE ${num}</span><span>FORM STUDY</span></div>
+      <div class="c3d-body">${art(i, TONE[tone])}<p class="c3d-detail">${blurb} Edition of 40, screen printed on 300gsm cotton.</p></div>
+      <div class="c3d-foot"><h3>${name}</h3><span class="c3d-num">${num}</span></div>`;
+    track.appendChild(el);
+    const card = { el, i, name, open: false, w: new S(st.W, 210, 26), mix: new S(1, 160, 24), track: null, params: new Float32Array(8), body: null };
+    card.body = makeBody(card);
+    st.cards.push(card);
+  }
+  st.lastIndex = -1;
+  applyRenderMode(true);
+}
+
+// --------------------------------------------------------------------------------------------
+// Render mode: WebGL driven / CSS 3D fallback / reduced-motion flat
+// --------------------------------------------------------------------------------------------
+const pipelineReady = () => {
+  const p = flip.glass.pipeline;
+  return p.getProgram("c3d", "c3d") !== p._fallbackEntry;
+};
+let readyPoll = 0;
+function applyRenderMode(force = false) {
+  const reduced = flip.reducedMotion;
+  const want = !flip.glass.isWebGL2 ? "css" : reduced ? "flat" : "gl";
+  if (want === "gl" && !pipelineReady()) {
+    // Shaders link off-thread; show the CSS version until they are ready
+    cancelAnimationFrame(readyPoll);
+    readyPoll = requestAnimationFrame(() => applyRenderMode(true));
+    if (st.renderMode === "gl") return;
+    setMode("css", force);
+    return;
+  }
+  setMode(want, force);
+}
+function setMode(want, force) {
+  if (want === st.renderMode && !force) return;
+  st.renderMode = want;
+  root.dataset.render = want;
+  if (want === "gl") {
+    for (const c of st.cards) {
+      if (!c.track || flip.active.get(c.el) !== c.track) {
+        c.track = flip.drive(c.el, c.body, { vertexEffect: "c3d", fragmentEffect: "c3d", params: c.params, cull: false, zIndex: 2 });
+      }
+    }
+  } else {
+    for (const c of st.cards) { if (c.track) { flip.release(c.el); c.track = null; } }
+  }
+  kick();
+}
+
+// One loop for every mode: the engine steps us when cards are driven; otherwise we run our own rAF
+let ownRaf = 0;
+function kick() {
+  if (st.renderMode === "gl" && st.cards.some((c) => c.track)) {
+    flip.wake();
+  } else if (!ownRaf) {
+    let last = performance.now();
+    const loop = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.033);
+      last = now;
+      worldStep(dt, now);
+      ownRaf = worldResting() || st.renderMode === "gl" ? 0 : requestAnimationFrame(loop);
+    };
+    ownRaf = requestAnimationFrame(loop);
+  }
+}
+
+// --------------------------------------------------------------------------------------------
+// Per-frame world update (runs once per frame no matter how many bodies call it)
+// --------------------------------------------------------------------------------------------
+function worldStep(dt, stamp = document.timeline.currentTime) {
+  if (stamp === st.lastFrame) return;
+  st.lastFrame = stamp;
+
+  if (!st.dragging) st.pos.step(dt);
+  st.blend.step(dt);
+  const rawSpeed = -st.pos.velocity * pitch();
+  st.speed += (rawSpeed - st.speed) * Math.min(1, dt * 14);
+  if (Math.abs(st.speed) < 0.5 && Math.abs(rawSpeed) < 0.5) st.speed = 0;
+  if (!st.loop && !st.dragging) {
+    const lo = 0, hi = st.n - 1;
+    if (st.pos.target < lo || st.pos.target > hi) st.pos.target = Math.max(lo, Math.min(hi, Math.round(st.pos.target)));
+  }
+
+  const r = stage.getBoundingClientRect();
+  st.stageRect = r;
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const sv = Math.max(-1, Math.min(1, st.speed / 2400));
+  const calm = 1 - Math.min(1, Math.abs(st.speed) / (pitch() * 3.2));
+  const flat = st.renderMode === "flat";
+  const focusEl = document.activeElement;
+  const ringOn = focusEl && focusEl.classList?.contains("c3d-card") && focusEl.matches(":focus-visible");
+
+  // Relative slot of each card; the open card pushes its neighbours aside
+  const rel = st.cards.map((c) => wrap(c.i - st.pos.value));
+  let uploads = 0;
+  st.cards.forEach((c, k) => {
+    c.w.step(dt);
+    c.mix.step(dt);
+    let off = rel[k] * pitch();
+    for (const o of st.cards) {
+      if (o === c) continue;
+      const extra = o.w.value - st.W;
+      if (extra > 0.5) off += Math.sign(rel[k] - rel[o.i]) * extra / 2;
+    }
+    const d = Math.abs(rel[k]);
+    const focus = flat ? 0 : Math.max(0, 1 - d * 1.35) ** 2 * calm;
+    const w = c.w.value;
+    const p = flat ? { x: off, y: 0, z: 0, ry: 0, rx: 0 } : centerOf(off, focus, sv);
+    const persp = FOV / Math.max(100, FOV - p.z);
+    const ring = ringOn && focusEl === c.el;
+
+    // DOM card: hit target / a11y everywhere; the visible card in css + flat modes
+    const sx = r.width / 2 - w / 2;
+    if (st.renderMode === "css") {
+      c.el.style.transform = `translate3d(${(sx + p.x).toFixed(2)}px, ${p.y.toFixed(2)}px, ${p.z.toFixed(2)}px) rotateY(${p.ry.toFixed(4)}rad) rotateX(${(-p.rx).toFixed(4)}rad)`;
+      c.el.style.zIndex = String(Math.round(1000 + p.z));
+    } else {
+      c.el.style.transform = `translate3d(${(sx + p.x * persp).toFixed(2)}px, ${(p.y * persp).toFixed(2)}px, 0)`;
+      c.el.style.zIndex = String(Math.round(1000 + p.z));
+    }
+    // GL mode: DOM jumps to its final width (raster source); the glass animates the morph
+    c.el.style.width = `${(c.track ? c.w.target : w).toFixed(2)}px`;
+
+    if (c.track) {
+      const cur = c.body.current;
+      cur.x = cx - w / 2; cur.y = cy - st.H / 2; cur.w = w; cur.h = st.H;
+      c.body.velocity.vx = st.speed;
+      c.params[0] = off; c.params[1] = focus + (ring ? 2 : 0); c.params[2] = st.speed; c.params[3] = st.curve;
+      c.params[4] = st.modeFrom * 8 + st.mode; c.params[5] = st.blend.value; c.params[6] = drumR(st.curve); c.params[7] = r.height / 2;
+      c.track.zIndex = 2 + (p.z + 6000) / 12000;
+      c.track.visible = st.visible && (p.z > -9000);
+      // Lazily re-raster cards whose DOM changed (resize, size slider), a few per frame
+      const entry = flip.glass.pool.entries.get(c.el);
+      if (entry && entry.dirty && uploads < 4) { flip.glass.pool.upload(c.el); uploads++; }
+    }
+  });
+
+  const idx = activeIndex();
+  if (idx !== st.lastIndex) {
+    st.lastIndex = idx;
+    st.cards.forEach((c) => { c.el.tabIndex = c.i === idx ? 0 : -1; c.el.toggleAttribute("aria-current", c.i === idx); });
+    const c = st.cards[idx];
+    status.innerHTML = `<strong>${String(idx + 1).padStart(2, "0")}</strong> / ${st.n} · ${c.name}`;
+    // Close any open plate that is no longer centred
+    for (const o of st.cards) if (o.open && o.i !== idx) setOpen(o, false);
+  }
+}
+
+function worldResting() {
+  if (st.dragging) return false;
+  if (!st.pos.resting(0.0008) || Math.abs(st.speed) > 0.5 || !st.blend.resting(0.002)) return false;
+  for (const c of st.cards) {
+    if (!c.w.resting(0.2) || !c.mix.resting(0.003)) return false;
+    if (c.track) { const e = flip.glass.pool.entries.get(c.el); if (e && e.dirty) return false; }
+  }
+  return true;
+}
+
+// --------------------------------------------------------------------------------------------
+// Actions
+// --------------------------------------------------------------------------------------------
+function goTo(target, velocity = 0) {
+  if (!st.loop) target = Math.max(0, Math.min(st.n - 1, target));
+  st.pos.target = target;
+  if (velocity) st.pos.velocity = velocity;
+  kick();
+}
+const step = (dir) => goTo(Math.round(st.pos.target) + dir);
+function goToIndex(i) {
+  // Shortest way round when looping
+  const cur = Math.round(st.pos.target);
+  goTo(cur + wrap(i - cur));
+}
+
+function setOpen(card, open) {
+  if (card.open === open) return;
+  card.open = open;
+  const pool = flip.glass.isWebGL2 ? flip.glass.pool : null;
+  if (card.track && pool) pool.snapshotToFrom(card.el); // FLIP: old face becomes texFrom
+  card.el.classList.toggle("is-open", open);
+  card.el.setAttribute("aria-expanded", String(open));
+  if (card.track && pool) {
+    card.el.style.width = `${open ? st.openW : st.W}px`;
+    pool.upload(card.el, { force: true }); // new face (at final width) becomes texTo
+    card.mix.snap(0);
+    card.mix.target = 1;
+  }
+  card.w.target = open ? st.openW : st.W;
+  kick();
+}
+function toggleActive() {
+  const c = st.cards[activeIndex()];
+  setOpen(c, !c.open);
+}
+
+// --------------------------------------------------------------------------------------------
+// Input: drag/swipe with momentum, wheel/trackpad, keyboard
+// --------------------------------------------------------------------------------------------
+let drag = null;
+stage.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, pos0: st.pos.value, live: false, samples: [[e.timeStamp, e.clientX]], type: e.pointerType };
+});
+stage.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.live) {
+    if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
+    drag.live = true;
+    drag.x0 = e.clientX;
+    drag.pos0 = st.pos.value;
+    st.dragging = true;
+    st.pos.velocity = 0;
+    try { stage.setPointerCapture(e.pointerId); } catch {}
+    stage.classList.add("is-dragging");
+  }
+  drag.samples.push([e.timeStamp, e.clientX]);
+  if (drag.samples.length > 8) drag.samples.shift();
+  let p = drag.pos0 - (e.clientX - drag.x0) / pitch();
+  if (!st.loop) { // rubber band past the ends
+    if (p < 0) p = -(1 - 1 / (1 - p * 0.9)) ;
+    else if (p > st.n - 1) p = st.n - 1 + (1 - 1 / (1 + (p - st.n + 1) * 0.9));
+  }
+  const prev = st.pos.value;
+  st.pos.value = st.pos.target = p;
+  const dtS = Math.max(0.008, (e.timeStamp - drag.samples[drag.samples.length - 2][0]) / 1000);
+  st.pos.velocity = (p - prev) / dtS;
+  kick();
+});
+function endDrag(e, cancelled) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  if (!d.live) {
+    if (!cancelled) {
+      const hit = e.target.closest?.(".c3d-card");
+      const c = hit && st.cards.find((o) => o.el === hit);
+      if (c) { if (c.i === activeIndex()) toggleActive(); else goToIndex(c.i); }
+    }
+    return;
+  }
+  st.dragging = false;
+  stage.classList.remove("is-dragging");
+  // Release velocity from the last ~100ms of samples, projected with friction, then snapped
+  const now = d.samples[d.samples.length - 1][0];
+  const s0 = d.samples.find(([t]) => now - t < 100) || d.samples[0];
+  const dtS = Math.max(0.016, (now - s0[0]) / 1000);
+  const vIdx = flip.reducedMotion ? 0 : -((d.samples[d.samples.length - 1][1] - s0[1]) / dtS) / pitch();
+  const projected = st.pos.value + vIdx * 0.3;
+  goTo(Math.round(Math.max(st.pos.value - 6, Math.min(st.pos.value + 6, projected))), vIdx);
+}
+stage.addEventListener("pointerup", (e) => endDrag(e, false));
+stage.addEventListener("pointercancel", (e) => endDrag(e, true));
+stage.addEventListener("lostpointercapture", (e) => { if (drag && drag.live) endDrag(e, true); });
+stage.addEventListener("dragstart", (e) => e.preventDefault());
+
+let wheelTimer = 0;
+stage.addEventListener("wheel", (e) => {
+  const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+  if (Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return; // vertical wheel scrolls the page
+  e.preventDefault();
+  const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? pitch() : 1;
+  let t = st.pos.target + (dx * unit) / pitch();
+  if (!st.loop) t = Math.max(-0.35, Math.min(st.n - 0.65, t));
+  st.pos.target = t;
+  kick();
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => goTo(Math.round(st.pos.target)), 140);
+}, { passive: false });
+
+stage.addEventListener("keydown", (e) => {
+  const keys = { ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1 };
+  if (e.key in keys) { e.preventDefault(); step(keys[e.key]); focusActive(); }
+  else if (e.key === "Home") { e.preventDefault(); goToIndex(0); focusActive(); }
+  else if (e.key === "End") { e.preventDefault(); goToIndex(st.n - 1); focusActive(); }
+  else if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("c3d-card")) { e.preventDefault(); toggleActive(); }
+  else if (e.key === "Escape") { const c = st.cards[activeIndex()]; if (c.open) setOpen(c, false); }
+});
+function focusActive() {
+  const c = st.cards[activeIndex()];
+  st.lastIndex = -1; // refresh roving tabindex now
+  worldStep(0, -2 - performance.now());
+  c.el.focus({ preventScroll: true });
+  kick();
+}
+// Focus inside an overflow:hidden band must never scroll it
+stage.addEventListener("scroll", () => { stage.scrollLeft = 0; stage.scrollTop = 0; });
+stage.addEventListener("focusin", () => kick());
+stage.addEventListener("focusout", () => kick());
+$("c3d-prev").addEventListener("click", () => step(-1));
+$("c3d-next").addEventListener("click", () => step(1));
+
+// --------------------------------------------------------------------------------------------
+// Autoplay (pauses on hover, focus, drag, offscreen, hidden tab, reduced motion)
+// --------------------------------------------------------------------------------------------
+stage.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") st.hovering = true; });
+stage.addEventListener("pointerleave", () => { st.hovering = false; });
+setInterval(() => {
+  if (!st.autoplay || !st.visible || document.hidden || st.dragging || st.hovering || flip.reducedMotion) return;
+  if (stage.contains(document.activeElement) || st.cards.some((c) => c.open)) return;
+  if (!st.loop && Math.round(st.pos.target) >= st.n - 1) goTo(0);
+  else step(1);
+}, 3400);
+
+new IntersectionObserver(([entry]) => {
+  st.visible = entry.isIntersecting;
+  for (const c of st.cards) if (c.track) c.track.visible = st.visible;
+  if (st.visible) kick(); else flip.wake(); // one more frame clears the glass
+}, { rootMargin: "80px" }).observe(stage);
+
+// --------------------------------------------------------------------------------------------
+// Controls (all safe mid-motion: springs keep their velocity, modes morph in the shader)
+// --------------------------------------------------------------------------------------------
+function setModeIndex(m) {
+  if (m === st.mode) return;
+  // Freeze the current blend as the new "from" pose (approximate when interrupted mid-morph)
+  st.modeFrom = st.blend.value < 0.5 ? st.modeFrom : st.mode;
+  st.mode = m;
+  st.blend.snap(0);
+  st.blend.target = 1;
+  for (const b of ui.modes.querySelectorAll("[data-mode]")) {
+    const on = b.dataset.mode === MODES[m];
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+  root.dataset.mode = MODES[m];
+  kick();
+}
+ui.modes.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode]");
+  if (b) setModeIndex(MODES.indexOf(b.dataset.mode));
+});
+
+function readSizes() {
+  const vw = stage.clientWidth || innerWidth;
+  st.W = Math.round(Math.min(+ui.size.value, vw * 0.6));
+  st.H = Math.round(st.W * 1.32);
+  st.openW = Math.round(Math.min(st.W * 1.9, vw - 32));
+  root.style.setProperty("--c3d-w", `${st.W}px`);
+  root.style.setProperty("--c3d-open-w", `${st.openW}px`);
+  for (const c of st.cards) c.w.target = c.open ? st.openW : st.W;
+}
+const bindRange = (input, outId, fn) => {
+  const out = $(outId);
+  input.addEventListener("input", () => { out.textContent = input.value; fn(+input.value); kick(); });
+};
+bindRange(ui.curve, "c3d-curve-out", (v) => { st.curve = v / 100; });
+bindRange(ui.size, "c3d-size-out", () => readSizes());
+bindRange(ui.gap, "c3d-gap-out", (v) => {
+  // Keep the visible plate centred while the pitch changes under it
+  st.gap = v;
+});
+bindRange(ui.count, "c3d-count-out", (v) => {
+  if (v === st.n) return;
+  const keep = activeIndex();
+  st.n = v;
+  build();
+  st.pos.snap(Math.min(keep, st.n - 1));
+});
+const toggle = (btn, key) => btn.addEventListener("click", () => {
+  st[key] = !st[key];
+  btn.classList.toggle("active", st[key]);
+  btn.setAttribute("aria-pressed", String(st[key]));
+  if (key === "loop") {
+    // Re-anchor the unbounded loop position onto 0..n-1 without a visible jump
+    const base = Math.round(st.pos.target);
+    const shift = base - (((base % st.n) + st.n) % st.n);
+    st.pos.value -= shift; st.pos.target -= shift;
+    goTo(st.pos.target);
+  }
+  kick();
+});
+toggle(ui.autoplay, "autoplay");
+toggle(ui.loop, "loop");
+
+// Reduced motion can flip at runtime (OS setting or the toolbar override button)
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => queueMicrotask(() => applyRenderMode()));
+$("btn-reduced")?.addEventListener("click", () => queueMicrotask(() => applyRenderMode()));
+addEventListener("resize", () => { readSizes(); kick(); }, { passive: true });
+
+// --------------------------------------------------------------------------------------------
+// Boot
+// --------------------------------------------------------------------------------------------
+st.curve = +ui.curve.value / 100;
+st.gap = +ui.gap.value;
+st.n = +ui.count.value;
+readSizes();
+root.dataset.mode = MODES[st.mode];
+if (flip.glass.isWebGL2) flip.glass.pipeline.getProgram("c3d", "c3d"); // start the async link now
+build();

@@ -271,7 +271,8 @@ export class TexturePool {
 
           ctx.fillStyle = pStyle.color || "#111111";
           ctx.font = `${pStyle.fontStyle} ${pStyle.fontWeight} ${pStyle.fontSize} ${pStyle.fontFamily}`;
-          if ("letterSpacing" in ctx) ctx.letterSpacing = pStyle.letterSpacing || "normal";
+          // "normal" is not a valid canvas value and would keep the previous node's spacing
+          if ("letterSpacing" in ctx) ctx.letterSpacing = pStyle.letterSpacing && pStyle.letterSpacing !== "normal" ? pStyle.letterSpacing : "0px";
           ctx.textBaseline = "middle";
           ctx.textAlign = "left";
 

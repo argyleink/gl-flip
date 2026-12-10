@@ -1,0 +1,199 @@
+/* ============================================================================
+   DEMO 7: Full-Bleed 3D Carousel
+   Cards are real DOM (focus, a11y, raster source). While WebGL2 drives them they
+   sit at opacity 0 under the glass layer; with reduced motion or no WebGL2 they
+   render flat and translate-only.
+   ============================================================================ */
+.c3d {
+  --c3d-w: 280px;
+  --c3d-h: calc(var(--c3d-w) * 1.32);
+  --c3d-open-w: calc(var(--c3d-w) * 1.9);
+  --c3d-pad: clamp(56px, 9vw, 110px);
+  --c3d-signal: #ff3d1f;
+}
+
+.c3d-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 22px;
+}
+.c3d-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.c3d-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+.c3d-field output {
+  min-width: 3ch;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"].c3d-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 92px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+}
+input[type="range"].c3d-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+input[type="range"].c3d-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.c3d :is(button, input):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* Edge-to-edge band: breaks out of main's max-width */
+.c3d-stage {
+  position: relative;
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  height: calc(var(--c3d-h) + var(--c3d-pad) * 2);
+  overflow: hidden;
+  background:
+    linear-gradient(var(--border), var(--border)) top / 100% 1px no-repeat,
+    linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat,
+    #e9e9e7;
+  /* Horizontal drags are ours; vertical page panning stays native on touch */
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.c3d-stage.is-dragging { cursor: grabbing; }
+
+.c3d-track { position: absolute; inset: 0; }
+
+.c3d-card {
+  position: absolute;
+  top: var(--c3d-pad);
+  left: 0;
+  width: var(--c3d-w);
+  height: var(--c3d-h);
+  padding: calc(var(--c3d-w) * 0.065);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  background: #f7f6f2;
+  color: #111111;
+  will-change: transform;
+  outline: none;
+}
+.c3d-card.is-open { width: var(--c3d-open-w); }
+.c3d-card[data-tone="ink"] { background: #121212; color: #ededeb; }
+.c3d-card[data-tone="signal"] { background: var(--c3d-signal); color: #111111; }
+.c3d-card[data-tone="bone"] { background: #d9d5cb; color: #111111; }
+.c3d-card[hidden] { display: none; }
+
+/* Flat (DOM) mode focus ring; in WebGL mode the shader draws the ring */
+.c3d-card:focus-visible { box-shadow: inset 0 0 0 3px currentColor; }
+
+.c3d-meta {
+  display: flex;
+  justify-content: space-between;
+  font: 500 10px/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  opacity: 0.72;
+}
+
+.c3d-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6%;
+  min-height: 0;
+}
+.c3d-art {
+  flex: none;
+  width: calc(var(--c3d-w) * 0.62);
+  height: calc(var(--c3d-w) * 0.62);
+  margin-inline: auto;
+}
+.c3d-card.is-open .c3d-art { margin-inline: 0; }
+
+.c3d-detail { display: none; }
+.c3d-card.is-open .c3d-detail {
+  display: block;
+  font-size: calc(var(--c3d-w) * 0.05);
+  line-height: 1.5;
+  max-width: 30ch;
+}
+
+.c3d-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px;
+}
+.c3d-foot h3 {
+  font-size: calc(var(--c3d-w) * 0.085);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.c3d-num {
+  font-size: calc(var(--c3d-w) * 0.2);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  line-height: 0.8;
+}
+
+.c3d-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 20px;
+}
+.c3d-status {
+  min-width: 18ch;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.c3d-status strong { color: var(--ink); font-weight: 600; }
+
+@media (max-width: 640px) {
+  .c3d-controls { gap: 10px 14px; }
+  input[type="range"].c3d-range { width: 76px; }
+}
+
+/* CSS 3D fallback (no WebGL2, or while the shaders link) */
+.c3d[data-render="css"] .c3d-track {
+  perspective: 950px;
+  perspective-origin: 50% 50%;
+  transform-style: preserve-3d;
+}
+.c3d[data-render="css"] .c3d-card {
+  backface-visibility: hidden;
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.35);
+}
+/* Reduced motion: flat strip, translate only */
+.c3d[data-render="flat"] .c3d-card { box-shadow: 0 1px 0 var(--border); }
+.c3d-card[aria-current] { cursor: pointer; }

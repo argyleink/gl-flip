@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GlFlip v4 — Minimalist WebGL2 FLIP & Physics Playground</title>
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./carousel.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -391,10 +392,60 @@
         <div class="scroll-slot offset-down" id="slot-bottom"></div>
       </div>
     </section>
+
+    <!-- DEMO 7: Full-Bleed 3D Carousel (custom-driven tracks + uParams shaders) -->
+    <section class="c3d" aria-labelledby="c3d-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">07 · Full-Bleed Spring Carousel</div>
+          <h2 id="c3d-title">Form Studies in Real 3D</h2>
+          <p class="subtitle">
+            Every plate is a live DOM card bent per-vertex on the glass layer: wrapped on a drum, curved like a cinema wall,
+            twisted into a ribbon by your fling speed, riding a swell or folded into a concertina. Drag, flick, wheel sideways
+            or use <span class="kbd">←</span> <span class="kbd">→</span>; the settled plate lifts forward, <span class="kbd">Enter</span> opens it.
+          </p>
+        </div>
+      </div>
+
+      <div class="c3d-controls" role="group" aria-label="Carousel settings">
+        <div class="c3d-modes" role="group" aria-label="Effect mode" id="c3d-modes">
+          <button class="pill active" data-mode="drum" aria-pressed="true">Drum</button>
+          <button class="pill" data-mode="cinema" aria-pressed="false">Cinema</button>
+          <button class="pill" data-mode="ribbon" aria-pressed="false">Ribbon</button>
+          <button class="pill" data-mode="tide" aria-pressed="false">Tide</button>
+          <button class="pill" data-mode="fold" aria-pressed="false">Fold</button>
+        </div>
+        <label class="c3d-field">Curve <output id="c3d-curve-out">60</output>
+          <input id="c3d-curve" class="c3d-range" type="range" min="0" max="100" step="1" value="60" />
+        </label>
+        <label class="c3d-field">Size <output id="c3d-size-out">280</output>
+          <input id="c3d-size" class="c3d-range" type="range" min="180" max="360" step="4" value="280" />
+        </label>
+        <label class="c3d-field">Gap <output id="c3d-gap-out">28</output>
+          <input id="c3d-gap" class="c3d-range" type="range" min="0" max="96" step="2" value="28" />
+        </label>
+        <label class="c3d-field">Items <output id="c3d-count-out">10</output>
+          <input id="c3d-count" class="c3d-range" type="range" min="5" max="16" step="1" value="10" />
+        </label>
+        <button class="pill active" id="c3d-autoplay" aria-pressed="true">Autoplay</button>
+        <button class="pill active" id="c3d-loop" aria-pressed="true">Loop</button>
+      </div>
+
+      <div class="c3d-stage" id="c3d-stage" role="region" aria-roledescription="carousel" aria-label="Form studies">
+        <div class="c3d-track" id="c3d-track"></div>
+      </div>
+
+      <div class="c3d-nav">
+        <button class="pill" id="c3d-prev" aria-label="Previous plate">Prev</button>
+        <p class="c3d-status" id="c3d-status" aria-live="polite"><strong>01</strong> / 10 · Eclipse</p>
+        <button class="pill" id="c3d-next" aria-label="Next plate">Next</button>
+      </div>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
 
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./carousel.js"></script>
 </body>
 </html>
