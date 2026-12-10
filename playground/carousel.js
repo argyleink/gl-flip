@@ -253,9 +253,14 @@ const clampPos = (p) => Math.max(0, Math.min(st.slots - 1, p));
 // (no visual change) whenever a scroll ends far from the middle.
 // --------------------------------------------------------------------------------------------
 const LOOP_SPAN_PX = 160000;
+let railKey = "";
 function layoutRail(keep = settling()) {
   const vw = stage.clientWidth || innerWidth;
   const p = pitch();
+  // Height-only resizes (mobile URL bar) must not touch scrollLeft: that would kill a fling
+  const key = `${vw}|${p}|${st.n}|${st.loop}`;
+  if (key === railKey) return;
+  railKey = key;
   let laps = 1;
   if (st.loop) laps = Math.max(3, Math.ceil(LOOP_SPAN_PX / (st.n * p))) | 1; // odd: a true middle lap
   st.slots = st.n * laps;
@@ -267,10 +272,10 @@ function layoutRail(keep = settling()) {
   const half = vw / 2 - 0.5;
   for (let k = 0; k < st.slots; k++) snaps.children[k].style.left = `${half + k * p}px`;
   // Keep the same plate (and fraction) in view across pitch, width, count and loop changes
-  const local = st.loop ? ((keep % st.n) + st.n) % st.n : Math.max(0, Math.min(st.n - 1, keep));
   cancelFling();
   st.target = null;
-  jumpTo(st.loopBase + local);
+  const local = ((keep % st.n) + st.n) % st.n; // looped positions run far past n
+  jumpTo(st.loopBase + (st.loop ? local : Math.min(st.n - 1, local)));
 }
 // Move the scroller without it counting as motion (no speed spike, no animation)
 function jumpTo(p) {
@@ -587,15 +592,22 @@ function nativeInput() {
   cancelFling();
   st.target = null;
 }
-stage.addEventListener("wheel", nativeInput, { passive: true });
+// A plain vertical wheel scrolls the page, so it isn't carousel input
+stage.addEventListener("wheel", (e) => { if (e.deltaX || e.shiftKey) nativeInput(); }, { passive: true });
 stage.addEventListener("touchstart", nativeInput, { passive: true });
-stage.addEventListener("scroll", () => kick(), { passive: true });
-stage.addEventListener("scrollend", () => {
+function scrollEnded() {
   if (st.dragging || st.fling) return;
   st.target = null;
   recenter();
   kick();
-});
+}
+let scrollEndTimer = 0;
+stage.addEventListener("scroll", () => {
+  kick();
+  // Browsers without scrollend (Safari): treat 150ms without a scroll event as the end
+  if (!("onscrollend" in window)) { clearTimeout(scrollEndTimer); scrollEndTimer = setTimeout(scrollEnded, 150); }
+}, { passive: true });
+stage.addEventListener("scrollend", scrollEnded);
 
 let drag = null;
 stage.addEventListener("pointerdown", (e) => {
