@@ -7,6 +7,45 @@
  * - Never loses inner elements when root is hidden via opacity: 0
  */
 
+const FO_HTML_PROPS = [
+  "display", "position", "top", "right", "bottom", "left",
+  "width", "height", "min-width", "min-height", "max-width", "max-height",
+  "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "overflow", "overflow-x", "overflow-y",
+  "flex-direction", "flex-wrap", "justify-content", "align-items", "align-content", "align-self",
+  "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap",
+  "grid-template-columns", "grid-template-rows", "grid-auto-rows", "grid-auto-columns",
+  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end",
+  "background-color", "background-image", "color", "opacity", "visibility",
+  "border-top-width", "border-top-style", "border-top-color",
+  "border-right-width", "border-right-style", "border-right-color",
+  "border-bottom-width", "border-bottom-style", "border-bottom-color",
+  "border-left-width", "border-left-style", "border-left-color",
+  "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+  "font-family", "font-size", "font-weight", "font-style", "font-variant",
+  "line-height", "letter-spacing", "word-spacing",
+  "text-align", "text-transform", "text-decoration-line", "white-space", "vertical-align",
+  "-webkit-font-smoothing", "font-optical-sizing",
+];
+
+const FO_SVG_PROPS = [
+  "display", "width", "height", "opacity", "color", "flex-shrink",
+  "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+];
+
+const FO_SKIP_VALS = new Set([
+  "", "none", "normal", "auto", "static", "visible", "0px", "rgba(0, 0, 0, 0)", "start", "baseline",
+]);
+
+function applyTextTransform(str, transform) {
+  if (!transform || transform === "none") return str;
+  if (transform === "uppercase") return str.toUpperCase();
+  if (transform === "lowercase") return str.toLowerCase();
+  if (transform === "capitalize") return str.replace(/(^|[\s\u00A0])(\S)/g, (m, sep, ch) => sep + ch.toUpperCase());
+  return str;
+}
+
 export class TexturePool {
   constructor(gl, canvas, { maxBytes = 128 * 1024 * 1024 } = {}) {
     this.gl = gl;
@@ -18,6 +57,9 @@ export class TexturePool {
     this._scratchCtx = this._scratchCanvas.getContext("2d");
     this._copyFbo = gl.createFramebuffer();
     this._textRange = document.createRange();
+    this._fontMetricsCache = new Map();
+    this._foreignObjectSupported = typeof XMLSerializer !== "undefined";
+    this._disposed = false;
 
     // Ensure premultiplied alpha uploads match premultiplied WebGL blending
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -27,7 +69,17 @@ export class TexturePool {
       Boolean(gl && canvas && "texElementSubImage2D" in gl && "requestPaint" in canvas);
 
     this._resizeObserver = new ResizeObserver((items) => {
-      for (const item of items) this.markDirty(item.target);
+      for (const item of items) {
+        const entry = this.entries.get(item.target);
+        if (!entry) continue;
+        const rect = item.target.getBoundingClientRect();
+        if (
+          Math.abs(rect.width - entry.lastCssW) > 0.5 ||
+          Math.abs(rect.height - entry.lastCssH) > 0.5
+        ) {
+          this.markDirty(item.target);
+        }
+      }
     });
 
 // Per-element MutationObserver created in register() so unregister() leaks zero DOM refs
@@ -71,6 +123,9 @@ export class TexturePool {
       texFrom: this._createSlot(),
       texTo: this._createSlot(),
       dirty: true,
+      version: 0,
+      lastCssW: 0,
+      lastCssH: 0,
       lastUsed: performance.now(),
       mo,
     };
@@ -95,7 +150,15 @@ export class TexturePool {
 
   markDirty(el) {
     const entry = this.entries.get(el);
-    if (entry) entry.dirty = true;
+    if (entry) {
+      entry.dirty = true;
+      entry.version++;
+    }
+  }
+
+  hasTexture(el) {
+    const entry = this.entries.get(el);
+    return Boolean(entry && entry.texTo.w > 1);
   }
 
   /**
@@ -156,13 +219,22 @@ export class TexturePool {
       gl.bindTexture(gl.TEXTURE_2D, slot.texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
     } else {
-      const bitmap = this._rasterizeDomCard(el);
+      entry.version++;
+      const version = entry.version;
+      const { canvas: bitmap, width, height, cssW, cssH } = this._rasterizeDomCard(el);
+      entry.lastCssW = cssW;
+      entry.lastCssH = cssH;
       gl.bindTexture(gl.TEXTURE_2D, slot.texture);
-      if (slot.w === bitmap.width && slot.h === bitmap.height) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      if (slot.w === width && slot.h === height) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
       } else {
-        this._updateSlotBytes(slot, bitmap.width, bitmap.height);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        this._updateSlotBytes(slot, width, height);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      }
+      // Drain mutation records already reflected in this upload so MO doesn't re-dirty or cancel FO upgrade
+      if (entry.mo) entry.mo.takeRecords();
+      if (this._foreignObjectSupported && !el.querySelector("img, video, canvas, iframe, object, embed")) {
+        this._scheduleForeignObjectUpgrade(el, entry, version);
       }
     }
 
@@ -212,37 +284,176 @@ export class TexturePool {
   }
 
   /**
+   * Async native-DOM SVG <foreignObject> texture upgrade:
+   * - Runs off the click stack after synchronous Canvas2D Frame-0 upload (0ms added click latency)
+   * - Preserves Safari/iOS CoreText -webkit-font-smoothing, optical sizing, kerning, and native DPR (up to 3x)
+   * - Eliminates text aliasing/weight shift when settling from WebGL back to live DOM
+   */
+  _scheduleForeignObjectUpgrade(el, entry, version) {
+    setTimeout(() => {
+      if (this._disposed || !this._foreignObjectSupported) return;
+      if (this.entries.get(el) !== entry || entry.version !== version || !el.isConnected) return;
+      if (this.gl.isContextLost()) return;
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const cssW = rect.width;
+      const cssH = rect.height;
+      const targetW = Math.max(1, Math.round(cssW * dpr));
+      const targetH = Math.max(1, Math.round(cssH * dpr));
+
+      const rootCs = getComputedStyle(el);
+      const gradAttr = el.dataset.glGrad;
+      const fullBleedBg = gradAttr
+        ? `linear-gradient(135deg, ${gradAttr})`
+        : (rootCs.backgroundColor && rootCs.backgroundColor !== "rgba(0, 0, 0, 0)"
+            ? rootCs.backgroundColor
+            : "#ffffff");
+
+      const cloneNodeWithStyles = (orig, isRoot, inSvg) => {
+        if (orig.nodeType === Node.TEXT_NODE) return document.createTextNode(orig.textContent);
+        if (orig.nodeType !== Node.ELEMENT_NODE) return null;
+
+        const isSvgEl = inSvg || orig.tagName === "svg" || orig.tagName === "SVG";
+        const clone = orig.cloneNode(false);
+        const cs = getComputedStyle(orig);
+        if (cs.display === "none") return null;
+
+        const props = isSvgEl ? FO_SVG_PROPS : FO_HTML_PROPS;
+        let css = "";
+        for (let i = 0; i < props.length; i++) {
+          const p = props[i];
+          const v = cs.getPropertyValue(p);
+          if (!v) continue;
+          if (FO_SKIP_VALS.has(v)) {
+            if (p !== "white-space" && p !== "letter-spacing" && p !== "line-height" && p !== "text-transform") continue;
+          }
+          if (!isSvgEl && p === "flex-shrink" && v === "1") continue;
+          if (!isSvgEl && p === "flex-grow" && v === "0") continue;
+          if (!isSvgEl && p === "opacity" && v === "1") continue;
+          css += `${p}:${v};`;
+        }
+
+        if (isRoot) {
+          css +=
+            `position:static;margin:0;transform:none;opacity:1;visibility:visible;box-shadow:none;` +
+            `width:${cssW}px;height:${cssH}px;min-width:0;max-width:none;min-height:0;max-height:none;`;
+          if (gradAttr) css += `background:${fullBleedBg};`;
+        }
+        if (css) clone.setAttribute("style", css);
+        if (orig.tagName === "svg" || orig.tagName === "SVG") {
+          clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        }
+
+        for (const ch of orig.childNodes) {
+          const c = cloneNodeWithStyles(ch, false, isSvgEl);
+          if (c) clone.appendChild(c);
+        }
+        return clone;
+      };
+
+      let xhtml;
+      try {
+        const cloned = cloneNodeWithStyles(el, true, false);
+        if (!cloned) return;
+        cloned.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+        xhtml = new XMLSerializer().serializeToString(cloned);
+      } catch (_) {
+        return;
+      }
+
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${targetW}" height="${targetH}" viewBox="0 0 ${cssW} ${cssH}">` +
+        `<foreignObject x="0" y="0" width="${cssW}" height="${cssH}">` +
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${cssW}px;height:${cssH}px;background:${fullBleedBg};">` +
+        `<style>*{box-sizing:border-box;margin:0;padding:0;}</style>` +
+        `${xhtml}` +
+        `</div></foreignObject></svg>`;
+
+      const img = new Image();
+      img.decoding = "async";
+      img.onload = () => {
+        if (this._disposed || !this._foreignObjectSupported) return;
+        if (this.entries.get(el) !== entry || entry.version !== version) return;
+        const gl = this.gl;
+        if (gl.isContextLost()) return;
+
+        try {
+          const off = this._scratchCanvas;
+          const ctx = this._scratchCtx;
+          if (targetW > off.width || targetH > off.height) {
+            off.width = Math.max(off.width, Math.ceil(targetW / 64) * 64);
+            off.height = Math.max(off.height, Math.ceil(targetH / 64) * 64);
+          }
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+
+          const slot = entry.texTo;
+          gl.bindTexture(gl.TEXTURE_2D, slot.texture);
+          if (slot.w === targetW && slot.h === targetH) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, targetW, targetH, gl.RGBA, gl.UNSIGNED_BYTE, off);
+          } else {
+            this._updateSlotBytes(slot, targetW, targetH);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, off);
+          }
+          if (gl.getError() !== gl.NO_ERROR) {
+            this._foreignObjectSupported = false;
+            return;
+          }
+          this._enforceBudget(el);
+        } catch (_) {
+          this._foreignObjectSupported = false;
+        }
+      };
+      img.onerror = () => {
+        // Silently keep synchronous Canvas2D texture
+      };
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }, 0);
+  }
+
+  /**
    * High-precision DOM rasterizer:
-   * - Draws full-bleed background (no 2D corner clipping, so GLSL analytical SDF clips cleanly with zero scrim)
-   * - Measures every Text node with `document.createRange()` so typography matches browser layout to the pixel
+   * - Grow-only scratch canvas avoids per-card backing-store reallocations on Safari/iOS
+   * - Full-bleed background + inset root border (analytical SDF handles outer border-radius)
+   * - Exact Range-trimmed text layout with alphabetic font metrics, text-transform, and
+   *   Safari-safe letterSpacing ("0px" instead of "normal") so typography matches DOM at rest
    */
   _rasterizeDomCard(el) {
     const rect = el.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(rect.width));
-    const h = Math.max(1, Math.round(rect.height));
-    const targetW = Math.max(1, Math.round(w * dpr));
-    const targetH = Math.max(1, Math.round(h * dpr));
+    const cssW = Math.max(1, rect.width);
+    const cssH = Math.max(1, rect.height);
+    const targetW = Math.max(1, Math.round(cssW * dpr));
+    const targetH = Math.max(1, Math.round(cssH * dpr));
 
     const off = this._scratchCanvas;
     const ctx = this._scratchCtx;
-    if (off.width !== targetW || off.height !== targetH) {
-      off.width = targetW;
-      off.height = targetH;
-    } else {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, targetW, targetH);
+    if (targetW > off.width || targetH > off.height) {
+      off.width = Math.max(off.width, Math.ceil(targetW / 64) * 64);
+      off.height = Math.max(off.height, Math.ceil(targetH / 64) * 64);
     }
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, targetW, targetH);
+    ctx.clip();
+    ctx.setTransform(targetW / cssW, 0, 0, targetH / cssH, 0, 0);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 
     const cs = getComputedStyle(el);
+    const rootRadius = Math.min(parseFloat(cs.borderRadius) || 0, cssW * 0.5, cssH * 0.5);
 
     // Full-bleed background fill (analytical SDF in fragment shader handles exact border-radius)
     const gradAttr = el.dataset.glGrad;
     if (gradAttr) {
       const stops = gradAttr.split(",").map((s) => s.trim());
-      const g = ctx.createLinearGradient(0, 0, w, h);
+      const g = ctx.createLinearGradient(0, 0, cssW, cssH);
       stops.forEach((c, idx) => g.addColorStop(idx / Math.max(1, stops.length - 1), c));
       ctx.fillStyle = g;
     } else {
@@ -250,10 +461,10 @@ export class TexturePool {
         ? cs.backgroundColor
         : "#ffffff";
     }
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, cssW, cssH);
 
     const roundRect = (x, y, rw, rh, r) => {
-      const rr = Math.min(r, rw / 2, rh / 2);
+      const rr = Math.max(0, Math.min(r, rw / 2, rh / 2));
       ctx.beginPath();
       ctx.moveTo(x + rr, y);
       ctx.arcTo(x + rw, y, x + rw, y + rh, rr);
@@ -263,30 +474,111 @@ export class TexturePool {
       ctx.closePath();
     };
 
+    const drawBorders = (style, x, y, rw, rh, radius) => {
+      const btw = style.borderTopStyle !== "none" ? (parseFloat(style.borderTopWidth) || 0) : 0;
+      const brw = style.borderRightStyle !== "none" ? (parseFloat(style.borderRightWidth) || 0) : 0;
+      const bbw = style.borderBottomStyle !== "none" ? (parseFloat(style.borderBottomWidth) || 0) : 0;
+      const blw = style.borderLeftStyle !== "none" ? (parseFloat(style.borderLeftWidth) || 0) : 0;
+      if (btw === 0 && brw === 0 && bbw === 0 && blw === 0) return;
+
+      const uniform =
+        btw > 0 &&
+        btw === brw &&
+        btw === bbw &&
+        btw === blw &&
+        style.borderTopColor === style.borderRightColor &&
+        style.borderTopColor === style.borderBottomColor &&
+        style.borderTopColor === style.borderLeftColor;
+
+      if (uniform) {
+        const c = style.borderTopColor;
+        if (!c || c === "rgba(0, 0, 0, 0)") return;
+        roundRect(x + btw * 0.5, y + btw * 0.5, rw - btw, rh - btw, Math.max(0, radius - btw * 0.5));
+        ctx.strokeStyle = c;
+        ctx.lineWidth = btw;
+        ctx.stroke();
+        return;
+      }
+
+      if (btw > 0 && style.borderTopColor !== "rgba(0, 0, 0, 0)") {
+        ctx.fillStyle = style.borderTopColor;
+        ctx.fillRect(x, y, rw, btw);
+      }
+      if (bbw > 0 && style.borderBottomColor !== "rgba(0, 0, 0, 0)") {
+        ctx.fillStyle = style.borderBottomColor;
+        ctx.fillRect(x, y + rh - bbw, rw, bbw);
+      }
+      if (blw > 0 && style.borderLeftColor !== "rgba(0, 0, 0, 0)") {
+        ctx.fillStyle = style.borderLeftColor;
+        ctx.fillRect(x, y, blw, rh);
+      }
+      if (brw > 0 && style.borderRightColor !== "rgba(0, 0, 0, 0)") {
+        ctx.fillStyle = style.borderRightColor;
+        ctx.fillRect(x + rw - brw, y, brw, rh);
+      }
+    };
+
     const range = this._textRange;
+
+    const fontMetricsCache = this._fontMetricsCache;
+    const drawTextRun = (text, tr, pStyle, fontKey) => {
+      const transformed = applyTextTransform(text, pStyle.textTransform);
+      let fm = fontMetricsCache.get(fontKey);
+      if (!fm) {
+        const metrics = ctx.measureText("Mg");
+        const ascent =
+          metrics.fontBoundingBoxAscent !== undefined
+            ? metrics.fontBoundingBoxAscent
+            : metrics.actualBoundingBoxAscent || parseFloat(pStyle.fontSize) * 0.8;
+        const descent =
+          metrics.fontBoundingBoxDescent !== undefined
+            ? metrics.fontBoundingBoxDescent
+            : metrics.actualBoundingBoxDescent || parseFloat(pStyle.fontSize) * 0.2;
+        fm = { ascent, lineBoxH: ascent + descent };
+        fontMetricsCache.set(fontKey, fm);
+      }
+      const baselineY = tr.top - rect.top + (tr.height - fm.lineBoxH) * 0.5 + fm.ascent;
+      ctx.fillText(transformed, tr.left - rect.left, baselineY);
+    };
 
     const walk = (node) => {
       for (const child of node.childNodes) {
         if (child.nodeType === Node.TEXT_NODE) {
           const raw = child.textContent;
-          if (!raw || !raw.trim()) continue;
+          if (!raw) continue;
+          const firstNonWs = raw.search(/\S/);
+          if (firstNonWs === -1) continue;
+          let lastNonWs = raw.length;
+          while (lastNonWs > firstNonWs && /\s/.test(raw[lastNonWs - 1])) lastNonWs--;
+
           const parent = child.parentElement;
+          if (!parent) continue;
           const pStyle = getComputedStyle(parent);
-          if (pStyle.display === "none") continue;
+          if (pStyle.display === "none" || pStyle.visibility === "hidden") continue;
 
           ctx.fillStyle = pStyle.color || "#111111";
-          ctx.font = `${pStyle.fontStyle} ${pStyle.fontWeight} ${pStyle.fontSize} ${pStyle.fontFamily}`;
-          // "normal" is not a valid canvas value and would keep the previous node's spacing
-          if ("letterSpacing" in ctx) ctx.letterSpacing = pStyle.letterSpacing && pStyle.letterSpacing !== "normal" ? pStyle.letterSpacing : "0px";
-          ctx.textBaseline = "middle";
+          const fontStr = `${pStyle.fontStyle} ${pStyle.fontWeight} ${pStyle.fontSize} ${pStyle.fontFamily}`;
+          ctx.font = fontStr;
+          if ("letterSpacing" in ctx) {
+            const ls = pStyle.letterSpacing;
+            ctx.letterSpacing = !ls || ls === "normal" ? "0px" : ls;
+          }
+          ctx.textBaseline = "alphabetic";
           ctx.textAlign = "left";
 
-          // Measure exact browser-laid-out line rects via Range
-          range.selectNodeContents(child);
+          // Slice Range strictly to visible non-whitespace bounds so HTML indentation never shifts X
+          range.setStart(child, firstNonWs);
+          range.setEnd(child, lastNonWs);
           const rects = range.getClientRects();
+          const preserveWs =
+            pStyle.whiteSpace === "pre" ||
+            pStyle.whiteSpace === "pre-wrap" ||
+            pStyle.whiteSpace === "break-spaces";
+
           if (rects.length === 1) {
-            const tr = rects[0];
-            ctx.fillText(raw.trim(), tr.left - rect.left, tr.top - rect.top + tr.height * 0.52);
+            const slice = raw.slice(firstNonWs, lastNonWs);
+            const runText = preserveWs ? slice : slice.replace(/\s+/g, " ");
+            drawTextRun(runText, rects[0], pStyle, fontStr);
           } else if (rects.length > 1) {
             // Multi-line text node: render word-by-word at exact Range positions
             const regex = /\S+/g;
@@ -296,7 +588,7 @@ export class TexturePool {
               range.setEnd(child, m.index + m[0].length);
               const wr = range.getBoundingClientRect();
               if (wr.width > 0 && wr.height > 0) {
-                ctx.fillText(m[0], wr.left - rect.left, wr.top - rect.top + wr.height * 0.52);
+                drawTextRun(m[0], wr, pStyle, fontStr);
               }
             }
           }
@@ -306,7 +598,13 @@ export class TexturePool {
         if (child.nodeType !== Node.ELEMENT_NODE) continue;
 
         if (child.tagName === "SVG" || child.tagName === "svg") {
+          const sStyle = getComputedStyle(child);
+          if (sStyle.display === "none" || sStyle.visibility === "hidden") continue;
+          const prevAlpha = ctx.globalAlpha;
+          const sOp = parseFloat(sStyle.opacity);
+          if (Number.isFinite(sOp) && sOp < 1) ctx.globalAlpha = prevAlpha * sOp;
           this._drawInlineSvgHint(ctx, child, rect);
+          ctx.globalAlpha = prevAlpha;
           continue;
         }
 
@@ -317,34 +615,41 @@ export class TexturePool {
 
         const cx = cRect.left - rect.left;
         const cy = cRect.top - rect.top;
-        const cr = parseFloat(cStyle.borderRadius) || 0;
+        const cr = Math.min(parseFloat(cStyle.borderRadius) || 0, cRect.width * 0.5, cRect.height * 0.5);
+        const cOp = parseFloat(cStyle.opacity);
+        const clipped = cStyle.overflow === "hidden" || cStyle.overflow === "clip";
+        const needsSave = clipped || (Number.isFinite(cOp) && cOp < 1);
 
-        if (cStyle.backgroundColor && cStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
+        if (needsSave) {
+          ctx.save();
+          if (Number.isFinite(cOp) && cOp < 1) ctx.globalAlpha *= cOp;
+        }
+
+        if (cStyle.visibility !== "hidden") {
+          if (cStyle.backgroundColor && cStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
+            roundRect(cx, cy, cRect.width, cRect.height, cr);
+            ctx.fillStyle = cStyle.backgroundColor;
+            ctx.fill();
+          }
+          drawBorders(cStyle, cx, cy, cRect.width, cRect.height, cr);
+        }
+
+        if (clipped) {
           roundRect(cx, cy, cRect.width, cRect.height, cr);
-          ctx.fillStyle = cStyle.backgroundColor;
-          ctx.fill();
-        }
-
-        const blw = parseFloat(cStyle.borderLeftWidth) || 0;
-        if (blw > 0 && cStyle.borderLeftStyle !== "none") {
-          ctx.fillStyle = cStyle.borderLeftColor || "#111111";
-          ctx.fillRect(cx, cy, blw, cRect.height);
-        }
-
-        const bw = parseFloat(cStyle.borderTopWidth) || 0;
-        if (bw > 0 && cStyle.borderTopStyle !== "none" && blw === bw) {
-          roundRect(cx + bw / 2, cy + bw / 2, cRect.width - bw, cRect.height - bw, cr);
-          ctx.strokeStyle = cStyle.borderTopColor;
-          ctx.lineWidth = bw;
-          ctx.stroke();
+          ctx.clip();
         }
 
         walk(child);
+
+        if (needsSave) ctx.restore();
       }
     };
 
     walk(el);
-    return off;
+    // Draw root element border inset inside border-box so SDF edges match CSS 1:1 at rest
+    drawBorders(cs, 0, 0, cssW, cssH, rootRadius);
+    ctx.restore();
+    return { canvas: off, width: targetW, height: targetH, cssW, cssH };
   }
 
   _drawInlineSvgHint(ctx, svgEl, rootRect) {
@@ -405,6 +710,7 @@ export class TexturePool {
   }
 
   dispose() {
+    this._disposed = true;
     this._resizeObserver.disconnect();
     this._intersectionObserver.disconnect();
     for (const el of [...this.entries.keys()]) this.unregister(el);

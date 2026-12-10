@@ -334,6 +334,12 @@ export class DrawableSurface {
       gl.uniform1f(prog.loc.uTime, t);
       gl.uniform1f(prog.loc.uRadius, s.radius.value);
       gl.uniform1f(prog.loc.uMotionBlur, this.reducedMotion ? 0 : this.motionBlur);
+      // Live surfaces keep their effect fully on (velocity drives it), fully opaque, no shadow pass
+      gl.uniform1f(prog.loc.uEffect, 1);
+      gl.uniform1f(prog.loc.uOpacity, 1);
+      gl.uniform1f(prog.loc.uShadowPad, 0);
+      gl.uniform4f(prog.loc.uShadowGeom, 0, 0, 0, 0);
+      gl.uniform4f(prog.loc.uShadowColor, 0, 0, 0, 0);
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       this.stats.draws++;
 

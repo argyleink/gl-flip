@@ -19,15 +19,20 @@ export class GlassLayer {
   constructor({ segments = 28, maxVramMB = 128 } = {}) {
     this.canvas = document.createElement("canvas");
     this.canvas.id = "glflip-glass-layer";
+    // Use inset: 0 with 100% sizing instead of 100vw/100vh so iOS Safari's dynamic
+    // viewport toolbar and desktop scrollbars never stretch or displace WebGL coordinates.
     Object.assign(this.canvas.style, {
       position: "fixed",
       inset: "0",
-      width: "100vw",
-      height: "100vh",
+      width: "100%",
+      height: "100%",
       pointerEvents: "none",
       zIndex: "900",
     });
     document.body.appendChild(this.canvas);
+
+    this._cssRect = { left: 0, top: 0, width: 1, height: 1 };
+    this._dpr = Math.min(window.devicePixelRatio || 1, 3);
 
     // Premultiplied alpha = true eliminates dark/gray scrims around rounded borders
     this.gl = this.canvas.getContext("webgl2", {
@@ -68,9 +73,13 @@ export class GlassLayer {
     this.canvas.addEventListener("webglcontextlost", this._onContextLost);
     this.canvas.addEventListener("webglcontextrestored", this._onContextRestored);
 
-    this.resize();
-    this._onResize = () => this.resize();
+    this.syncViewport();
+    this._onResize = () => this.syncViewport();
     window.addEventListener("resize", this._onResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", this._onResize, { passive: true });
+      window.visualViewport.addEventListener("scroll", this._onResize, { passive: true });
+    }
 
     this.pipeline.prewarm([
       ["cloth", "liquidGlass"],
@@ -80,7 +89,10 @@ export class GlassLayer {
       ["cloth", "holo"],
       ["jelly", "none"],
       ["perspective3d", "liquidGlass"],
+      ["perspective3d", "glassSheen"],
+      ["perspective3d", "refraction"],
       ["pageCurl", "liquidGlass"],
+      ["rubberBand", "liquidGlass"],
       ["rubberBand", "none"],
     ]);
   }
@@ -114,12 +126,32 @@ export class GlassLayer {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
   }
 
+  syncViewport() {
+    if (!this.isWebGL2) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const cssW = Math.max(1, rect.width || window.innerWidth || 1);
+    const cssH = Math.max(1, rect.height || window.innerHeight || 1);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const pxW = Math.max(1, Math.round(cssW * dpr));
+    const pxH = Math.max(1, Math.round(cssH * dpr));
+
+    this._cssRect.left = rect.left;
+    this._cssRect.top = rect.top;
+    this._cssRect.width = cssW;
+    this._cssRect.height = cssH;
+    this._dpr = dpr;
+
+    if (this.canvas.width !== pxW || this.canvas.height !== pxH) {
+      this.canvas.width = pxW;
+      this.canvas.height = pxH;
+      this.gl.viewport(0, 0, pxW, pxH);
+      return true;
+    }
+    return false;
+  }
+
   resize() {
-    if (!this.isWebGL2) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(window.innerWidth * dpr);
-    this.canvas.height = Math.round(window.innerHeight * dpr);
-    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    this.syncViewport();
   }
 
   clear() {
@@ -131,6 +163,7 @@ export class GlassLayer {
 
   renderItems(items, nowSec, motionBlur = 0.6) {
     if (!this.isWebGL2 || this.contextLost) return 0;
+    this.syncViewport();
     const gl = this.gl;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -142,6 +175,11 @@ export class GlassLayer {
     gl.bindVertexArray(this.vao);
 
     items.sort((a, b) => a.zIndex - b.zIndex);
+
+    const resW = this._cssRect.width;
+    const resH = this._cssRect.height;
+    const offX = this._cssRect.left;
+    const offY = this._cssRect.top;
 
     let draws = 0;
     for (const item of items) {
@@ -158,9 +196,25 @@ export class GlassLayer {
 
       const r = item.spring.current;
       const v = item.spring.velocity;
+      const sh = item.inHandoff ? null : item.shadow;
+      const eff = Math.max(0, Math.min(1, item.spring.effect ?? 1));
+      const opacity = item.handoffOpacity !== undefined ? item.handoffOpacity : 1;
 
-      gl.uniform2f(prog.loc.uResolution, window.innerWidth, window.innerHeight);
-      gl.uniform4f(prog.loc.uRect, r.x, r.y, r.w, r.h);
+      // Snap near-resting rects to exact physical pixel grid so gl.LINEAR samples texel centers cleanly
+      let rx = r.x - offX;
+      let ry = r.y - offY;
+      let rw = r.w;
+      let rh = r.h;
+      if (item.inHandoff || (eff < 0.04 && Math.abs(v.vx) < 15 && Math.abs(v.vy) < 15)) {
+        const dpr = this._dpr;
+        rx = Math.round(rx * dpr) / dpr;
+        ry = Math.round(ry * dpr) / dpr;
+        rw = Math.round(rw * dpr) / dpr;
+        rh = Math.round(rh * dpr) / dpr;
+      }
+
+      gl.uniform2f(prog.loc.uResolution, resW, resH);
+      gl.uniform4f(prog.loc.uRect, rx, ry, rw, rh);
       gl.uniform2f(prog.loc.uVel, v.vx, v.vy);
       gl.uniform1f(prog.loc.uMix, Math.max(0, Math.min(1, item.spring.mix.value)));
       gl.uniform1f(prog.loc.uTime, nowSec);
@@ -168,6 +222,18 @@ export class GlassLayer {
       gl.uniform1f(prog.loc.uMotionBlur, motionBlur);
       // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets
       if (prog.loc.uParams) gl.uniform4fv(prog.loc.uParams, item.params || ZERO_PARAMS);
+      gl.uniform1f(prog.loc.uEffect, eff);
+      gl.uniform1f(prog.loc.uOpacity, Math.max(0, Math.min(1, opacity)));
+
+      if (sh && sh.a > 0.001) {
+        gl.uniform1f(prog.loc.uShadowPad, sh.pad);
+        gl.uniform4f(prog.loc.uShadowGeom, sh.ox, sh.oy, sh.blur, sh.spread);
+        gl.uniform4f(prog.loc.uShadowColor, sh.r, sh.g, sh.b, sh.a);
+      } else {
+        gl.uniform1f(prog.loc.uShadowPad, 0);
+        gl.uniform4f(prog.loc.uShadowGeom, 0, 0, 0, 0);
+        gl.uniform4f(prog.loc.uShadowColor, 0, 0, 0, 0);
+      }
 
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       draws++;
@@ -177,6 +243,10 @@ export class GlassLayer {
 
   dispose() {
     window.removeEventListener("resize", this._onResize);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener("resize", this._onResize);
+      window.visualViewport.removeEventListener("scroll", this._onResize);
+    }
     this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored);
     if (this.pipeline) this.pipeline.dispose();
