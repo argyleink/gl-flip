@@ -90,10 +90,15 @@
 }
 .surface-card select { width: 100%; font-size: 13px; text-transform: none; letter-spacing: normal; }
 .surface-card input[type="range"] { width: 100%; accent-color: var(--ink); }
+/* One focus ring for every control in demos 08 + 09, the playground's own
+   (carousel controls): 2px solid ink, 3px off the edge. Inside the drawable
+   card the browser paints it into the snapshot, so it rides the shader too. */
+.surface-actions :focus-visible,
 .surface-card :focus-visible {
   outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
+.surface-card input[type="range"] { border-radius: 999px; }
 .surface-card ::selection { background: #111111; color: #ffffff; }
 
 .check {
@@ -131,6 +136,12 @@
 }
 .seg label:has(:checked) { background: var(--ink); color: #ffffff; }
 .seg input { accent-color: #ffffff; margin: 0; }
+/* The radio's own ring would be ink on the ink pill (invisible): ring the pill */
+.seg input:focus-visible { outline: none; }
+.seg label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
 
 .surface-readout {
   display: block;

@@ -337,16 +337,22 @@ export class DrawableSurface {
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       this.stats.draws++;
 
-      // Hit testing follows the drawn quad (the shader's wobble is cosmetic):
-      // maps the element's CSS border box to canvas grid pixels.
-      const dpr = this._dpr;
-      const m = new DOMMatrix()
-        .translateSelf(s.x.value * dpr, s.y.value * dpr)
-        .scaleSelf((s.w.value / Math.max(1, el.offsetWidth)) * dpr, (s.h.value / Math.max(1, el.offsetHeight)) * dpr);
-      this.canvas.updateElementGeometry(el, { canvasTransform: m });
+      // Hit testing follows the drawn quad (the shader's wobble is cosmetic).
+      // canvasTransform maps the element's border box into the canvas's CSS
+      // pixels, not its grid pixels (WICG Examples/webGL.html): scaling it by
+      // devicePixelRatio put the hit box DPR times too far out and too large on
+      // any DPR != 1 screen, so clicks fell through to the canvas.
+      this.canvas.updateElementGeometry(el, { canvasTransform: this._elementTransform(item) });
     }
 
     if (!this.resting || (wanted && !wanted.ready)) this.canvas.requestPaint();
+  }
+
+  /** Element border box -> drawn rect, in the stage's (= canvas's) CSS px. */
+  _elementTransform({ el, spring: s }) {
+    return new DOMMatrix()
+      .translateSelf(s.x.value, s.y.value)
+      .scaleSelf(s.w.value / Math.max(1, el.offsetWidth), s.h.value / Math.max(1, el.offsetHeight));
   }
 
   dispose() {
