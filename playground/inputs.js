@@ -33,20 +33,36 @@ function describeFocus(root) {
 
 function watchReadout(surface, root, readout) {
   let queued = false;
+  let pollTimer = 0;
+  let lastHtml = "";
   const render = () => {
     queued = false;
-    const flight = surface.resting ? "resting" : "<b>in flight</b>";
-    readout.innerHTML = `${modeLabel(surface)} · ${flight} · ${describeFocus(root)}`;
+    const resting = surface.resting;
+    const flight = resting ? "resting" : "<b>in flight</b>";
+    const html = `${modeLabel(surface)} · ${flight} · ${describeFocus(root)}`;
+    if (html !== lastHtml) {
+      lastHtml = html;
+      readout.innerHTML = html;
+    }
+    // Only poll while a spring is actually in flight so resting surfaces burn 0% CPU
+    if (!resting && !pollTimer) {
+      pollTimer = setTimeout(() => {
+        pollTimer = 0;
+        queue();
+      }, 180);
+    }
   };
   const queue = () => {
     if (!queued) { queued = true; requestAnimationFrame(render); }
   };
-  for (const type of ["input", "focusin", "focusout", "keyup", "pointerup", "change"]) {
+  for (const type of ["input", "focusin", "focusout", "keyup", "keydown", "pointerup", "change"]) {
     root.addEventListener(type, queue);
   }
-  document.addEventListener("selectionchange", queue);
-  setInterval(queue, 180);
+  document.addEventListener("selectionchange", () => {
+    if (root.contains(document.activeElement)) queue();
+  });
   render();
+  return queue;
 }
 
 /* ---------- 08 · Form in Flight ---------- */
@@ -129,7 +145,9 @@ function watchReadout(surface, root, readout) {
     }
   });
 
-  watchReadout(surface, card, document.getElementById("form-flight-readout"));
+  const queueReadout = watchReadout(surface, card, document.getElementById("form-flight-readout"));
+  fx.addEventListener("change", queueReadout);
+  turb.addEventListener("click", queueReadout);
 }
 
 /* ---------- 09 · Keystroke Jelly ---------- */

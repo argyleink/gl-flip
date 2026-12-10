@@ -39,13 +39,60 @@ export class Spring {
     this.stiffness = config.stiffness ?? 155;
     this.damping = config.damping ?? 17;
     this.mass = Math.max(0.05, config.mass ?? 1.0);
+    this._updateCoeffs();
+  }
+
+  _updateCoeffs() {
+    const k = Math.max(0, this.stiffness);
+    const c = Math.max(0, this.damping);
+    const m = this.mass;
+    this._k = k;
+    this._c = c;
+    if (k === 0) {
+      this._mode = 0; // pure damping
+      this._cm = c / m;
+      this._mc = c > 0 ? m / c : 0;
+      return;
+    }
+    const w0 = Math.sqrt(k / m);
+    const zeta = c / (2 * Math.sqrt(k * m));
+    this._w0 = w0;
+    this._zeta = zeta;
+    this._zw = zeta * w0;
+    if (zeta < 1 - 1e-5) {
+      this._mode = 1; // underdamped
+      this._wd = w0 * Math.sqrt(1 - zeta * zeta);
+      this._invWd = 1 / this._wd;
+    } else if (zeta > 1 + 1e-5) {
+      this._mode = 2; // overdamped
+      const sqrtTerm = Math.sqrt(zeta * zeta - 1);
+      this._r1 = -w0 * (zeta - sqrtTerm);
+      this._r2 = -w0 * (zeta + sqrtTerm);
+      this._invDr = 1 / (this._r1 - this._r2);
+    } else {
+      this._mode = 3; // critically damped
+    }
   }
 
   setConfig(config) {
     if (!config) return;
-    if (config.stiffness !== undefined) this.stiffness = config.stiffness;
-    if (config.damping !== undefined) this.damping = config.damping;
-    if (config.mass !== undefined) this.mass = Math.max(0.05, config.mass);
+    let changed = false;
+    if (config.stiffness !== undefined && config.stiffness !== this.stiffness) {
+      this.stiffness = config.stiffness;
+      changed = true;
+    }
+    if (config.damping !== undefined && config.damping !== this.damping) {
+      this.damping = config.damping;
+      changed = true;
+    }
+    if (config.mass !== undefined) {
+      const m = Math.max(0.05, config.mass);
+      if (m !== this.mass) {
+        this.mass = m;
+        changed = true;
+      }
+    }
+    if (changed) this._updateCoeffs();
   }
 
   retarget(newTarget, impulseVelocity = 0) {
@@ -70,46 +117,41 @@ export class Spring {
     const v0 = this.velocity;
     if (u0 === 0 && v0 === 0) return this.value;
 
-    const k = Math.max(0, this.stiffness);
-    const c = Math.max(0, this.damping);
-    const m = this.mass;
-
-    if (k === 0) {
-      if (c === 0) {
+    const mode = this._mode;
+    if (mode === 0) {
+      if (this._c === 0) {
         this.value += v0 * dt;
       } else {
-        const decay = Math.exp(-(c / m) * dt);
-        this.value += v0 * (m / c) * (1 - decay);
+        const decay = Math.exp(-this._cm * dt);
+        this.value += v0 * this._mc * (1 - decay);
         this.velocity = v0 * decay;
       }
       return this.value;
     }
 
-    const w0 = Math.sqrt(k / m);
-    const zeta = c / (2 * Math.sqrt(k * m));
-
     let u;
     let v;
-    if (zeta < 1 - 1e-5) {
-      const wd = w0 * Math.sqrt(1 - zeta * zeta);
-      const decay = Math.exp(-zeta * w0 * dt);
-      const cos = Math.cos(wd * dt);
-      const sin = Math.sin(wd * dt);
-      const a = u0;
-      const b = (v0 + zeta * w0 * u0) / wd;
-      u = decay * (a * cos + b * sin);
-      v = decay * ((b * wd - a * zeta * w0) * cos - (a * wd + b * zeta * w0) * sin);
-    } else if (zeta > 1 + 1e-5) {
-      const sqrtTerm = Math.sqrt(zeta * zeta - 1);
-      const r1 = -w0 * (zeta - sqrtTerm);
-      const r2 = -w0 * (zeta + sqrtTerm);
-      const c1 = (v0 - r2 * u0) / (r1 - r2);
+    if (mode === 1) {
+      const wd = this._wd;
+      const zw = this._zw;
+      const decay = Math.exp(-zw * dt);
+      const angle = wd * dt;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const b = (v0 + zw * u0) * this._invWd;
+      u = decay * (u0 * cos + b * sin);
+      v = decay * ((b * wd - u0 * zw) * cos - (u0 * wd + b * zw) * sin);
+    } else if (mode === 2) {
+      const r1 = this._r1;
+      const r2 = this._r2;
+      const c1 = (v0 - r2 * u0) * this._invDr;
       const c2 = u0 - c1;
       const e1 = Math.exp(r1 * dt);
       const e2 = Math.exp(r2 * dt);
       u = c1 * e1 + c2 * e2;
       v = c1 * r1 * e1 + c2 * r2 * e2;
     } else {
+      const w0 = this._w0;
       const decay = Math.exp(-w0 * dt);
       const b = v0 + w0 * u0;
       u = decay * (u0 + b * dt);
@@ -142,6 +184,8 @@ export class SpringRect {
     this.magY = new Spring(0, { stiffness: 210, damping: 18, mass: 1 });
     // Smooth [0..1] shader effect envelope: starts at 0 for snap-free entry and decays to 0 before rest
     this.effect = 0;
+    this._cur = { x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: Math.max(1, rect.h), radius: Math.max(0, rect.radius ?? 0) };
+    this._vel = { vx: 0, vy: 0 };
   }
 
   setConfig(config) {
@@ -219,20 +263,20 @@ export class SpringRect {
   }
 
   get current() {
-    return {
-      x: this.x.value + this.magX.value,
-      y: this.y.value + this.magY.value,
-      w: Math.max(1, this.w.value),
-      h: Math.max(1, this.h.value),
-      radius: Math.max(0, this.radius.value),
-    };
+    const c = this._cur;
+    c.x = this.x.value + this.magX.value;
+    c.y = this.y.value + this.magY.value;
+    c.w = this.w.value > 1 ? this.w.value : 1;
+    c.h = this.h.value > 1 ? this.h.value : 1;
+    c.radius = this.radius.value > 0 ? this.radius.value : 0;
+    return c;
   }
 
   get velocity() {
-    return {
-      vx: this.x.velocity + this.magX.velocity,
-      vy: this.y.velocity + this.magY.velocity,
-    };
+    const v = this._vel;
+    v.vx = this.x.velocity + this.magX.velocity;
+    v.vy = this.y.velocity + this.magY.velocity;
+    return v;
   }
 }
 
