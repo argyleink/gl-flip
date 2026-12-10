@@ -154,7 +154,6 @@ main {
   border: 1px solid rgba(0, 0, 0, 0.04);
   box-shadow: var(--shadow);
   cursor: pointer;
-  user-select: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -278,7 +277,6 @@ main {
   flex-direction: column;
   justify-content: space-between;
   cursor: pointer;
-  user-select: none;
   border: 1px solid rgba(0, 0, 0, 0.05);
 }
 
@@ -486,7 +484,6 @@ main {
   letter-spacing: 0.05em;
   left: 20px;
   top: 20px;
-  user-select: none;
 }
 
 /* Morph Button -> 3D Dialog */
@@ -504,7 +501,6 @@ main {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  user-select: none;
   display: inline-flex;
   flex-direction: column;
   gap: 10px;
@@ -563,11 +559,12 @@ main {
   padding: 16px 18px;
   border: 1px solid rgba(0, 0, 0, 0.05);
   box-shadow: var(--shadow);
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+  align-items: start;
 }
-.drag-card:active { cursor: grabbing; }
+.drag-card > :not(.drag-handle) { grid-column: 1; }
 .drag-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .drag-card p { font-size: 12px; color: var(--ink-muted); line-height: 1.4; }
 
@@ -608,13 +605,46 @@ main {
   background: #111111;
   color: #ffffff;
   border-radius: 16px;
-  padding: 14px 16px;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
+  padding: 14px 10px 14px 16px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  align-items: center;
 }
 .pip-player strong { display: block; font-size: 13px; margin-bottom: 3px; }
 .pip-player span { font-size: 11px; color: #a3a3a3; }
+
+/* Drag handle: the only place a drag starts, so the rest of the card selects
+   text and scrolls like any HTML. touch-action lives here alone. */
+.drag-handle {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+  width: 32px;
+  height: 40px;
+  margin: -6px -8px -6px 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, color 0.15s;
+}
+.drag-handle svg { width: 10px; height: 16px; fill: currentColor; }
+.drag-handle:hover { background: rgba(0, 0, 0, 0.06); color: var(--ink); }
+.drag-handle:active { cursor: grabbing; }
+.drag-handle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; color: var(--ink); }
+.pip-player .drag-handle { grid-row: auto; color: #737373; }
+.pip-player .drag-handle:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+.pip-player .drag-handle:focus-visible { outline-color: #ffffff; color: #ffffff; }
+@media (pointer: coarse) {
+  .drag-handle { width: 44px; height: 44px; margin-right: -12px; }
+}
 
 /* ============================================================================
    DEMO 6: Scroll-Synced Fixed Glass Casting

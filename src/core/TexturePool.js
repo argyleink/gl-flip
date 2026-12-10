@@ -65,6 +65,9 @@ export class TexturePool {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
 
     this.entries = new Map();
+    this.stats = { hicUploads: 0, rasterUploads: 0, rasterMs: 0 };
+    // Called when an element's subtree/class changes (GlFlip homes parked elements on it)
+    this.onMutate = null;
     this.supportsHtmlInCanvas =
       Boolean(gl && canvas && "texElementSubImage2D" in gl && "requestPaint" in canvas);
 
@@ -111,7 +114,10 @@ export class TexturePool {
 
   register(el) {
     if (this.entries.has(el)) return this.entries.get(el);
-    const mo = new MutationObserver(() => this.markDirty(el));
+    const mo = new MutationObserver(() => {
+      this.markDirty(el);
+      this.onMutate?.(el);
+    });
     mo.observe(el, {
       attributes: true,
       attributeFilter: ["class", "data-gl-grad", "data-state"],
@@ -176,7 +182,8 @@ export class TexturePool {
   _schedulePrewarm(el) {
     const run = () => {
       const entry = this.entries.get(el);
-      if (entry && entry.dirty) this.upload(el);
+      // Parked (HTML-in-Canvas) entries never need the rasterizer
+      if (entry && entry.dirty && !entry.hic) this.upload(el);
     };
     if ("requestIdleCallback" in window) {
       requestIdleCallback(run, { timeout: 400 });
@@ -185,7 +192,59 @@ export class TexturePool {
     }
   }
 
-  upload(el, { force = false } = {}) {
+  /**
+   * Tier 1: copies a parked element's latest paint snapshot into `texTo`.
+   * Only valid once the browser recorded one (the first canvas `paint` event
+   * after the element was parked). Returns false if there is no snapshot yet.
+   */
+  uploadParked(el) {
+    const entry = this.register(el);
+    entry.hic = true;
+    entry.lastUsed = performance.now();
+    const gl = this.gl;
+    const slot = entry.texTo;
+    let size;
+    try {
+      size = this.canvas.getElementImageDefaultSize(el);
+    } catch {
+      return false;
+    }
+    const w = Math.max(1, Math.ceil(size.width));
+    const h = Math.max(1, Math.ceil(size.height));
+    // A resize uploads into a fresh texture and swaps only on success, so a
+    // failed upload (no snapshot recorded yet) never blanks the cached one.
+    const resize = slot.w !== w || slot.h !== h;
+    const target = resize ? this._createSlot().texture : slot.texture;
+    gl.bindTexture(gl.TEXTURE_2D, target);
+    if (resize) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    try {
+      gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width: w, height: h });
+    } catch {
+      if (resize) gl.deleteTexture(target);
+      return false;
+    }
+    if (resize) {
+      gl.deleteTexture(slot.texture);
+      slot.texture = target;
+      this._updateSlotBytes(slot, w, h);
+    }
+    this.stats.hicUploads++;
+    // A live paint snapshot supersedes any pending foreignObject upgrade of an older raster
+    entry.version++;
+    this._tier1Uploads = (this._tier1Uploads || 0) + 1;
+    entry.dirty = false;
+    entry.snapshotValid = true;
+    this._enforceBudget(el);
+    return true;
+  }
+
+  /** True when texTo still shows what the element looks like now (no mutation since). */
+  hasValidTexture(el) {
+    const entry = this.entries.get(el);
+    return Boolean(entry && !entry.dirty && entry.texTo.w > 1);
+  }
+
+  upload(el, { force = false, raster = false } = {}) {
     const entry = this.register(el);
     entry.lastUsed = performance.now();
     if (!entry.dirty && !force && entry.texTo.w > 1) return entry;
@@ -194,20 +253,11 @@ export class TexturePool {
     const gl = this.gl;
 
     // HTML-in-Canvas can only snapshot `drawable` descendants of this canvas
-    // (WICG explainer: it throws for anything else). The fixed glass layer has no
-    // children, so page elements always take the raster path; live interactive
-    // content goes through DrawableSurface instead.
-    if (this.supportsHtmlInCanvas && el.hasAttribute("drawable") && el.parentElement?.closest("canvas") === this.canvas) {
-      const { width, height } = this.canvas.getElementImageDefaultSize(el);
-      const w = Math.max(1, Math.ceil(width));
-      const h = Math.max(1, Math.ceil(height));
-      gl.bindTexture(gl.TEXTURE_2D, slot.texture);
-      if (slot.w !== w || slot.h !== h) {
-        this._updateSlotBytes(slot, w, h);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      }
-      gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width: w, height: h });
-      this._tier1Uploads = (this._tier1Uploads || 0) + 1;
+    // (WICG explainer: it throws for anything else). Parked elements are; GlFlip
+    // uploads them from the canvas `paint` event via uploadParked().
+    if (!raster && this.supportsHtmlInCanvas && el.hasAttribute("drawable") && el.parentElement === this.canvas &&
+        this.uploadParked(el)) {
+      return entry;
     } else if (
       el instanceof HTMLImageElement ||
       el instanceof HTMLVideoElement ||
@@ -219,11 +269,13 @@ export class TexturePool {
       gl.bindTexture(gl.TEXTURE_2D, slot.texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
     } else {
+      const t0 = performance.now();
       entry.version++;
       const version = entry.version;
       const { canvas: bitmap, width, height, cssW, cssH } = this._rasterizeDomCard(el);
       entry.lastCssW = cssW;
       entry.lastCssH = cssH;
+      this.stats.rasterUploads++;
       gl.bindTexture(gl.TEXTURE_2D, slot.texture);
       if (slot.w === width && slot.h === height) {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
@@ -236,6 +288,7 @@ export class TexturePool {
       if (this._foreignObjectSupported && !el.querySelector("img, video, canvas, iframe, object, embed")) {
         this._scheduleForeignObjectUpgrade(el, entry, version);
       }
+      this.stats.rasterMs += performance.now() - t0;
     }
 
     if (entry.texFrom.w === 1 && entry.texFrom.h === 1 && slot.w > 1) {
@@ -293,6 +346,8 @@ export class TexturePool {
     setTimeout(() => {
       if (this._disposed || !this._foreignObjectSupported) return;
       if (this.entries.get(el) !== entry || entry.version !== version || !el.isConnected) return;
+      // Parked (HTML-in-Canvas) elements get real paint snapshots instead
+      if (el.parentElement === this.canvas) return;
       if (this.gl.isContextLost()) return;
 
       const rect = el.getBoundingClientRect();

@@ -6,6 +6,7 @@
 
 import { ShaderPipeline } from "./ShaderPipeline.js";
 import { TexturePool } from "./TexturePool.js";
+import { Parking, supportsHtmlInCanvas } from "./Parking.js";
 
 let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
@@ -81,7 +82,8 @@ export class GlassLayer {
       window.visualViewport.addEventListener("scroll", this._onResize, { passive: true });
     }
 
-    this.pipeline.prewarm([
+    // Compile the common pairs when the page is idle, not during startup
+    const prewarm = () => this.pipeline?.prewarm([
       ["cloth", "liquidGlass"],
       ["cloth", "glassSheen"],
       ["cloth", "dissolve"],
@@ -95,6 +97,18 @@ export class GlassLayer {
       ["rubberBand", "liquidGlass"],
       ["rubberBand", "none"],
     ]);
+    if ("requestIdleCallback" in window) requestIdleCallback(prewarm, { timeout: 2000 });
+    else setTimeout(prewarm, 200);
+  }
+
+  /**
+   * The HTML-in-Canvas parking lot for this layer, created on first use.
+   * Null when the browser lacks HTML-in-Canvas (the rasterizer tier is used).
+   */
+  getParking(hooks) {
+    if (!this.isWebGL2 || !supportsHtmlInCanvas()) return null;
+    if (!this.parking) this.parking = new Parking(this.canvas, hooks);
+    return this.parking;
   }
 
   _initMesh(seg) {
@@ -237,8 +251,34 @@ export class GlassLayer {
 
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       draws++;
+      // Hit box follows the pixel-snapped quad actually drawn (viewport coordinates)
+      if (item.parked && this.parking) this._syncGeometry(item, { x: rx + offX, y: ry + offY, w: rw, h: rh });
     }
     return draws;
+  }
+
+  // Hit testing for a parked element follows its drawn quad (the shader wobble
+  // is cosmetic): maps its border box, as parked, to the canvas's CSS pixels.
+  // canvasTransform is in CSS px, not grid px (WICG Examples/webGL.html);
+  // scaling it by the grid/CSS ratio (devicePixelRatio) put the hit box DPR
+  // times too far out on any DPR != 1 screen, so clicks missed the element.
+  // Called in z order, so the topmost drawn element also hit tests on top.
+  /** Hit-test geometry for a parked item that is not drawn this frame. */
+  syncGeometry(item) {
+    if (item.parked && this.parking) this._syncGeometry(item, item.spring.current);
+  }
+
+  _syncGeometry(item, r) {
+    const size = this.parking.parkedSize(item.el);
+    if (!size) return;
+    // r is in viewport px; the canvas may be offset from the viewport origin
+    // (synced to its bounding rect, see syncViewport)
+    const m = new DOMMatrix()
+      .translateSelf(r.x - this._cssRect.left, r.y - this._cssRect.top)
+      .scaleSelf(r.w / Math.max(1, size.w), r.h / Math.max(1, size.h));
+    try {
+      this.canvas.updateElementGeometry(item.el, { canvasTransform: m });
+    } catch { /* element left the canvas this frame */ }
   }
 
   dispose() {
@@ -249,6 +289,7 @@ export class GlassLayer {
     }
     this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored);
+    if (this.parking) this.parking.dispose();
     if (this.pipeline) this.pipeline.dispose();
     if (this.pool) this.pool.dispose();
     this.canvas.remove();

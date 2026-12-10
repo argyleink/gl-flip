@@ -66,6 +66,12 @@ export class GlFlip {
       segments: 28,
       maxVramMB: 128,
       debug: false, // Telemetry OFF by default
+      // Tier 1: move elements into the glass canvas on demand and draw their live
+      // paint snapshots (WICG HTML-in-Canvas). Ignored where unsupported.
+      htmlInCanvas: true,
+      // How long a settled element stays parked in the canvas before it goes home
+      // (re-hover / re-grab within this window skips the move). See README.
+      parkIdleMs: 600,
       ...options,
     };
 
@@ -83,11 +89,15 @@ export class GlFlip {
     this._mql.addEventListener("change", this._onMqlChange);
 
     this.glass.onContextLostCallback = () => {
-      for (const el of this.active.keys()) el.style.opacity = "";
+      this.glass.parking?.homeAll();
+      for (const track of this.active.values()) this._unhide(track);
       this.active.clear();
     };
 
     this.active = new Map();
+    this._bound = new WeakSet(); // elements with magnetic/drag bindings
+    this._idleTimer = 0;
+    this.stats = { paints: 0, frames: 0 };
     this._rafId = null;
     this._lastTime = 0;
     this._sleeping = true;
@@ -96,14 +106,264 @@ export class GlFlip {
     this._lastScrollY = window.scrollY;
 
     this._onScrollWake = () => {
-      if (this.active.size > 0) this._wake();
+      // A parked element at rest would have to be redrawn on every scroll frame
+      // (the glass layer is fixed); its slot scrolls natively for free. Measured
+      // in the PR: go home.
+      if (this._homeIdle(() => true)) this._renderNow();
+      if (this._hasMoving()) this._wake();
     };
     window.addEventListener("scroll", this._onScrollWake, { passive: true });
-    // A resize clears the glass canvas, so resting (sleeping) keepAlive tracks must redraw
-    window.addEventListener("resize", this._onScrollWake, { passive: true });
+    // A resize clears the glass canvas: idle parked elements go home, and
+    // resting keepAlive (driven) tracks must redraw. iOS Safari's dynamic
+    // toolbar only reports through visualViewport.
+    this._onResizeHome = () => {
+      if (this._homeIdle(() => true)) this._renderNow();
+      this.wake();
+    };
+    window.addEventListener("resize", this._onResizeHome, { passive: true });
     if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", this._onScrollWake, { passive: true });
+      window.visualViewport.addEventListener("resize", this._onResizeHome, { passive: true });
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tier 1 parking (HTML-in-Canvas, on demand)
+  // ---------------------------------------------------------------------------
+
+  /** The parking lot, created the first time something could use it. */
+  _parking() {
+    if (!this.options.htmlInCanvas || !this.glass.isWebGL2 || this.glass.contextLost) return null;
+    if (this._parkingRef !== undefined) return this._parkingRef;
+    const parking = this.glass.getParking({
+      onLost: (el) => this._dropTrack(el),
+    });
+    this._parkingRef = parking;
+    if (!parking) return null;
+
+    this._onPaint = (e) => this._paint(e);
+    this.glass.canvas.addEventListener("paint", this._onPaint);
+    // A settled element the user reaches for goes home first, so its events
+    // bubble through its real ancestors (delegated handlers) and Tab order holds.
+    // Elements with our own magnetic/drag bindings stay: re-hover reuses them.
+    this._onCanvasIntent = (e) => {
+      const el = this._parkedTarget(e.target);
+      if (!el || this._bound.has(el)) return;
+      const track = this.active.get(el);
+      if (track?.idle && this._homeIdle((t) => t === track)) this._renderNow();
+    };
+    this.glass.canvas.addEventListener("pointerover", this._onCanvasIntent);
+    this.glass.canvas.addEventListener("focusin", this._onCanvasIntent);
+    this.glass.pool.onMutate = (el) => {
+      // Author changed a settled element: its slot layout may be stale.
+      const track = this.active.get(el);
+      if (track?.idle && track.parked && this._homeIdle((t) => t === track)) this._renderNow();
+    };
+    return parking;
+  }
+
+  _parkedTarget(node) {
+    const canvas = this.glass.canvas;
+    let cur = node;
+    while (cur && cur.parentElement !== canvas) cur = cur.parentElement;
+    return cur && this.glass.parking?.isParked(cur) ? cur : null;
+  }
+
+  /** Parks tracks (batched). Rejected ones fall back to the rasterizer tier. */
+  _parkTracks(tracks) {
+    const parking = this._parking();
+    if (!parking || tracks.length === 0) {
+      for (const t of tracks) this._toRaster(t);
+      return;
+    }
+    for (const t of tracks) this._unhide(t);
+    const pool = this.glass.pool;
+    const cached = new Set(tracks.filter((t) => pool.hasValidTexture(t.el)).map((t) => t.el));
+    const rejected = parking.parkMany(tracks.map((t) => t.el));
+    let ghosts = false;
+    for (const t of tracks) {
+      if (rejected.has(t.el)) {
+        this._toRaster(t);
+        continue;
+      }
+      t.parked = true;
+      t.texEntry.hic = true;
+      t.needsUpload = true;
+      t.parkedAt = this.stats.frames;
+      // The move-in frame has no snapshot yet. Cover it with the cached
+      // texture, else a one-frame ghost clone, else a one-off raster.
+      if (cached.has(t.el)) continue;
+      if (parking.ghost(t.el, t.spring.current)) {
+        t.ghost = true;
+        ghosts = true;
+      } else {
+        pool.upload(t.el, { force: true, raster: true });
+      }
+    }
+    if (ghosts) parking.alignGhosts();
+  }
+
+  _dropGhost(track) {
+    if (!track.ghost) return;
+    track.ghost = false;
+    this.glass.parking?.dropGhost(track.el);
+  }
+
+  /**
+   * Uploads parked snapshots that changed. Runs in rAF: the browser records an
+   * element's snapshot during the paint after it moved in, so frame N+1 can
+   * upload what frame N recorded. Drawing here (not in the paint event) is what
+   * keeps the glass layer in the same frame as the DOM.
+   */
+  _uploadParked(list) {
+    const pool = this.glass.pool;
+    for (const track of list) {
+      if (!track.parked || !(track.needsUpload || track.texEntry.dirty)) continue;
+      if (this.stats.frames === track.parkedAt) continue;
+      if (pool.uploadParked(track.el)) {
+        track.needsUpload = false;
+        this._dropGhost(track);
+      } else if (track.ghost && this.stats.frames - track.parkedAt > 4) {
+        // Never recorded (e.g. zero-size or display:none content): stop ghosting
+        pool.upload(track.el, { force: true, raster: true });
+        this._dropGhost(track);
+      }
+    }
+  }
+
+  _toRaster(track) {
+    track.parked = false;
+    track.texEntry = this.glass.pool.upload(track.el, { force: true });
+    this._hide(track);
+  }
+
+  _hide(track) {
+    if (track.hidden) return;
+    track.hidden = true;
+    track.prevOpacity = track.el.style.opacity;
+    track.el.style.opacity = "0";
+  }
+
+  _unhide(track) {
+    if (!track.hidden) return;
+    track.hidden = false;
+    track.el.style.opacity = track.prevOpacity || "";
+  }
+
+  /** Cancels a settle dissolve (the live DOM was already revealed under it). */
+  _cancelHandoff(track) {
+    if (!track.inHandoff) return;
+    track.inHandoff = false;
+    track.handoffOpacity = 1;
+    this._hide(track);
+  }
+
+  /**
+   * Moves a parked element home (keeping its track and cached texture). While a
+   * track is still flying it stays hidden in its slot so nothing doubles up.
+   */
+  _homeTrack(track, { keepFlying = false } = {}) {
+    if (!track.parked) return;
+    track.parked = false;
+    track.ghost = false;
+    this.glass.parking?.home(track.el);
+    if (keepFlying) this._hide(track);
+  }
+
+  /** Ends a track: element home and visible. */
+  _finishTrack(track) {
+    this._homeTrack(track);
+    this._unhide(track);
+    this.active.delete(track.el);
+  }
+
+  _dropTrack(el) {
+    const track = this.active.get(el);
+    if (!track) return;
+    track.parked = false;
+    this._unhide(track);
+    this.active.delete(el);
+    this._renderNow();
+  }
+
+  /** Homes settled (idle) parked tracks that match. Returns true if any moved. */
+  _homeIdle(match) {
+    let any = false;
+    for (const track of [...this.active.values()]) {
+      if (track.idle && match(track)) {
+        this._finishTrack(track);
+        any = true;
+      }
+    }
+    return any;
+  }
+
+  _scheduleIdleHome() {
+    clearTimeout(this._idleTimer);
+    const ms = this.options.parkIdleMs;
+    this._idleTimer = setTimeout(() => {
+      const now = performance.now();
+      if (this._homeIdle((t) => now - t.idleSince >= ms - 4)) this._renderNow();
+      for (const t of this.active.values()) if (t.idle) { this._scheduleIdleHome(); break; }
+    }, ms);
+  }
+
+  _hasMoving() {
+    for (const t of this.active.values()) if (!t.idle) return true;
+    return false;
+  }
+
+  /** Redraws the glass layer right away (same task as a home, so no doubled frame). */
+  _renderNow() {
+    if (!this.glass.isWebGL2) return 0;
+    const list = [];
+    for (const t of this.active.values()) if (this._shouldRender(t)) list.push(t);
+    return this._draw(list, performance.now());
+  }
+
+  /** Visible tracks on screen; driven tracks can opt out of culling (`cull: false`). */
+  _shouldRender(track) {
+    return track.visible !== false && (track.cull === false || this._isOnScreen(track.spring.current));
+  }
+
+  _draw(list, now) {
+    const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
+    // Never draw a parked element before its first snapshot exists
+    const ready = list.filter((t) => !t.ghost && (!t.parked || t.texEntry.texTo.w > 1));
+    // Parked tracks not drawn this frame (culled offscreen, or covered by a
+    // ghost) still hit test: keep their geometry where they are now, or a card
+    // scrolled away mid-flight keeps catching clicks where it was last drawn.
+    if (this.glass.parking?.count) {
+      const drawn = new Set(ready);
+      for (const t of this.active.values()) if (t.parked && !drawn.has(t)) this.glass.syncGeometry(t);
+    }
+    const draws = this.glass.renderItems(ready, now * 0.001, blurAmt);
+    this._updateHud(draws);
+    return draws;
+  }
+
+  /**
+   * Canvas `paint` event: fires after the browser recorded new snapshots of
+   * parked elements (only the changed ones are listed), or after requestPaint().
+   * Textures are re-uploaded only for elements whose snapshot changed.
+   */
+  _paint(e) {
+    this.stats.paints++;
+    const parking = this.glass.parking;
+    if (!parking || this.glass.contextLost) return;
+    parking.sweepOrphans();
+    const changed = e.changedElements || [];
+    let any = false;
+    for (const track of this.active.values()) {
+      if (track.parked && changed.includes(track.el)) {
+        track.needsUpload = true;
+        any = true;
+      }
+    }
+    // While animating, the next rAF uploads and draws. While asleep (idle
+    // parked elements whose content changed, e.g. a caret blink or hover
+    // state), wake for one frame instead of drawing here, which would land a
+    // frame late.
+    if (any && this._rafId === null) this._wake();
   }
 
   setEffects({ vertexEffect, fragmentEffect } = {}) {
@@ -178,37 +438,59 @@ export class GlFlip {
     return Number.isFinite(z) ? z : 1;
   }
 
+  /**
+   * Records where elements are now. Parked elements are moved home first (same
+   * task, no frame in between) so the mutation that follows runs against the
+   * real DOM: appendChild, classList, querySelectorAll on the parent all see the
+   * element in its slot.
+   */
   capture(elements, opts = {}) {
-    const list = Array.isArray(elements) ? elements : [elements];
+    const list = (Array.isArray(elements) ? elements : [elements]).filter(Boolean);
     const snapshot = new Map();
+    const pool = this.glass.isWebGL2 ? this.glass.pool : null;
     const wantPreSnapshot = Boolean(opts.contentChanged || opts.forceUpload);
 
+    let homedIdle = false;
     for (const el of list) {
-      if (!el) continue;
+      const track = this.active.get(el);
+      if (!track) continue;
+      if (track.idle) {
+        this._finishTrack(track);
+        homedIdle = true;
+      } else {
+        this._homeTrack(track, { keepFlying: true });
+      }
+    }
+    if (homedIdle) this._renderNow();
+
+    for (const el of list) {
       const existing = this.active.get(el);
       if (existing) {
         // Keep current GPU texture safely copied into texFrom so retargeting never loses content
-        if (this.glass.isWebGL2) this.glass.pool.snapshotToFrom(el);
+        if (pool) pool.snapshotToFrom(el);
         snapshot.set(el, {
           rect: existing.spring.current,
           interrupted: true,
-          hadPreTexture: this.glass.isWebGL2 && this.glass.pool.hasTexture(el),
+          fromReady: Boolean(pool && pool.hasTexture(el)),
         });
       } else {
         const rect = this._measure(el);
         if (rect.w === 0 || rect.h === 0) continue;
-        let hadPreTexture = false;
-        if (this.glass.isWebGL2 && this._isOnScreen(rect)) {
+        // Cross-fade source: reuse the cached texture when nothing changed since
+        // it was taken (a GPU copy); only rasterize when there is no valid cache.
+        let fromReady = false;
+        if (pool && this._isOnScreen(rect)) {
           if (wantPreSnapshot) {
-            this.glass.pool.upload(el, { force: false });
-            this.glass.pool.snapshotToFrom(el);
-            hadPreTexture = true;
-          } else if (this.glass.pool.hasTexture(el)) {
-            this.glass.pool.snapshotToFrom(el);
-            hadPreTexture = true;
+            if (!pool.hasValidTexture(el)) pool.upload(el, { force: true });
+            pool.snapshotToFrom(el);
+            fromReady = true;
+          } else if (pool.hasValidTexture(el)) {
+            // A resize can still cross-fade from what the element looked like before
+            pool.snapshotToFrom(el);
+            fromReady = true;
           }
         }
-        snapshot.set(el, { rect, interrupted: false, hadPreTexture });
+        snapshot.set(el, { rect, interrupted: false, fromReady });
       }
     }
     return snapshot;
@@ -219,6 +501,13 @@ export class GlFlip {
     const vFx = this.reducedMotion ? "none" : (opts.vertexEffect || this.options.vertexEffect);
     const fFx = this.reducedMotion ? "none" : (opts.fragmentEffect || this.options.fragmentEffect);
     const contentChanged = Boolean(opts.contentChanged || opts.forceUpload);
+    const hic = this._parking();
+
+    // play() without capture(): make sure we measure slots, not the canvas
+    for (const el of snapshot.keys()) {
+      const t = this.active.get(el);
+      if (t?.parked) this._homeTrack(t, { keepFlying: true });
+    }
 
     // Sync viewport & scroll baseline AFTER DOM mutation so any scroll clamping
     // caused by layout changes never shifts freshly measured targets in _tick().
@@ -226,7 +515,7 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
 
-    // Phase 1: Pure DOM reads & texture uploads (zero style writes to avoid layout thrashing)
+    // Phase 1: DOM reads & texture uploads (no style writes, to avoid layout thrashing)
     const toCleanup = [];
     const cssFallbacks = [];
     const pending = [];
@@ -239,7 +528,9 @@ export class GlFlip {
         (!this._isOnScreen(info.rect) && !this._isOnScreen(targetRect));
 
       if (hiddenOrOffscreen) {
-        if (this.active.has(el)) toCleanup.push(el);
+        // Restore the element cleanly if it was previously active in WebGL
+        const t = this.active.get(el);
+        if (t) toCleanup.push(t);
         continue;
       }
 
@@ -260,39 +551,44 @@ export class GlFlip {
         continue;
       }
 
-      const shouldCrossfade = contentChanged || (resized && info.hadPreTexture);
-      if ((contentChanged || resized) && !info.hadPreTexture) {
-        this.glass.pool.upload(el, { force: false });
-        this.glass.pool.snapshotToFrom(el);
+      const useHic = Boolean(hic && hic.canTry(el));
+      let texEntry;
+      if (useHic) {
+        // No rasterizing: the live snapshot arrives with the next paint event
+        texEntry = this.glass.pool.register(el);
+      } else {
+        // Only snapshot texFrom if content/size changed; otherwise keep crisp single texture
+        if ((contentChanged || resized) && !info.fromReady) {
+          this.glass.pool.upload(el, { force: false });
+          this.glass.pool.snapshotToFrom(el);
+        }
+        texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
       }
-
-      const texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
-      const fixed = this._isFixed(el);
-      const zIndex = opts.zIndex ?? this._getZIndex(el);
+      const crossFade = useHic
+        ? contentChanged && info.fromReady
+        : contentChanged || (resized && info.fromReady);
 
       pending.push({
         el,
         info,
         targetRect,
         texEntry,
-        fixed,
-        zIndex,
-        shouldCrossfade,
+        useHic,
+        crossFade,
+        fixed: this._isFixed(el),
+        zIndex: opts.zIndex ?? this._getZIndex(el),
       });
     }
 
-    // Phase 2: Pure DOM style writes (batched together)
-    for (const el of toCleanup) {
-      el.style.opacity = "";
-      this.active.delete(el);
-    }
+    // Phase 2: style writes, batched
+    for (const t of toCleanup) this._finishTrack(t);
 
-    for (const { el, info, targetRect, texEntry, fixed, zIndex, shouldCrossfade } of pending) {
+    const toPark = [];
+    for (const { el, info, targetRect, texEntry, useHic, crossFade, fixed, zIndex } of pending) {
       let track = this.active.get(el);
       if (track) {
         // Clear magnetic hover lock and any in-progress settle dissolve on retarget
         if (track.inHandoff) {
-          el.style.opacity = "0";
           track.inHandoff = false;
           track.handoffOpacity = 1;
         }
@@ -302,14 +598,16 @@ export class GlFlip {
         track.spring.magY.retarget(0);
         track.spring.setConfig(physicsCfg);
         track.spring.retarget(targetRect, opts.vx || 0, opts.vy || 0);
-        if (shouldCrossfade) {
+        track.idle = false;
+        track.texEntry = texEntry;
+        // Only cross-fade if content actually changed (prevents unwanted fade-out/in on retarget)
+        if (crossFade) {
           track.spring.mix.value = 0;
           track.spring.mix.velocity = 0;
           track.spring.mix.target = 1;
         } else {
           track.spring.mix.snap(1);
         }
-        track.texEntry = texEntry;
         track.vertexEffect = vFx;
         track.fragmentEffect = fFx;
         track.zIndex = zIndex;
@@ -318,7 +616,7 @@ export class GlFlip {
         track.opaqueBg = targetRect.opaqueBg;
       } else {
         const spring = new SpringRect(info.rect, physicsCfg);
-        if (shouldCrossfade) {
+        if (crossFade) {
           spring.mix.value = 0;
           spring.mix.target = 1;
         } else {
@@ -326,8 +624,6 @@ export class GlFlip {
         }
         spring.retarget(targetRect, opts.vx || 0, opts.vy || 0);
 
-        // Use opacity: 0 instead of visibility: hidden so pointer events & child styles stay intact
-        el.style.opacity = "0";
         track = {
           el,
           spring,
@@ -347,16 +643,24 @@ export class GlFlip {
         };
         this.active.set(el, track);
       }
+      if (useHic) {
+        toPark.push(track);
+      } else {
+        // Use opacity: 0 instead of visibility: hidden so pointer events & child styles stay intact
+        this._hide(track);
+      }
     }
 
     for (const fb of cssFallbacks) {
       this._cssFallbackFlip(fb.el, fb.from, fb.to);
     }
 
+    // Parked after every measurement is done, in one batch
+    if (toPark.length) this._parkTracks(toPark);
     if (this.active.size > 0) {
-      // Paint Frame 0 synchronously so WebGL covers newly hidden DOM elements on the very same commit
+      // Paint frame 0 synchronously so WebGL covers newly hidden DOM elements on the very same commit
       this._sleeping = false;
-      this._renderActiveFrame(performance.now());
+      this._renderNow();
       this._wake();
     } else if (toCleanup.length > 0 && this.glass.isWebGL2) {
       this.glass.clear();
@@ -373,24 +677,25 @@ export class GlFlip {
     const onMove = (e) => {
       // Touch pointers do not have reliable hover/pointerleave semantics on iOS Safari
       if (e.pointerType === "touch" || this.reducedMotion || !this.glass.isWebGL2) return;
-
-      let track = this.active.get(el);
+      // A held button means a text selection (or a drag) is in progress: the
+      // element holds still so the text doesn't slide under the cursor.
+      if (e.buttons !== 0) return;
+      const existing = this.active.get(el);
       // Do not hijack an element while a layout transition or drag is in flight
-      if (track && (track.dragging || (track.inTransition && !track.inHandoff))) return;
-
-      const r = this._measure(el);
+      if (existing && (existing.dragging || (existing.inTransition && !existing.inHandoff))) return;
+      // Parked elements are measured by where their slot is, not where they are drawn
+      const r = existing ? this._targetRect(existing) : this._measure(el);
       if (!this._isOnScreen(r)) return;
 
       const dx = (e.clientX - (r.x + r.w / 2)) / Math.max(1, r.w / 2);
       const dy = (e.clientY - (r.y + r.h / 2)) / Math.max(1, r.h / 2);
 
+      let track = existing;
       if (!track) {
-        const texEntry = this.glass.pool.upload(el, { force: false });
         const spring = new SpringRect(r, this._resolvePhysics("snappy"));
         spring.mix.snap(1);
-        el.style.opacity = "0";
         track = {
-          el, spring, texEntry,
+          el, spring, texEntry: this.glass.pool.register(el),
           vertexEffect, fragmentEffect,
           zIndex: this._getZIndex(el) + 10,
           isFixed: this._isFixed(el),
@@ -404,18 +709,16 @@ export class GlFlip {
           keepAlive: false,
         };
         this.active.set(el, track);
+        this._parkOrRaster(track);
         this._lastScrollX = window.scrollX;
         this._lastScrollY = window.scrollY;
         this._sleeping = false;
-        this._renderActiveFrame(performance.now());
+        this._renderNow();
       } else {
-        if (track.inHandoff) {
-          el.style.opacity = "0";
-          track.inHandoff = false;
-          track.handoffOpacity = 1;
-        }
+        this._cancelHandoff(track);
         track.inTransition = false;
         track.hovered = true;
+        track.idle = false;
       }
       track.spring.magX.retarget(dx * strength);
       track.spring.magY.retarget(dy * strength);
@@ -438,35 +741,49 @@ export class GlFlip {
     el.addEventListener("pointerleave", releaseHover);
     el.addEventListener("pointercancel", releaseHover);
     el.addEventListener("pointerdown", releaseHover);
+    this._bound.add(el);
     return () => {
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerleave", releaseHover);
       el.removeEventListener("pointercancel", releaseHover);
       el.removeEventListener("pointerdown", releaseHover);
+      this._bound.delete(el);
     };
   }
 
-  makeDraggable(el, { onDrop, vertexEffect = "cloth", fragmentEffect = "liquidGlass" } = {}) {
+  /**
+   * Drag & flick. `handle` (a selector matched inside `el`, or an element)
+   * limits where a drag can start; the rest of `el` keeps normal text
+   * selection, clicks and touch scrolling. Without it the whole element drags.
+   */
+  makeDraggable(el, { onDrop, handle = null, vertexEffect = "cloth", fragmentEffect = "liquidGlass" } = {}) {
     const tracker = new VelocityTracker();
     let offsetX = 0, offsetY = 0;
+    const onHandle = (target) => {
+      if (!handle) return true;
+      if (!(target instanceof Element)) return false;
+      if (typeof handle === "string") {
+        const hit = target.closest(handle);
+        return Boolean(hit && el.contains(hit));
+      }
+      return handle.contains(target);
+    };
 
     const onDown = (e) => {
-      if (!this.glass.isWebGL2) return;
+      if (!this.glass.isWebGL2 || !onHandle(e.target)) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
-      try { el.setPointerCapture(e.pointerId); } catch (_) {}
 
       let track = this.active.get(el);
-      const measured = this._measure(el);
-      const rect = track ? track.spring.current : measured;
+      // Parked elements are measured where they are drawn (spring), not in the canvas
+      const measured = track ? null : this._measure(el);
+      const rect = track ? { ...track.spring.current } : measured;
 
       if (!track) {
-        const texEntry = this.glass.pool.upload(el, { force: false });
         const spring = new SpringRect(rect, this._resolvePhysics("whip"));
         spring.mix.snap(1);
-        el.style.opacity = "0";
         track = {
-          el, spring, texEntry,
+          el, spring, texEntry: this.glass.pool.register(el),
           vertexEffect, fragmentEffect,
           zIndex: 500,
           isFixed: this._isFixed(el),
@@ -480,23 +797,24 @@ export class GlFlip {
           keepAlive: false,
         };
         this.active.set(el, track);
+        this._parkOrRaster(track);
       } else {
-        if (track.inHandoff) {
-          el.style.opacity = "0";
-          track.inHandoff = false;
-          track.handoffOpacity = 1;
-        }
+        this._cancelHandoff(track);
         track.dragging = true;
+        track.idle = false;
         track.hovered = false;
         track.inTransition = false;
         track.zIndex = 500;
         track.vertexEffect = vertexEffect;
         track.fragmentEffect = fragmentEffect;
+        // Mid-air re-grab: restore drag physics and drop any magnetic offset
         track.spring.setConfig(this._resolvePhysics("whip"));
         track.spring.magX.retarget(0);
         track.spring.magY.retarget(0);
       }
 
+      // After parking: capture survives the move (moveBefore keeps it)
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
       this._lastScrollX = window.scrollX;
       this._lastScrollY = window.scrollY;
       offsetX = e.clientX - rect.x;
@@ -504,7 +822,7 @@ export class GlFlip {
       tracker.reset();
       tracker.add(e.clientX, e.clientY);
       this._sleeping = false;
-      this._renderActiveFrame(performance.now());
+      this._renderNow();
       this._wake();
     };
 
@@ -531,12 +849,17 @@ export class GlFlip {
       const prevW = track.spring.w.target;
       const prevH = track.spring.h.target;
       const { vx, vy } = tracker.getVelocity();
+      // onDrop moves the element in the DOM: it has to be home for that
+      const wasParked = track.parked;
+      this._homeTrack(track, { keepFlying: true });
       if (onDrop) onDrop(el, { x: e.clientX, y: e.clientY, vx, vy });
 
       const dest = this._measure(el);
-      if (Math.abs(dest.w - prevW) > 0.5 || Math.abs(dest.h - prevH) > 0.5) {
+      const stillTracked = this.active.get(el) === track;
+      if (stillTracked && (Math.abs(dest.w - prevW) > 0.5 || Math.abs(dest.h - prevH) > 0.5)) {
+        // The drop resized it: cross-fade from the dragged look to the new one
         this.glass.pool.snapshotToFrom(el);
-        track.texEntry = this.glass.pool.upload(el, { force: true });
+        if (!wasParked) track.texEntry = this.glass.pool.upload(el, { force: true });
         track.spring.mix.value = 0;
         track.spring.mix.velocity = 0;
         track.spring.mix.target = 1;
@@ -546,6 +869,8 @@ export class GlFlip {
       this._lastScrollY = window.scrollY;
       track.isFixed = this._isFixed(el);
       track.shadow = dest.shadow;
+      track.opaqueBg = dest.opaqueBg;
+      if (wasParked && stillTracked) this._parkTracks([track]);
       track.spring.setConfig(this._resolvePhysics(this.options.physics));
       track.spring.retarget(dest, vx * 0.45, vy * 0.45);
       this._wake();
@@ -555,8 +880,10 @@ export class GlFlip {
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onUp);
+    this._bound.add(el);
 
     return () => {
+      this._bound.delete(el);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
@@ -583,8 +910,9 @@ export class GlFlip {
     keepAlive = true,
   } = {}) {
     if (!this.glass.isWebGL2 || !el || !body) return null;
+    // Driven tracks never park: their bodies move every frame, so they keep the
+    // rasterized texture (Tier 2) with the element hidden in place.
     const texEntry = this.glass.pool.upload(el, { force: false });
-    el.style.opacity = "0";
     const track = {
       el,
       spring: body,
@@ -601,6 +929,7 @@ export class GlFlip {
       visible: true,
       driven: true,
     };
+    this._hide(track);
     this.active.set(el, track);
     this._wake();
     return track;
@@ -608,9 +937,9 @@ export class GlFlip {
 
   /** Return a driven (or any active) element to plain DOM rendering. */
   release(el) {
-    if (!this.active.has(el)) return;
-    el.style.opacity = "";
-    this.active.delete(el);
+    const track = this.active.get(el);
+    if (!track) return;
+    this._finishTrack(track);
     if (this.active.size > 0) this._wake();
     else if (this.glass.isWebGL2) this.glass.clear();
   }
@@ -618,6 +947,18 @@ export class GlFlip {
   /** Wake the render loop after mutating a driven body. */
   wake() {
     if (this.active.size > 0) this._wake();
+  }
+
+  /** New interaction track: park it (Tier 1) or rasterize it (Tier 2). */
+  _parkOrRaster(track) {
+    const parking = this._parking();
+    if (parking && parking.canTry(track.el)) this._parkTracks([track]);
+    else this._toRaster(track);
+  }
+
+  _targetRect(track) {
+    const s = track.spring;
+    return { x: s.x.target, y: s.y.target, w: s.w.target, h: s.h.target, radius: s.radius.value };
   }
 
   _cssFallbackFlip(el, from, to) {
@@ -634,18 +975,6 @@ export class GlFlip {
     );
   }
 
-  _renderActiveFrame(now) {
-    if (!this.glass.isWebGL2) return 0;
-    const toRender = [];
-    for (const track of this.active.values()) {
-      if (this._isOnScreen(track.spring.current)) toRender.push(track);
-    }
-    const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
-    const draws = this.glass.renderItems(toRender, now * 0.001, blurAmt);
-    this._updateHud(draws);
-    return draws;
-  }
-
   _wake() {
     if (this._rafId !== null) return;
     this._sleeping = false;
@@ -653,6 +982,13 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
     this._rafId = requestAnimationFrame((now) => this._tick(now));
+  }
+
+  /** Where a track's element really sits now: its slot when parked, else its own box. */
+  _liveRect(track) {
+    if (track.parked) return this.glass.parking?.slotRect(track.el) || null;
+    const r = track.el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
   _tick(now) {
@@ -666,16 +1002,24 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
 
-    // Phase 1: Pure DOM reads to reconcile live target geometry (handles scroll clamping,
-    // nested scrollers, window resize, and iOS dynamic toolbar shifts with zero layout thrash)
-    const toRelease = [];
-    const toReveal = [];
-    const toDelete = [];
-    const toRender = [];
+    // Phase 1: DOM reads to reconcile live target geometry (scroll clamping,
+    // nested scrollers, window resize, iOS dynamic toolbar) with no style writes
     const scrolled = scrollDx !== 0 || scrollDy !== 0;
-    let allIdle = true;
+    const toRender = [];
+    const toReveal = []; // rasterized tracks starting their settle dissolve
+    const toFinish = []; // done: home, visible, untracked
+    const toDelete = []; // dissolve done (already visible)
+    let newlyIdle = false;
+    let moving = false;
 
-    for (const [el, track] of this.active.entries()) {
+    for (const track of this.active.values()) {
+      const el = track.el;
+      // Settled parked tracks are drawn as they are until they go home
+      if (track.idle) {
+        if (this._shouldRender(track)) toRender.push(track);
+        continue;
+      }
+
       if (scrolled && !track.dragging && !track.isFixed) {
         track.spring.shiftPosition(-scrollDx, -scrollDy);
       }
@@ -683,73 +1027,84 @@ export class GlFlip {
       // Custom-driven bodies (drive()) own their geometry: no live reconcile or handoff
       if (track.driven) {
         track.spring.step(dt);
-        const drivenResting = !track.dragging && !track.hovered && track.spring.isResting();
-        if (drivenResting && !track.keepAlive) {
-          toRelease.push(el);
+        const resting = !track.dragging && !track.hovered && track.spring.isResting();
+        if (resting && !track.keepAlive) {
+          toFinish.push(track);
           continue;
         }
-        if (!drivenResting) allIdle = false;
-        if (track.visible !== false && (track.cull === false || this._isOnScreen(track.spring.current))) {
-          toRender.push(track);
-        }
+        if (!resting) moving = true;
+        if (this._shouldRender(track)) toRender.push(track);
         continue;
       }
 
       let live = null;
       if (!track.dragging) {
-        live = el.getBoundingClientRect();
-        if (live.width === 0 || live.height === 0) {
-          toRelease.push(el);
+        live = this._liveRect(track);
+        if (live && (live.w === 0 || live.h === 0)) {
+          toFinish.push(track);
           continue;
         }
-        const dx = live.left - track.spring.x.target;
-        const dy = live.top - track.spring.y.target;
-        const dw = live.width - track.spring.w.target;
-        const dh = live.height - track.spring.h.target;
+      }
+      if (live) {
+        const s = track.spring;
+        const dx = live.x - s.x.target;
+        const dy = live.y - s.y.target;
+        const dw = live.w - s.w.target;
+        const dh = live.h - s.h.target;
 
         if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
-          const measured = this._measure(el);
-          track.spring.x.target = measured.x;
-          track.spring.y.target = measured.y;
-          track.spring.w.target = measured.w;
-          track.spring.h.target = measured.h;
-          track.spring.radius.target = measured.radius;
-          track.shadow = measured.shadow;
-          track.opaqueBg = measured.opaqueBg;
-          if (track.inHandoff) {
-            track.inHandoff = false;
-            track.handoffOpacity = 1;
-            el.style.opacity = "0";
-          }
-          if (this.glass.isWebGL2) {
-            this.glass.pool.snapshotToFrom(el);
-            track.texEntry = this.glass.pool.upload(el, { force: true });
+          if (track.parked) {
+            // The snapshot follows the parked element; only the geometry moves
+            s.x.target = live.x;
+            s.y.target = live.y;
+            s.w.target = live.w;
+            s.h.target = live.h;
+          } else {
+            const measured = this._measure(el);
+            s.x.target = measured.x;
+            s.y.target = measured.y;
+            s.w.target = measured.w;
+            s.h.target = measured.h;
+            s.radius.target = measured.radius;
+            track.shadow = measured.shadow;
+            track.opaqueBg = measured.opaqueBg;
+            if (track.inHandoff) {
+              track.inHandoff = false;
+              track.handoffOpacity = 1;
+              toReveal.push({ track, hide: true });
+            }
+            if (this.glass.isWebGL2) {
+              this.glass.pool.snapshotToFrom(el);
+              track.texEntry = this.glass.pool.upload(el, { force: true });
+            }
           }
         } else if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
           if (scrolled) {
             // Keep locked to scrolling page even across subpixel/rubber-band rounding
-            track.spring.shiftPosition(dx, dy);
+            s.shiftPosition(dx, dy);
           } else {
             // Smoothly retarget to updated layout / iOS dynamic toolbar position
-            track.spring.x.target = live.left;
-            track.spring.y.target = live.top;
+            s.x.target = live.x;
+            s.y.target = live.y;
           }
         }
       }
 
+      // Settle dissolve: the live DOM is already visible underneath; fade the
+      // overlay out across ~55ms so a texture/DOM difference never pops
       if (track.inHandoff) {
         if (live) {
-          track.spring.x.snap(live.left);
-          track.spring.y.snap(live.top);
-          track.spring.w.snap(live.width);
-          track.spring.h.snap(live.height);
+          track.spring.x.snap(live.x);
+          track.spring.y.snap(live.y);
+          track.spring.w.snap(live.w);
+          track.spring.h.snap(live.h);
         }
         track.spring.effect = 0;
-        allIdle = false;
+        moving = true;
         track.handoffOpacity -= dt / 0.055;
         if (track.handoffOpacity <= 0.01) {
-          toDelete.push(el);
-        } else if (track.visible !== false && this._isOnScreen(track.spring.current)) {
+          toDelete.push(track);
+        } else if (this._shouldRender(track)) {
           toRender.push(track);
         }
         continue;
@@ -764,63 +1119,70 @@ export class GlFlip {
         !track.hovered &&
         track.spring.isResting(keepEffect) &&
         (!keepEffect || track.spring.effect >= 1);
-      if (!resting) allIdle = false;
+      if (!resting) moving = true;
 
-      if (!keepEffect && resting) {
-        if (track.opaqueBg) {
-          if (live) {
-            track.spring.x.snap(live.left);
-            track.spring.y.snap(live.top);
-            track.spring.w.snap(live.width);
-            track.spring.h.snap(live.height);
+      if (resting && !track.keepAlive) {
+        track.inTransition = false;
+        // Land exactly on the live box before handing back to the DOM
+        if (live) {
+          track.spring.x.snap(live.x);
+          track.spring.y.snap(live.y);
+          track.spring.w.snap(live.w);
+          track.spring.h.snap(live.h);
+        }
+        track.spring.magX.snap(0);
+        track.spring.magY.snap(0);
+        track.spring.mix.snap(1);
+        track.spring.effect = 0;
+        if (track.parked) {
+          // A parked element's snapshot is its real paint, so there is nothing to
+          // dissolve. It stays drawn (statically) for a short reuse window.
+          if (this.options.parkIdleMs > 0) {
+            track.idle = true;
+            track.idleSince = now;
+            newlyIdle = true;
+            if (this._shouldRender(track)) toRender.push(track);
+          } else {
+            toFinish.push(track);
           }
-          track.spring.magX.snap(0);
-          track.spring.magY.snap(0);
-          track.spring.mix.snap(1);
-          track.spring.effect = 0;
+        } else if (track.opaqueBg) {
           track.inHandoff = true;
           track.handoffOpacity = 1;
-          allIdle = false;
-          toReveal.push(el);
-          if (this._isOnScreen(track.spring.current)) {
-            toRender.push(track);
-          }
+          moving = true;
+          toReveal.push({ track, hide: false });
+          if (this._shouldRender(track)) toRender.push(track);
         } else {
-          toRelease.push(el);
+          toFinish.push(track);
         }
-      } else if (track.visible !== false && this._isOnScreen(track.spring.current)) {
+      } else if (this._shouldRender(track)) {
         toRender.push(track);
       }
     }
 
-    // Phase 2: Pure DOM writes (restore opacity on settling & released elements)
-    for (const el of toReveal) {
-      el.style.opacity = "";
+    // Phase 2: DOM writes (reveal settling elements, send finished ones home)
+    for (const { track, hide } of toReveal) {
+      if (hide) this._hide(track);
+      else this._unhide(track);
     }
-    for (const el of toRelease) {
-      el.style.opacity = "";
-      this.active.delete(el);
-    }
-    for (const el of toDelete) {
-      this.active.delete(el);
-    }
+    for (const track of toFinish) this._finishTrack(track);
+    for (const track of toDelete) this.active.delete(track.el);
+    if (newlyIdle) this._scheduleIdleHome();
 
-    const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
-    const draws = this.glass.renderItems(toRender, now * 0.001, blurAmt);
-    this._updateHud(draws);
+    if (this.glass.parking?.count) this._uploadParked(toRender);
+    const draws = this._draw(toRender, now);
+    this.stats.frames++;
 
-    if (this.active.size > 0 && !(allIdle && !scrolled)) {
+    // Resting keepAlive (driven) tracks don't keep the loop running: the last
+    // frame stays on the glass and the loop sleeps until wake().
+    const pendingUpload = toRender.some((t) => t.parked && t.needsUpload);
+    if (moving || scrolled || pendingUpload) {
       this._rafId = requestAnimationFrame((t) => this._tick(t));
-    } else if (this.active.size > 0) {
-      // Only resting keepAlive tracks remain: keep the last frame on the glass and sleep (0% GPU)
-      this._rafId = null;
-      this._sleeping = true;
-      this._updateHud(draws);
     } else {
-      this.glass.clear();
       this._rafId = null;
       this._sleeping = true;
-      this._updateHud(0);
+      if (this.active.size === 0) this.glass.clear();
+      // Resting driven tracks are still on the glass: report what is drawn
+      this._updateHud(this.active.size ? draws : 0);
     }
   }
 
@@ -829,6 +1191,7 @@ export class GlFlip {
       activeCount: this.active.size,
       drawCalls,
       sleeping: this._sleeping,
+      parked: this.glass.parking?.count || 0,
       poolStats: this.glass.isWebGL2
         ? this.glass.pool.getStats()
         : { tier: "Tier 3 (CSS FLIP)", vramMB: "0.00", budgetMB: "0", cachedElements: 0 },
@@ -840,13 +1203,21 @@ export class GlFlip {
   dispose() {
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
     window.removeEventListener("scroll", this._onScrollWake);
-    window.removeEventListener("resize", this._onScrollWake);
+    window.removeEventListener("resize", this._onResizeHome);
     if (window.visualViewport) {
-      window.visualViewport.removeEventListener("resize", this._onScrollWake);
+      window.visualViewport.removeEventListener("resize", this._onResizeHome);
     }
+    clearTimeout(this._idleTimer);
     this._mql.removeEventListener("change", this._onMqlChange);
-    for (const el of this.active.keys()) el.style.opacity = "";
+    for (const track of [...this.active.values()]) this._finishTrack(track);
     this.active.clear();
+    if (this._onPaint) {
+      const c = this.glass.canvas;
+      c.removeEventListener("paint", this._onPaint);
+      c.removeEventListener("pointerover", this._onCanvasIntent);
+      c.removeEventListener("focusin", this._onCanvasIntent);
+      if (this.glass.pool) this.glass.pool.onMutate = null;
+    }
     this.hud.dispose();
   }
 }
@@ -857,3 +1228,4 @@ export function createGlFlip(options) {
 
 // Live interactive HTML drawn through the shader stack (WICG HTML-in-Canvas, CSS fallback)
 export { DrawableSurface, supportsHtmlInCanvas } from "./core/DrawableSurface.js";
+export { Parking } from "./core/Parking.js";

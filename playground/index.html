@@ -330,10 +330,12 @@
           <div class="drag-card">
             <h3>KHR Parallel Shaders</h3>
             <p>Non-blocking GPU shader linking with zero frame drops</p>
+            <button type="button" class="drag-handle" aria-label="Move card (drag, or arrow keys)"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button>
           </div>
           <div class="drag-card">
             <h3>Scratch Canvas Pool</h3>
             <p>Single persistent rasterizer eliminates GC spikes</p>
+            <button type="button" class="drag-handle" aria-label="Move card (drag, or arrow keys)"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button>
           </div>
         </div>
         <div class="drop-col">
@@ -341,6 +343,7 @@
           <div class="drag-card">
             <h3>Sync Scroll Delta</h3>
             <p>Compensates scroll inside rAF before WebGL draw</p>
+            <button type="button" class="drag-handle" aria-label="Move card (drag, or arrow keys)"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button>
           </div>
         </div>
         <div class="drop-col">
@@ -348,6 +351,7 @@
           <div class="drag-card">
             <h3>Reusable Copy FBO</h3>
             <p>Zero per-upload framebuffer allocations</p>
+            <button type="button" class="drag-handle" aria-label="Move card (drag, or arrow keys)"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button>
           </div>
         </div>
       </div>
@@ -355,8 +359,11 @@
       <div class="dock-arena" id="dock-arena">
         <div class="dock-corner" data-label="Top Left">
           <div class="pip-player" id="pip-player">
-            <strong>● Live PiP Preview</strong>
-            <span>Drag &amp; flick to any corner</span>
+            <div>
+              <strong>● Live PiP Preview</strong>
+              <span>Drag the handle &amp; flick to any corner</span>
+            </div>
+            <button type="button" class="drag-handle" aria-label="Move player (drag, or arrow keys)"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button>
           </div>
         </div>
         <div class="dock-corner" data-label="Top Right"></div>

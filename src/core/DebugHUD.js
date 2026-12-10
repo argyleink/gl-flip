@@ -38,7 +38,7 @@ export class DebugHUD {
     this.el.style.display = show ? "block" : "none";
   }
 
-  update({ activeCount, drawCalls, sleeping, poolStats, shaderStats, reducedMotion }) {
+  update({ activeCount, drawCalls, sleeping, poolStats, shaderStats, reducedMotion, parked = 0 }) {
     if (!this.visible) return;
     this._frames++;
     const now = performance.now();
@@ -58,7 +58,7 @@ export class DebugHUD {
       <div style="font-weight:700;letter-spacing:0.04em;margin-bottom:4px;color:#fff">GLFLIP // TELEMETRY</div>
       <div>${dot}</div>
       <div>Tier: ${poolStats.tier}</div>
-      <div>Springs: ${activeCount} · Draws: ${drawCalls}</div>
+      <div>Springs: ${activeCount} · Draws: ${drawCalls} · Parked: ${parked}</div>
       <div>Shaders: ${shaderStats?.readyPrograms ?? 0}/${shaderStats?.cachedPrograms ?? 0} (${parallel})</div>
       <div>VRAM: ${poolStats.vramMB} / ${poolStats.budgetMB} MB (${poolStats.cachedElements} els)</div>
       <div>Reduced Motion: ${reducedMotion ? "ON" : "OFF"}</div>
