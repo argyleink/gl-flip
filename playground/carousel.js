@@ -222,20 +222,72 @@ const root = document.querySelector(".c3d");
 const stage = $("c3d-stage");
 const track = $("c3d-track");
 const status = $("c3d-status");
+const rail = $("c3d-rail");
+const snaps = $("c3d-snaps");
 const ui = {
   curve: $("c3d-curve"), size: $("c3d-size"), gap: $("c3d-gap"), count: $("c3d-count"),
-  autoplay: $("c3d-autoplay"), loop: $("c3d-loop"), modes: $("c3d-modes"),
+  autoplay: $("c3d-autoplay"), loop: $("c3d-loop"), modes: $("c3d-modes"), snap: $("c3d-snap"),
 };
 
 const st = {
   n: 10, W: 280, H: 370, openW: 532, gap: 28, curve: 0.6, loop: true, autoplay: true,
   mode: 0, modeFrom: 0, blend: new S(1, 90, 19),
-  pos: new S(0, 120, 19.5), speed: 0, dragging: false, visible: true, hovering: false,
-  stageRect: null, lastFrame: -1, cards: [], gl: false, renderMode: "dom", lastIndex: -1,
+  // Position in plate units. It is read from the stage's native scroll offset every frame:
+  // stage.scrollLeft / pitch() is the single source of truth. `over` is only non-zero while a
+  // mouse drag/fling rubber-bands past an end (loop off); `target` is a pending scrollTo.
+  pos: 0, moved: false, target: null, over: 0, fling: null, slots: 1, loopBase: 0,
+  speed: 0, dragging: false, visible: true, hovering: false, userAt: -1e9, prevStamp: null,
+  snap: true, stageRect: null, lastFrame: -1, cards: [], gl: false, renderMode: "dom", lastIndex: -1,
 };
 const pitch = () => st.W + st.gap;
 const wrap = (d) => (st.loop ? (((d + st.n / 2) % st.n) + st.n) % st.n - st.n / 2 : d);
-const activeIndex = () => ((Math.round(st.pos.target) % st.n) + st.n) % st.n;
+const settling = () => st.target ?? st.pos;
+const activeIndex = () => ((Math.round(settling()) % st.n) + st.n) % st.n;
+const clampPos = (p) => Math.max(0, Math.min(st.slots - 1, p));
+
+// --------------------------------------------------------------------------------------------
+// Native scroll geometry. The stage is a real horizontal scroller; its rail is one viewport
+// wide plus one pitch per plate position, and an invisible 1px snap marker sits on each
+// position so "scroll snap center" is pure CSS. With Loop on, the rail repeats the plates
+// enough times that no fling can reach an end, and is silently re-centred by whole laps
+// (no visual change) whenever a scroll ends far from the middle.
+// --------------------------------------------------------------------------------------------
+const LOOP_SPAN_PX = 160000;
+function layoutRail(keep = settling()) {
+  const vw = stage.clientWidth || innerWidth;
+  const p = pitch();
+  let laps = 1;
+  if (st.loop) laps = Math.max(3, Math.ceil(LOOP_SPAN_PX / (st.n * p))) | 1; // odd: a true middle lap
+  st.slots = st.n * laps;
+  st.loopBase = st.loop ? ((laps - 1) / 2) * st.n : 0;
+  root.style.setProperty("--c3d-vw", `${vw}px`);
+  rail.style.width = `${vw + (st.slots - 1) * p}px`;
+  while (snaps.children.length < st.slots) snaps.appendChild(document.createElement("i"));
+  while (snaps.children.length > st.slots) snaps.lastChild.remove();
+  const half = vw / 2 - 0.5;
+  for (let k = 0; k < st.slots; k++) snaps.children[k].style.left = `${half + k * p}px`;
+  // Keep the same plate (and fraction) in view across pitch, width, count and loop changes
+  const local = st.loop ? ((keep % st.n) + st.n) % st.n : Math.max(0, Math.min(st.n - 1, keep));
+  cancelFling();
+  st.target = null;
+  jumpTo(st.loopBase + local);
+}
+// Move the scroller without it counting as motion (no speed spike, no animation)
+function jumpTo(p) {
+  stage.scrollLeft = clampPos(p) * pitch();
+  st.over = 0;
+  st.pos = stage.scrollLeft / pitch();
+  kick();
+}
+// Re-centre a looping rail by whole laps once it comes to rest far from the middle
+function recenter() {
+  if (!st.loop || st.dragging || st.fling) return;
+  const laps = Math.round((st.pos - st.loopBase) / st.n);
+  if (Math.abs(laps) * st.n < st.slots / 4) return;
+  const p = st.pos - laps * st.n;
+  stage.scrollLeft = p * pitch();
+  st.pos = stage.scrollLeft / pitch();
+}
 const drumR = (curve) => {
   const ring = (st.n * pitch()) / (2 * Math.PI);
   const r = Math.max(ring, st.W * 0.9, (stage.clientWidth || 1200) * 0.22);
@@ -371,15 +423,25 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
   if (stamp === st.lastFrame) return;
   st.lastFrame = stamp;
 
-  if (!st.dragging) st.pos.step(dt);
-  st.blend.step(dt);
-  const rawSpeed = -st.pos.velocity * pitch();
-  st.speed += (rawSpeed - st.speed) * Math.min(1, dt * 14);
-  if (Math.abs(st.speed) < 0.5 && Math.abs(rawSpeed) < 0.5) st.speed = 0;
-  if (!st.loop && !st.dragging) {
-    const lo = 0, hi = st.n - 1;
-    if (st.pos.target < lo || st.pos.target > hi) st.pos.target = Math.max(lo, Math.min(hi, Math.round(st.pos.target)));
+  // Mouse fling only (touch, touchpad, wheel and keyboard never get here): the old spring,
+  // now writing the scroll offset instead of a private position
+  if (st.fling) {
+    st.fling.step(dt);
+    if (st.fling.resting(0.0008)) { setScrollPos(st.fling.target); endFling(); }
+    else setScrollPos(st.fling.value);
   }
+  st.blend.step(dt);
+
+  // Read this frame's native scroll offset. Position is never smoothed; only the speed that
+  // feeds the bend/twist effects is low-passed so a single uneven frame doesn't flicker them.
+  const fdt = st.prevStamp !== null && stamp - st.prevStamp > 0 && stamp - st.prevStamp < 60 ? (stamp - st.prevStamp) / 1000 : 1 / 60;
+  st.prevStamp = stamp;
+  const pos = stage.scrollLeft / pitch() + st.over;
+  st.moved = pos !== st.pos;
+  const rawSpeed = (-(pos - st.pos) * pitch()) / fdt;
+  st.pos = pos;
+  st.speed += (rawSpeed - st.speed) * Math.min(1, fdt * 14);
+  if (Math.abs(st.speed) < 0.5 && Math.abs(rawSpeed) < 0.5) st.speed = 0;
 
   const r = stage.getBoundingClientRect();
   st.stageRect = r;
@@ -392,7 +454,7 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
   const ringOn = focusEl && focusEl.classList?.contains("c3d-card") && focusEl.matches(":focus-visible");
 
   // Relative slot of each card; the open card pushes its neighbours aside
-  const rel = st.cards.map((c) => wrap(c.i - st.pos.value));
+  const rel = st.cards.map((c) => wrap(c.i - st.pos));
   let uploads = 0;
   st.cards.forEach((c, k) => {
     c.w.step(dt);
@@ -448,8 +510,8 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
 }
 
 function worldResting() {
-  if (st.dragging) return false;
-  if (!st.pos.resting(0.0008) || Math.abs(st.speed) > 0.5 || !st.blend.resting(0.002)) return false;
+  if (st.dragging || st.fling) return false;
+  if (st.moved || Math.abs(st.speed) > 0.5 || !st.blend.resting(0.002)) return false;
   for (const c of st.cards) {
     if (!c.w.resting(0.2) || !c.mix.resting(0.003)) return false;
     if (c.track) { const e = flip.glass.pool.entries.get(c.el); if (e && e.dirty) return false; }
@@ -460,16 +522,22 @@ function worldResting() {
 // --------------------------------------------------------------------------------------------
 // Actions
 // --------------------------------------------------------------------------------------------
-function goTo(target, velocity = 0) {
-  if (!st.loop) target = Math.max(0, Math.min(st.n - 1, target));
-  st.pos.target = target;
-  if (velocity) st.pos.velocity = velocity;
+// Programmatic moves (buttons, keys, autoplay, clicks) are native scrolls too: the browser
+// animates scrollLeft and the carousel follows it like any other scroll.
+function goTo(target) {
+  cancelFling();
+  target = clampPos(target);
+  if (!st.loop) target = Math.round(target);
+  const left = target * pitch();
+  if (Math.abs(left - stage.scrollLeft) < 0.5) { st.target = null; return; }
+  st.target = target;
+  stage.scrollTo({ left, behavior: flip.reducedMotion ? "instant" : "smooth" });
   kick();
 }
-const step = (dir) => goTo(Math.round(st.pos.target) + dir);
+const step = (dir) => goTo(Math.round(settling()) + dir);
 function goToIndex(i) {
   // Shortest way round when looping
-  const cur = Math.round(st.pos.target);
+  const cur = Math.round(settling());
   goTo(cur + wrap(i - cur));
 }
 
@@ -495,23 +563,57 @@ function toggleActive() {
 }
 
 // --------------------------------------------------------------------------------------------
-// Input: drag/swipe with momentum, wheel/trackpad, keyboard
+// Input. Touch, touchpad, wheel (Shift+wheel or a tilt wheel for sideways; a plain vertical
+// wheel keeps scrolling the page) and native smooth scrolling all arrive as scroll offset
+// changes on the stage. Only mouse grab-and-fling is handled here, and it writes scrollLeft.
 // --------------------------------------------------------------------------------------------
+function setScrollPos(p) {
+  const c = clampPos(p);
+  stage.scrollLeft = c * pitch();
+  st.over = p - c; // rubber band past an end (loop off), mouse only
+}
+function endFling() {
+  st.fling = null;
+  stage.classList.remove("is-flinging");
+}
+function cancelFling() {
+  if (!st.fling) return;
+  endFling();
+  st.over = 0;
+}
+// Any native gesture takes over from whatever we were animating
+function nativeInput() {
+  st.userAt = performance.now();
+  cancelFling();
+  st.target = null;
+}
+stage.addEventListener("wheel", nativeInput, { passive: true });
+stage.addEventListener("touchstart", nativeInput, { passive: true });
+stage.addEventListener("scroll", () => kick(), { passive: true });
+stage.addEventListener("scrollend", () => {
+  if (st.dragging || st.fling) return;
+  st.target = null;
+  recenter();
+  kick();
+});
+
 let drag = null;
 stage.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
-  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, pos0: st.pos.value, live: false, samples: [[e.timeStamp, e.clientX]], type: e.pointerType };
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, pos0: 0, live: false, samples: [[e.timeStamp, e.clientX]], type: e.pointerType };
 });
 stage.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.id) return;
+  // Touch and pen pan the scroller natively (pointercancel ends them); only a mouse drags
+  if (drag.type !== "mouse") return;
   const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
   if (!drag.live) {
     if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
     drag.live = true;
     drag.x0 = e.clientX;
-    drag.pos0 = st.pos.value;
+    nativeInput();
+    drag.pos0 = stage.scrollLeft / pitch();
     st.dragging = true;
-    st.pos.velocity = 0;
     try { stage.setPointerCapture(e.pointerId); } catch {}
     stage.classList.add("is-dragging");
   }
@@ -522,10 +624,7 @@ stage.addEventListener("pointermove", (e) => {
     if (p < 0) p = -(1 - 1 / (1 - p * 0.9)) ;
     else if (p > st.n - 1) p = st.n - 1 + (1 - 1 / (1 + (p - st.n + 1) * 0.9));
   }
-  const prev = st.pos.value;
-  st.pos.value = st.pos.target = p;
-  const dtS = Math.max(0.008, (e.timeStamp - drag.samples[drag.samples.length - 2][0]) / 1000);
-  st.pos.velocity = (p - prev) / dtS;
+  setScrollPos(p);
   kick();
 });
 function endDrag(e, cancelled) {
@@ -542,32 +641,25 @@ function endDrag(e, cancelled) {
   }
   st.dragging = false;
   stage.classList.remove("is-dragging");
-  // Release velocity from the last ~100ms of samples, projected with friction, then snapped
+  // Release velocity from the last ~100ms of samples, projected with friction, then settled
+  // on a plate by the same spring as before (it now drives scrollLeft)
   const now = d.samples[d.samples.length - 1][0];
   const s0 = d.samples.find(([t]) => now - t < 100) || d.samples[0];
   const dtS = Math.max(0.016, (now - s0[0]) / 1000);
   const vIdx = flip.reducedMotion ? 0 : -((d.samples[d.samples.length - 1][1] - s0[1]) / dtS) / pitch();
-  const projected = st.pos.value + vIdx * 0.3;
-  goTo(Math.round(Math.max(st.pos.value - 6, Math.min(st.pos.value + 6, projected))), vIdx);
+  const from = stage.scrollLeft / pitch() + st.over;
+  const projected = from + vIdx * 0.3;
+  const to = clampPos(Math.round(Math.max(from - 6, Math.min(from + 6, projected))));
+  st.fling = new S(from, 120, 19.5);
+  st.fling.target = st.loop ? to : Math.min(st.n - 1, to);
+  st.fling.velocity = vIdx;
+  stage.classList.add("is-flinging");
+  kick();
 }
 stage.addEventListener("pointerup", (e) => endDrag(e, false));
 stage.addEventListener("pointercancel", (e) => endDrag(e, true));
 stage.addEventListener("lostpointercapture", (e) => { if (drag && drag.live) endDrag(e, true); });
 stage.addEventListener("dragstart", (e) => e.preventDefault());
-
-let wheelTimer = 0;
-stage.addEventListener("wheel", (e) => {
-  const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
-  if (Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return; // vertical wheel scrolls the page
-  e.preventDefault();
-  const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? pitch() : 1;
-  let t = st.pos.target + (dx * unit) / pitch();
-  if (!st.loop) t = Math.max(-0.35, Math.min(st.n - 0.65, t));
-  st.pos.target = t;
-  kick();
-  clearTimeout(wheelTimer);
-  wheelTimer = setTimeout(() => goTo(Math.round(st.pos.target)), 140);
-}, { passive: false });
 
 stage.addEventListener("keydown", (e) => {
   const keys = { ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1 };
@@ -584,8 +676,6 @@ function focusActive() {
   c.el.focus({ preventScroll: true });
   kick();
 }
-// Focus inside an overflow:hidden band must never scroll it
-stage.addEventListener("scroll", () => { stage.scrollLeft = 0; stage.scrollTop = 0; });
 stage.addEventListener("focusin", () => kick());
 stage.addEventListener("focusout", () => kick());
 $("c3d-prev").addEventListener("click", () => step(-1));
@@ -597,9 +687,10 @@ $("c3d-next").addEventListener("click", () => step(1));
 stage.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") st.hovering = true; });
 stage.addEventListener("pointerleave", () => { st.hovering = false; });
 setInterval(() => {
-  if (!st.autoplay || !st.visible || document.hidden || st.dragging || st.hovering || flip.reducedMotion) return;
+  if (!st.autoplay || !st.visible || document.hidden || st.dragging || st.fling || st.hovering || flip.reducedMotion) return;
+  if (performance.now() - st.userAt < 3400) return; // just swiped/scrolled: leave it there
   if (stage.contains(document.activeElement) || st.cards.some((c) => c.open)) return;
-  if (!st.loop && Math.round(st.pos.target) >= st.n - 1) goTo(0);
+  if (!st.loop && Math.round(settling()) >= st.n - 1) goTo(0);
   else step(1);
 }, 3400);
 
@@ -640,6 +731,7 @@ function readSizes() {
   root.style.setProperty("--c3d-w", `${st.W}px`);
   root.style.setProperty("--c3d-open-w", `${st.openW}px`);
   for (const c of st.cards) c.w.target = c.open ? st.openW : st.W;
+  layoutRail(st.pos);
 }
 const bindRange = (input, outId, fn) => {
   const out = $(outId);
@@ -650,29 +742,30 @@ bindRange(ui.size, "c3d-size-out", () => readSizes());
 bindRange(ui.gap, "c3d-gap-out", (v) => {
   // Keep the visible plate centred while the pitch changes under it
   st.gap = v;
+  layoutRail(st.pos);
 });
 bindRange(ui.count, "c3d-count-out", (v) => {
   if (v === st.n) return;
   const keep = activeIndex();
   st.n = v;
   build();
-  st.pos.snap(Math.min(keep, st.n - 1));
+  layoutRail(Math.min(keep, st.n - 1));
 });
 const toggle = (btn, key) => btn.addEventListener("click", () => {
   st[key] = !st[key];
   btn.classList.toggle("active", st[key]);
   btn.setAttribute("aria-pressed", String(st[key]));
-  if (key === "loop") {
-    // Re-anchor the unbounded loop position onto 0..n-1 without a visible jump
-    const base = Math.round(st.pos.target);
-    const shift = base - (((base % st.n) + st.n) % st.n);
-    st.pos.value -= shift; st.pos.target -= shift;
-    goTo(st.pos.target);
-  }
+  if (key === "loop") layoutRail(st.pos); // same plate in view, new scroll extent
   kick();
 });
 toggle(ui.autoplay, "autoplay");
 toggle(ui.loop, "loop");
+// Native CSS scroll snapping (x mandatory, align center) for every native input
+function applySnap() {
+  st.snap = ui.snap.checked;
+  stage.classList.toggle("is-snap", st.snap);
+}
+ui.snap.addEventListener("change", applySnap);
 
 // Reduced motion can flip at runtime (OS setting or the toolbar override button)
 matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => queueMicrotask(() => applyRenderMode()));
@@ -685,7 +778,8 @@ addEventListener("resize", () => { readSizes(); kick(); }, { passive: true });
 st.curve = +ui.curve.value / 100;
 st.gap = +ui.gap.value;
 st.n = +ui.count.value;
-readSizes();
+applySnap();
+readSizes(); // also lays out the scroll rail and parks plate 01 in the middle lap
 root.dataset.mode = MODES[st.mode];
 if (flip.glass.isWebGL2) flip.glass.pipeline.getProgram("c3d", "c3d"); // start the async link now
 build();
