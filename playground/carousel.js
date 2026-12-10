@@ -74,7 +74,7 @@ VERTEX_PRESETS.c3d = /* glsl */ `
     return p;
   }
 
-  vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
+  vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
     vec3 p = c3dPos(local, size);
     vec2 e = size / 28.0;
     vec3 px = c3dPos(local + vec2(e.x, 0.0), size) - p;
@@ -91,7 +91,7 @@ FRAGMENT_PRESETS.c3d = /* glsl */ `
   in vec3 vC3dWorld;
   in vec2 vC3dScreen;
 
-  vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+  vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
     // Clip to the stage band so nothing spills over the page
     vec2 center = uRect.xy + uRect.zw * 0.5;
     float band = uParams[1].w;

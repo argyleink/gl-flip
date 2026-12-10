@@ -9,6 +9,53 @@ import { DebugHUD } from "./core/DebugHUD.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
 
+function parseBoxShadow(str) {
+  if (!str || str === "none") return null;
+  // Split top-level comma-separated shadows (ignoring commas inside rgb()/rgba())
+  const shadows = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      shadows.push(str.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  shadows.push(str.slice(start).trim());
+
+  for (const part of shadows) {
+    if (!part || /\binset\b/i.test(part)) continue;
+    const colorMatch = part.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!colorMatch) continue;
+    const r = Number(colorMatch[1]) / 255;
+    const g = Number(colorMatch[2]) / 255;
+    const b = Number(colorMatch[3]) / 255;
+    const a = colorMatch[4] !== undefined ? Number(colorMatch[4]) : 1;
+    if (a <= 0.001) continue;
+
+    const rest = part.replace(colorMatch[0], "").trim();
+    const nums = rest.match(/-?[\d.]+px|\b0\b/g);
+    if (!nums || nums.length < 2) continue;
+    const ox = parseFloat(nums[0]) || 0;
+    const oy = parseFloat(nums[1]) || 0;
+    const blur = parseFloat(nums[2]) || 0;
+    const spread = parseFloat(nums[3]) || 0;
+    const pad = Math.min(64, Math.ceil(blur * 1.6 + Math.max(Math.abs(ox), Math.abs(oy)) + Math.max(0, spread)));
+    return { r, g, b, a, ox, oy, blur, spread, pad };
+  }
+  return null;
+}
+
+function isOpaqueColor(str) {
+  if (!str || str === "transparent") return false;
+  const m = str.match(/rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*,\s*([\d.]+))?\s*\)/i);
+  if (!m) return false;
+  return m[1] === undefined || Number(m[1]) >= 0.99;
+}
+
 export class GlFlip {
   constructor(options = {}) {
     this.options = {
@@ -54,6 +101,9 @@ export class GlFlip {
     window.addEventListener("scroll", this._onScrollWake, { passive: true });
     // A resize clears the glass canvas, so resting (sleeping) keepAlive tracks must redraw
     window.addEventListener("resize", this._onScrollWake, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", this._onScrollWake, { passive: true });
+    }
   }
 
   setEffects({ vertexEffect, fragmentEffect } = {}) {
@@ -91,21 +141,26 @@ export class GlFlip {
   _measure(el) {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
+    const rawRadius = parseFloat(cs.borderRadius) || 0;
     return {
       x: r.left,
       y: r.top,
       w: r.width,
       h: r.height,
-      radius: parseFloat(cs.borderRadius) || 0,
+      radius: Math.min(rawRadius, r.width * 0.5, r.height * 0.5),
+      shadow: parseBoxShadow(cs.boxShadow),
+      opaqueBg: Boolean(el.dataset.glGrad) || isOpaqueColor(cs.backgroundColor),
     };
   }
 
   _isOnScreen(rect, margin = 48) {
+    const vw = this.glass?._cssRect?.width || window.innerWidth;
+    const vh = this.glass?._cssRect?.height || window.innerHeight;
     return !(
       rect.y + rect.h < -margin ||
-      rect.y > window.innerHeight + margin ||
+      rect.y > vh + margin ||
       rect.x + rect.w < -margin ||
-      rect.x > window.innerWidth + margin
+      rect.x > vw + margin
     );
   }
 
@@ -123,9 +178,10 @@ export class GlFlip {
     return Number.isFinite(z) ? z : 1;
   }
 
-  capture(elements) {
+  capture(elements, opts = {}) {
     const list = Array.isArray(elements) ? elements : [elements];
     const snapshot = new Map();
+    const wantPreSnapshot = Boolean(opts.contentChanged || opts.forceUpload);
 
     for (const el of list) {
       if (!el) continue;
@@ -133,11 +189,26 @@ export class GlFlip {
       if (existing) {
         // Keep current GPU texture safely copied into texFrom so retargeting never loses content
         if (this.glass.isWebGL2) this.glass.pool.snapshotToFrom(el);
-        snapshot.set(el, { rect: existing.spring.current, interrupted: true });
+        snapshot.set(el, {
+          rect: existing.spring.current,
+          interrupted: true,
+          hadPreTexture: this.glass.isWebGL2 && this.glass.pool.hasTexture(el),
+        });
       } else {
         const rect = this._measure(el);
         if (rect.w === 0 || rect.h === 0) continue;
-        snapshot.set(el, { rect, interrupted: false });
+        let hadPreTexture = false;
+        if (this.glass.isWebGL2 && this._isOnScreen(rect)) {
+          if (wantPreSnapshot) {
+            this.glass.pool.upload(el, { force: false });
+            this.glass.pool.snapshotToFrom(el);
+            hadPreTexture = true;
+          } else if (this.glass.pool.hasTexture(el)) {
+            this.glass.pool.snapshotToFrom(el);
+            hadPreTexture = true;
+          }
+        }
+        snapshot.set(el, { rect, interrupted: false, hadPreTexture });
       }
     }
     return snapshot;
@@ -149,6 +220,17 @@ export class GlFlip {
     const fFx = this.reducedMotion ? "none" : (opts.fragmentEffect || this.options.fragmentEffect);
     const contentChanged = Boolean(opts.contentChanged || opts.forceUpload);
 
+    // Sync viewport & scroll baseline AFTER DOM mutation so any scroll clamping
+    // caused by layout changes never shifts freshly measured targets in _tick().
+    if (this.glass.isWebGL2) this.glass.syncViewport();
+    this._lastScrollX = window.scrollX;
+    this._lastScrollY = window.scrollY;
+
+    // Phase 1: Pure DOM reads & texture uploads (zero style writes to avoid layout thrashing)
+    const toCleanup = [];
+    const cssFallbacks = [];
+    const pending = [];
+
     for (const [el, info] of snapshot.entries()) {
       const targetRect = this._measure(el);
       const hiddenOrOffscreen =
@@ -157,11 +239,7 @@ export class GlFlip {
         (!this._isOnScreen(info.rect) && !this._isOnScreen(targetRect));
 
       if (hiddenOrOffscreen) {
-        // Restore opacity cleanly if this element was previously active in WebGL
-        if (this.active.has(el)) {
-          el.style.opacity = "";
-          this.active.delete(el);
-        }
+        if (this.active.has(el)) toCleanup.push(el);
         continue;
       }
 
@@ -178,42 +256,69 @@ export class GlFlip {
       }
 
       if (!this.glass.isWebGL2) {
-        this._cssFallbackFlip(el, info.rect, targetRect);
+        cssFallbacks.push({ el, from: info.rect, to: targetRect });
         continue;
       }
 
-      // Only snapshot texFrom if content/size changed; otherwise keep crisp single texture
-      if (contentChanged || resized) {
+      const shouldCrossfade = contentChanged || (resized && info.hadPreTexture);
+      if ((contentChanged || resized) && !info.hadPreTexture) {
         this.glass.pool.upload(el, { force: false });
         this.glass.pool.snapshotToFrom(el);
       }
 
       const texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
       const fixed = this._isFixed(el);
-      let track = this.active.get(el);
+      const zIndex = opts.zIndex ?? this._getZIndex(el);
 
+      pending.push({
+        el,
+        info,
+        targetRect,
+        texEntry,
+        fixed,
+        zIndex,
+        shouldCrossfade,
+      });
+    }
+
+    // Phase 2: Pure DOM style writes (batched together)
+    for (const el of toCleanup) {
+      el.style.opacity = "";
+      this.active.delete(el);
+    }
+
+    for (const { el, info, targetRect, texEntry, fixed, zIndex, shouldCrossfade } of pending) {
+      let track = this.active.get(el);
       if (track) {
-        // Clear magnetic hover lock on transition so clicked magnetic cards settle cleanly
+        // Clear magnetic hover lock and any in-progress settle dissolve on retarget
+        if (track.inHandoff) {
+          el.style.opacity = "0";
+          track.inHandoff = false;
+          track.handoffOpacity = 1;
+        }
         track.hovered = false;
+        track.inTransition = true;
         track.spring.magX.retarget(0);
         track.spring.magY.retarget(0);
         track.spring.setConfig(physicsCfg);
         track.spring.retarget(targetRect, opts.vx || 0, opts.vy || 0);
-        // Only cross-fade if content actually changed (prevents unwanted fade-out/in on retarget)
-        if (contentChanged) {
+        if (shouldCrossfade) {
           track.spring.mix.value = 0;
           track.spring.mix.velocity = 0;
           track.spring.mix.target = 1;
         } else {
           track.spring.mix.snap(1);
         }
+        track.texEntry = texEntry;
         track.vertexEffect = vFx;
         track.fragmentEffect = fFx;
-        track.zIndex = opts.zIndex ?? this._getZIndex(el);
+        track.zIndex = zIndex;
         track.isFixed = fixed;
+        track.shadow = targetRect.shadow;
+        track.opaqueBg = targetRect.opaqueBg;
       } else {
         const spring = new SpringRect(info.rect, physicsCfg);
-        if (contentChanged) {
+        if (shouldCrossfade) {
           spring.mix.value = 0;
           spring.mix.target = 1;
         } else {
@@ -229,35 +334,56 @@ export class GlFlip {
           texEntry,
           vertexEffect: vFx,
           fragmentEffect: fFx,
-          zIndex: opts.zIndex ?? this._getZIndex(el),
+          zIndex,
           isFixed: fixed,
+          shadow: targetRect.shadow,
+          opaqueBg: targetRect.opaqueBg,
           dragging: false,
           hovered: false,
+          inTransition: true,
+          inHandoff: false,
+          handoffOpacity: 1,
           keepAlive: Boolean(opts.keepAlive),
         };
         this.active.set(el, track);
       }
     }
 
-    if (this.active.size > 0) this._wake();
+    for (const fb of cssFallbacks) {
+      this._cssFallbackFlip(fb.el, fb.from, fb.to);
+    }
+
+    if (this.active.size > 0) {
+      // Paint Frame 0 synchronously so WebGL covers newly hidden DOM elements on the very same commit
+      this._sleeping = false;
+      this._renderActiveFrame(performance.now());
+      this._wake();
+    } else if (toCleanup.length > 0 && this.glass.isWebGL2) {
+      this.glass.clear();
+    }
   }
 
   transition(elements, mutateFn, opts = {}) {
-    const snap = this.capture(elements);
+    const snap = this.capture(elements, opts);
     mutateFn();
     this.play(snap, opts);
   }
 
   attachMagnetic(el, { strength = 12, vertexEffect = "cloth", fragmentEffect = "liquidGlass" } = {}) {
     const onMove = (e) => {
-      if (this.reducedMotion || !this.glass.isWebGL2) return;
+      // Touch pointers do not have reliable hover/pointerleave semantics on iOS Safari
+      if (e.pointerType === "touch" || this.reducedMotion || !this.glass.isWebGL2) return;
+
+      let track = this.active.get(el);
+      // Do not hijack an element while a layout transition or drag is in flight
+      if (track && (track.dragging || (track.inTransition && !track.inHandoff))) return;
+
       const r = this._measure(el);
       if (!this._isOnScreen(r)) return;
 
       const dx = (e.clientX - (r.x + r.w / 2)) / Math.max(1, r.w / 2);
       const dy = (e.clientY - (r.y + r.h / 2)) / Math.max(1, r.h / 2);
 
-      let track = this.active.get(el);
       if (!track) {
         const texEntry = this.glass.pool.upload(el, { force: false });
         const spring = new SpringRect(r, this._resolvePhysics("snappy"));
@@ -268,12 +394,27 @@ export class GlFlip {
           vertexEffect, fragmentEffect,
           zIndex: this._getZIndex(el) + 10,
           isFixed: this._isFixed(el),
+          shadow: r.shadow,
+          opaqueBg: r.opaqueBg,
           dragging: false,
           hovered: true,
+          inTransition: false,
+          inHandoff: false,
+          handoffOpacity: 1,
           keepAlive: false,
         };
         this.active.set(el, track);
+        this._lastScrollX = window.scrollX;
+        this._lastScrollY = window.scrollY;
+        this._sleeping = false;
+        this._renderActiveFrame(performance.now());
       } else {
+        if (track.inHandoff) {
+          el.style.opacity = "0";
+          track.inHandoff = false;
+          track.handoffOpacity = 1;
+        }
+        track.inTransition = false;
         track.hovered = true;
       }
       track.spring.magX.retarget(dx * strength);
@@ -281,9 +422,9 @@ export class GlFlip {
       this._wake();
     };
 
-    const onLeave = () => {
+    const releaseHover = () => {
       const track = this.active.get(el);
-      if (track) {
+      if (track && track.hovered) {
         track.hovered = false;
         if (!track.dragging) {
           track.spring.magX.retarget(0);
@@ -294,10 +435,14 @@ export class GlFlip {
     };
 
     el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerleave", onLeave);
+    el.addEventListener("pointerleave", releaseHover);
+    el.addEventListener("pointercancel", releaseHover);
+    el.addEventListener("pointerdown", releaseHover);
     return () => {
       el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerleave", onLeave);
+      el.removeEventListener("pointerleave", releaseHover);
+      el.removeEventListener("pointercancel", releaseHover);
+      el.removeEventListener("pointerdown", releaseHover);
     };
   }
 
@@ -306,12 +451,14 @@ export class GlFlip {
     let offsetX = 0, offsetY = 0;
 
     const onDown = (e) => {
-      if (e.button !== 0 || !this.glass.isWebGL2) return;
+      if (!this.glass.isWebGL2) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
-      el.setPointerCapture(e.pointerId);
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
 
       let track = this.active.get(el);
-      const rect = track ? track.spring.current : this._measure(el);
+      const measured = this._measure(el);
+      const rect = track ? track.spring.current : measured;
 
       if (!track) {
         const texEntry = this.glass.pool.upload(el, { force: false });
@@ -323,22 +470,41 @@ export class GlFlip {
           vertexEffect, fragmentEffect,
           zIndex: 500,
           isFixed: this._isFixed(el),
+          shadow: measured.shadow,
+          opaqueBg: measured.opaqueBg,
           dragging: true,
           hovered: false,
+          inTransition: false,
+          inHandoff: false,
+          handoffOpacity: 1,
           keepAlive: false,
         };
         this.active.set(el, track);
       } else {
+        if (track.inHandoff) {
+          el.style.opacity = "0";
+          track.inHandoff = false;
+          track.handoffOpacity = 1;
+        }
         track.dragging = true;
+        track.hovered = false;
+        track.inTransition = false;
         track.zIndex = 500;
         track.vertexEffect = vertexEffect;
         track.fragmentEffect = fragmentEffect;
+        track.spring.setConfig(this._resolvePhysics("whip"));
+        track.spring.magX.retarget(0);
+        track.spring.magY.retarget(0);
       }
 
+      this._lastScrollX = window.scrollX;
+      this._lastScrollY = window.scrollY;
       offsetX = e.clientX - rect.x;
       offsetY = e.clientY - rect.y;
       tracker.reset();
       tracker.add(e.clientX, e.clientY);
+      this._sleeping = false;
+      this._renderActiveFrame(performance.now());
       this._wake();
     };
 
@@ -359,13 +525,27 @@ export class GlFlip {
       const track = this.active.get(el);
       if (!track || !track.dragging) return;
       track.dragging = false;
+      track.inTransition = true;
       track.zIndex = this._getZIndex(el);
 
+      const prevW = track.spring.w.target;
+      const prevH = track.spring.h.target;
       const { vx, vy } = tracker.getVelocity();
       if (onDrop) onDrop(el, { x: e.clientX, y: e.clientY, vx, vy });
 
       const dest = this._measure(el);
+      if (Math.abs(dest.w - prevW) > 0.5 || Math.abs(dest.h - prevH) > 0.5) {
+        this.glass.pool.snapshotToFrom(el);
+        track.texEntry = this.glass.pool.upload(el, { force: true });
+        track.spring.mix.value = 0;
+        track.spring.mix.velocity = 0;
+        track.spring.mix.target = 1;
+      }
+
+      this._lastScrollX = window.scrollX;
+      this._lastScrollY = window.scrollY;
       track.isFixed = this._isFixed(el);
+      track.shadow = dest.shadow;
       track.spring.setConfig(this._resolvePhysics(this.options.physics));
       track.spring.retarget(dest, vx * 0.45, vy * 0.45);
       this._wake();
@@ -419,6 +599,7 @@ export class GlFlip {
       params,
       cull,
       visible: true,
+      driven: true,
     };
     this.active.set(el, track);
     this._wake();
@@ -453,6 +634,18 @@ export class GlFlip {
     );
   }
 
+  _renderActiveFrame(now) {
+    if (!this.glass.isWebGL2) return 0;
+    const toRender = [];
+    for (const track of this.active.values()) {
+      if (this._isOnScreen(track.spring.current)) toRender.push(track);
+    }
+    const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
+    const draws = this.glass.renderItems(toRender, now * 0.001, blurAmt);
+    this._updateHud(draws);
+    return draws;
+  }
+
   _wake() {
     if (this._rafId !== null) return;
     this._sleeping = false;
@@ -463,7 +656,9 @@ export class GlFlip {
   }
 
   _tick(now) {
-    const dt = Math.min((now - this._lastTime) / 1000, 0.033);
+    this._rafId = null;
+    // Guard against negative dt when Safari's rAF display timestamp precedes performance.now()
+    const dt = Math.max(0, Math.min((now - this._lastTime) / 1000, 0.033));
     this._lastTime = now;
 
     const scrollDx = window.scrollX - this._lastScrollX;
@@ -471,26 +666,143 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
 
-    const scrolled = scrollDx !== 0 || scrollDy !== 0;
+    // Phase 1: Pure DOM reads to reconcile live target geometry (handles scroll clamping,
+    // nested scrollers, window resize, and iOS dynamic toolbar shifts with zero layout thrash)
+    const toRelease = [];
+    const toReveal = [];
+    const toDelete = [];
     const toRender = [];
+    const scrolled = scrollDx !== 0 || scrollDy !== 0;
     let allIdle = true;
+
     for (const [el, track] of this.active.entries()) {
       if (scrolled && !track.dragging && !track.isFixed) {
         track.spring.shiftPosition(-scrollDx, -scrollDy);
       }
 
-      track.spring.step(dt);
-
-      const resting = !track.dragging && !track.hovered && track.spring.isResting();
-      if (resting && !track.keepAlive) {
-        el.style.opacity = "";
-        this.active.delete(el);
+      // Custom-driven bodies (drive()) own their geometry: no live reconcile or handoff
+      if (track.driven) {
+        track.spring.step(dt);
+        const drivenResting = !track.dragging && !track.hovered && track.spring.isResting();
+        if (drivenResting && !track.keepAlive) {
+          toRelease.push(el);
+          continue;
+        }
+        if (!drivenResting) allIdle = false;
+        if (track.visible !== false && (track.cull === false || this._isOnScreen(track.spring.current))) {
+          toRender.push(track);
+        }
         continue;
       }
+
+      let live = null;
+      if (!track.dragging) {
+        live = el.getBoundingClientRect();
+        if (live.width === 0 || live.height === 0) {
+          toRelease.push(el);
+          continue;
+        }
+        const dx = live.left - track.spring.x.target;
+        const dy = live.top - track.spring.y.target;
+        const dw = live.width - track.spring.w.target;
+        const dh = live.height - track.spring.h.target;
+
+        if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
+          const measured = this._measure(el);
+          track.spring.x.target = measured.x;
+          track.spring.y.target = measured.y;
+          track.spring.w.target = measured.w;
+          track.spring.h.target = measured.h;
+          track.spring.radius.target = measured.radius;
+          track.shadow = measured.shadow;
+          track.opaqueBg = measured.opaqueBg;
+          if (track.inHandoff) {
+            track.inHandoff = false;
+            track.handoffOpacity = 1;
+            el.style.opacity = "0";
+          }
+          if (this.glass.isWebGL2) {
+            this.glass.pool.snapshotToFrom(el);
+            track.texEntry = this.glass.pool.upload(el, { force: true });
+          }
+        } else if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+          if (scrolled) {
+            // Keep locked to scrolling page even across subpixel/rubber-band rounding
+            track.spring.shiftPosition(dx, dy);
+          } else {
+            // Smoothly retarget to updated layout / iOS dynamic toolbar position
+            track.spring.x.target = live.left;
+            track.spring.y.target = live.top;
+          }
+        }
+      }
+
+      if (track.inHandoff) {
+        if (live) {
+          track.spring.x.snap(live.left);
+          track.spring.y.snap(live.top);
+          track.spring.w.snap(live.width);
+          track.spring.h.snap(live.height);
+        }
+        track.spring.effect = 0;
+        allIdle = false;
+        track.handoffOpacity -= dt / 0.055;
+        if (track.handoffOpacity <= 0.01) {
+          toDelete.push(el);
+        } else if (track.visible !== false && this._isOnScreen(track.spring.current)) {
+          toRender.push(track);
+        }
+        continue;
+      }
+
+      const keepEffect = track.dragging || track.hovered || track.keepAlive;
+      track.spring.step(dt, { keepEffect });
+
+      // keepAlive tracks only sleep once their held effect has fully ramped in
+      const resting =
+        !track.dragging &&
+        !track.hovered &&
+        track.spring.isResting(keepEffect) &&
+        (!keepEffect || track.spring.effect >= 1);
       if (!resting) allIdle = false;
-      if (track.visible !== false && (track.cull === false || this._isOnScreen(track.spring.current))) {
+
+      if (!keepEffect && resting) {
+        if (track.opaqueBg) {
+          if (live) {
+            track.spring.x.snap(live.left);
+            track.spring.y.snap(live.top);
+            track.spring.w.snap(live.width);
+            track.spring.h.snap(live.height);
+          }
+          track.spring.magX.snap(0);
+          track.spring.magY.snap(0);
+          track.spring.mix.snap(1);
+          track.spring.effect = 0;
+          track.inHandoff = true;
+          track.handoffOpacity = 1;
+          allIdle = false;
+          toReveal.push(el);
+          if (this._isOnScreen(track.spring.current)) {
+            toRender.push(track);
+          }
+        } else {
+          toRelease.push(el);
+        }
+      } else if (track.visible !== false && this._isOnScreen(track.spring.current)) {
         toRender.push(track);
       }
+    }
+
+    // Phase 2: Pure DOM writes (restore opacity on settling & released elements)
+    for (const el of toReveal) {
+      el.style.opacity = "";
+    }
+    for (const el of toRelease) {
+      el.style.opacity = "";
+      this.active.delete(el);
+    }
+    for (const el of toDelete) {
+      this.active.delete(el);
     }
 
     const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
@@ -529,6 +841,9 @@ export class GlFlip {
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
     window.removeEventListener("scroll", this._onScrollWake);
     window.removeEventListener("resize", this._onScrollWake);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener("resize", this._onScrollWake);
+    }
     this._mql.removeEventListener("change", this._onMqlChange);
     for (const el of this.active.keys()) el.style.opacity = "";
     this.active.clear();

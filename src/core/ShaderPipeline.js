@@ -10,44 +10,44 @@
 
 export const VERTEX_PRESETS = {
   none: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
       normal = vec3(0.0, 0.0, 1.0);
       return vec3(local, 0.0);
     }
   `,
   jelly: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
       float bendY = sin(aPos.y * 3.14159265);
       float bendX = sin(aPos.x * 3.14159265);
-      vec2 offset = -vel * 0.042 * vec2(bendY, bendX);
-      float z = (bendX * bendY) * min(length(vel) * 0.028, 48.0);
-      normal = normalize(vec3((aPos.x - 0.5) * 0.3, (aPos.y - 0.5) * 0.3, 1.0));
+      vec2 offset = -vel * 0.042 * vec2(bendY, bendX) * effect;
+      float z = (bendX * bendY) * min(length(vel) * 0.028, 48.0) * effect;
+      normal = normalize(vec3((aPos.x - 0.5) * 0.3 * effect, (aPos.y - 0.5) * 0.3 * effect, 1.0));
       return vec3(local + offset, z);
     }
   `,
   cloth: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
       float speed = length(vel);
-      float rotY = clamp(vel.x * 0.00042, -0.52, 0.52);
-      float rotX = clamp(-vel.y * 0.00042, -0.52, 0.52);
+      float rotY = clamp(vel.x * 0.00042, -0.52, 0.52) * effect;
+      float rotX = clamp(-vel.y * 0.00042, -0.52, 0.52) * effect;
       float billow = sin(aPos.x * 3.14159265) * sin(aPos.y * 3.14159265);
       float flutter = sin(aPos.x * 10.0 + time * 8.0) * min(speed * 0.007, 10.0);
-      float z = billow * min(speed * 0.06, 110.0) + flutter;
+      float z = (billow * min(speed * 0.06, 110.0) + flutter) * effect;
 
       float cy = cos(rotY), sy = sin(rotY);
       float cx = cos(rotX), sx = sin(rotX);
       vec3 p = vec3(local.x, local.y, z);
       p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
       p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);
-      normal = normalize(vec3(-sy + (aPos.x - 0.5) * 0.4, sx + (aPos.y - 0.5) * 0.4, 1.0));
+      normal = normalize(vec3(-sy + (aPos.x - 0.5) * 0.4 * effect, sx + (aPos.y - 0.5) * 0.4 * effect, 1.0));
       return p;
     }
   `,
   perspective3d: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
-      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265);
-      float rotX = -0.35 * arc + clamp(-vel.y * 0.00035, -0.4, 0.4);
-      float rotY = clamp(vel.x * 0.00045, -0.45, 0.45);
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
+      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) * effect;
+      float rotX = -0.35 * arc + clamp(-vel.y * 0.00035, -0.4, 0.4) * effect;
+      float rotY = clamp(vel.x * 0.00045, -0.45, 0.45) * effect;
       float cy = cos(rotY), sy = sin(rotY);
       float cx = cos(rotX), sx = sin(rotX);
       vec3 p = vec3(local.x, local.y, arc * 85.0);
@@ -58,8 +58,8 @@ export const VERTEX_PRESETS = {
     }
   `,
   pageCurl: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
-      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265);
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
+      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) * effect;
       float angle = aPos.x * 3.14159265 * 0.85 * arc;
       float radius = size.x * 0.35 + 1.0;
       vec3 p = vec3(local.x, local.y, 0.0);
@@ -71,8 +71,8 @@ export const VERTEX_PRESETS = {
     }
   `,
   shatter: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
-      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265);
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
+      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) * effect;
       vec2 cell = floor(aPos * 8.0);
       float rnd = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
       float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
@@ -83,9 +83,9 @@ export const VERTEX_PRESETS = {
     }
   `,
   rubberBand: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, out vec3 normal) {
-      float sx = 1.0 + clamp(abs(vel.x) * 0.00035, 0.0, 0.45) - clamp(abs(vel.y) * 0.00018, 0.0, 0.25);
-      float sy = 1.0 + clamp(abs(vel.y) * 0.00035, 0.0, 0.45) - clamp(abs(vel.x) * 0.00018, 0.0, 0.25);
+    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
+      float sx = 1.0 + (clamp(abs(vel.x) * 0.00035, 0.0, 0.45) - clamp(abs(vel.y) * 0.00018, 0.0, 0.25)) * effect;
+      float sy = 1.0 + (clamp(abs(vel.y) * 0.00035, 0.0, 0.45) - clamp(abs(vel.x) * 0.00018, 0.0, 0.25)) * effect;
       normal = vec3(0.0, 0.0, 1.0);
       return vec3(local.x * sx, local.y * sy, 0.0);
     }
@@ -94,52 +94,52 @@ export const VERTEX_PRESETS = {
 
 export const FRAGMENT_PRESETS = {
   none: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
       return sampleBase(tFrom, tTo, uv, vel, mixVal);
     }
   `,
   liquidGlass: `
     // Inspired by glincker/glinui: optical squircle edge refraction + top glass rim highlight
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
       float edgeBand = smoothstep(-18.0, 0.0, sdf);
       vec2 refractDir = normalize(uv - 0.5 + 0.0001);
-      vec2 refractUv = clamp(uv - refractDir * edgeBand * 0.018, 0.0, 1.0);
+      vec2 refractUv = clamp(uv - refractDir * edgeBand * 0.018 * effect, 0.0, 1.0);
       vec4 base = sampleBase(tFrom, tTo, refractUv, vel, mixVal);
 
-      // Top refraction highlight (--glass-refraction-top)
+      // Top refraction highlight (--glass-refraction-top) smoothly decays with effect -> 0 at rest
       float topHighlight = smoothstep(0.25, 0.0, uv.y) * smoothstep(-3.5, 0.0, sdf);
       vec3 lightDir = normalize(vec3(0.4 + sin(time * 0.7) * 0.2, -0.5, 1.2));
       float spec = pow(max(dot(normalize(normal), lightDir), 0.0), 20.0);
       float speedBoost = clamp(length(vel) * 0.00055, 0.0, 0.7);
-      vec3 sheen = vec3(1.0) * (topHighlight * 0.28 + spec * (0.1 + speedBoost * 0.35));
+      vec3 sheen = vec3(1.0) * (topHighlight * 0.28 + spec * (0.1 + speedBoost * 0.35)) * effect;
       return vec4(base.rgb + sheen * base.a, base.a);
     }
   `,
   glassSheen: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
       vec4 base = sampleBase(tFrom, tTo, uv, vel, mixVal);
       vec3 lightDir = normalize(vec3(0.45 + sin(time * 0.8) * 0.25, -0.5, 1.2));
       float spec = pow(max(dot(normalize(normal), lightDir), 0.0), 22.0);
       float speedBoost = clamp(length(vel) * 0.0006, 0.0, 0.8);
-      return vec4(base.rgb + vec3(1.0) * spec * (0.12 + speedBoost * 0.32) * base.a, base.a);
+      return vec4(base.rgb + vec3(1.0) * spec * (0.12 + speedBoost * 0.32) * effect * base.a, base.a);
     }
   `,
   dissolve: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
       vec4 cFrom = sampleTex(tFrom, uv, vel);
       vec4 cTo   = sampleTex(tTo,   uv, vel);
       float n = fbm(uv * 7.0 + time * 0.5);
       float edge = mixVal * 1.3 - 0.15;
       float mask = smoothstep(edge - 0.08, edge + 0.08, n);
       vec4 base = mix(cTo, cFrom, mask);
-      float glowBand = smoothstep(0.11, 0.0, abs(n - edge)) * sin(clamp(mixVal, 0.0, 1.0) * 3.14159265);
+      float glowBand = smoothstep(0.11, 0.0, abs(n - edge)) * sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) * effect;
       vec3 energy = mix(vec3(0.08, 0.08, 0.10), vec3(0.35, 0.55, 0.95), uv.x);
       return vec4(mix(base.rgb, energy * base.a, glowBand * 0.85), base.a);
     }
   `,
   glitch: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
-      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) + clamp(length(vel) * 0.00035, 0.0, 0.55);
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
+      float arc = (sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) + clamp(length(vel) * 0.00035, 0.0, 0.55)) * effect;
       float slice = floor(uv.y * 24.0);
       float jitter = (hash(vec2(slice, floor(time * 24.0))) - 0.5) * 0.075 * arc;
       vec2 gUv = vec2(clamp(uv.x + jitter, 0.0, 1.0), uv.y);
@@ -147,8 +147,8 @@ export const FRAGMENT_PRESETS = {
     }
   `,
   refraction: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
-      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) + clamp(length(vel) * 0.0003, 0.0, 0.45);
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
+      float arc = (sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) + clamp(length(vel) * 0.0003, 0.0, 0.45)) * effect;
       vec2 nrm = vec2(
         sin(uv.y * 14.0 + time * 4.0) * 0.02 * arc,
         cos(uv.x * 12.0 - time * 3.5) * 0.02 * arc
@@ -156,23 +156,23 @@ export const FRAGMENT_PRESETS = {
       vec4 cFrom = sampleTex(tFrom, clamp(uv + nrm, 0.0, 1.0), vel);
       vec4 cTo   = sampleTex(tTo,   clamp(uv - nrm, 0.0, 1.0), vel);
       vec4 col = mix(cFrom, cTo, smoothstep(0.0, 1.0, mixVal));
-      float rim = pow(1.0 - abs(dot(normalize(normal), vec3(0.0, 0.0, 1.0))), 2.0);
+      float rim = pow(1.0 - abs(dot(normalize(normal), vec3(0.0, 0.0, 1.0))), 2.0) * effect;
       return vec4(col.rgb + vec3(0.85, 0.92, 1.0) * rim * 0.32 * col.a, col.a);
     }
   `,
   holo: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
       vec4 base = sampleBase(tFrom, tTo, uv, vel, mixVal);
       vec3 lightDir = normalize(vec3(sin(time * 1.4), cos(time * 1.1), 1.2));
       float spec = pow(max(dot(normalize(normal), lightDir), 0.0), 14.0);
       float speedBoost = clamp(length(vel) * 0.0006, 0.0, 0.9);
       vec3 rainbow = 0.5 + 0.5 * cos(6.2831 * (uv.x + uv.y + time * 0.25 + vec3(0.0, 0.33, 0.67)));
-      return vec4(base.rgb + rainbow * spec * (0.16 + speedBoost * 0.45) * base.a, base.a);
+      return vec4(base.rgb + rainbow * spec * (0.16 + speedBoost * 0.45) * effect * base.a, base.a);
     }
   `,
   ripple: `
-    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf) {
-      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265);
+    vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
+      float arc = sin(clamp(mixVal, 0.0, 1.0) * 3.14159265) * effect;
       vec2 centered = uv - 0.5;
       float dist = length(centered);
       float wave = sin(dist * 26.0 - mixVal * 11.0) * 0.024 * arc;
@@ -190,29 +190,65 @@ export class ShaderPipeline {
     this.cache = new Map();
     this.parallelExt = gl.getExtension("KHR_parallel_shader_compile");
     this._fallbackEntry = this._createProgramSync("none", "none");
+    this._disposed = false;
   }
 
   prewarm(pairs) {
     const queue = [...pairs];
-    const step = (deadline) => {
-      while (queue.length > 0 && (!deadline || deadline.timeRemaining() > 4)) {
-        const [v, f] = queue.shift();
-        const key = `${v}::${f}`;
-        if (!this.cache.has(key)) this._startAsyncCompile(v, f);
-      }
-      if (queue.length > 0) {
-        if ("requestIdleCallback" in window) {
-          requestIdleCallback(step, { timeout: 500 });
-        } else {
-          setTimeout(() => step(null), 16);
-        }
+    const schedule = (fn) => {
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(fn, { timeout: 500 });
+      } else {
+        setTimeout(() => fn(null), 16);
       }
     };
-    if ("requestIdleCallback" in window) {
-      requestIdleCallback(step, { timeout: 500 });
-    } else {
-      setTimeout(() => step(null), 16);
-    }
+
+    const finalizePending = (deadline) => {
+      if (this._disposed) return;
+      let stillPending = false;
+      let finalizedThisSlice = 0;
+      for (const entry of this.cache.values()) {
+        if (entry.ready) continue;
+        if (
+          !this.parallelExt ||
+          this.gl.getProgramParameter(entry.program, this.parallelExt.COMPLETION_STATUS_KHR)
+        ) {
+          this._finalizeEntry(entry);
+          finalizedThisSlice++;
+          // Without requestIdleCallback (Safari), finalize at most 2 per timer slice to avoid frame spikes
+          if (!deadline && finalizedThisSlice >= 2) {
+            stillPending = true;
+            break;
+          }
+        } else {
+          stillPending = true;
+        }
+        if (deadline && deadline.timeRemaining() <= 2) {
+          stillPending = true;
+          break;
+        }
+      }
+      if (stillPending) schedule(finalizePending);
+    };
+
+    const step = (deadline) => {
+      if (this._disposed) return;
+      let startedThisSlice = 0;
+      while (queue.length > 0 && (deadline ? deadline.timeRemaining() > 4 : startedThisSlice < 1)) {
+        const [v, f] = queue.shift();
+        const key = `${v}::${f}`;
+        if (!this.cache.has(key)) {
+          this._startAsyncCompile(v, f);
+          startedThisSlice++;
+        }
+      }
+      if (queue.length > 0) {
+        schedule(step);
+      } else {
+        schedule(finalizePending);
+      }
+    };
+    schedule(step);
   }
 
   getProgram(vertexPreset = "cloth", fragmentPreset = "liquidGlass") {
@@ -250,17 +286,23 @@ export class ShaderPipeline {
       uniform float uMix;
       uniform float uTime;
       uniform vec4 uParams[2];
+      uniform float uEffect;
+      uniform float uShadowPad;
       out vec2 vUv;
       out vec3 vNormal;
 
       ${vSnippet}
 
       void main() {
-        vUv = aPos;
         vec2 center = uRect.xy + uRect.zw * 0.5;
-        vec2 local = (aPos - 0.5) * uRect.zw;
+        vec2 safeSize = max(uRect.zw, vec2(1.0));
+        vec2 paddedSize = uRect.zw + vec2(uShadowPad * 2.0);
+        vec2 local = (aPos - 0.5) * paddedSize;
+        vUv = (local / safeSize) + 0.5;
+        vec2 effectPos = clamp(vUv, 0.0, 1.0);
+
         vec3 n = vec3(0.0, 0.0, 1.0);
-        vec3 p = applyVertexEffect(aPos, local, uRect.zw, uVel, uMix, uTime, n);
+        vec3 p = applyVertexEffect(effectPos, local, uRect.zw, uVel, uMix, uTime, uEffect, n);
         vNormal = n;
 
         float fov = 950.0;
@@ -284,6 +326,10 @@ export class ShaderPipeline {
       uniform float uRadius;
       uniform float uMotionBlur;
       uniform vec4 uParams[2];
+      uniform float uEffect;
+      uniform float uOpacity;
+      uniform vec4 uShadowGeom;
+      uniform vec4 uShadowColor;
       out vec4 fragColor;
 
       float hash(vec2 p) {
@@ -311,10 +357,11 @@ export class ShaderPipeline {
 
       // 9-tap directional velocity motion blur controlled by uMotionBlur slider
       vec4 sampleTex(sampler2D tex, vec2 uv, vec2 vel) {
-        if (uMotionBlur <= 0.01) {
+        float blurScale = uMotionBlur * uEffect;
+        if (blurScale <= 0.01) {
           return texture(tex, clamp(uv, 0.0, 1.0));
         }
-        vec2 dir = clamp((vel / max(uRect.zw, vec2(1.0))) * 0.045 * uMotionBlur, -0.14, 0.14);
+        vec2 dir = clamp((vel / max(uRect.zw, vec2(1.0))) * 0.045 * blurScale, -0.14, 0.14);
         if (length(dir) < 0.0005) {
           return texture(tex, clamp(uv, 0.0, 1.0));
         }
@@ -340,14 +387,33 @@ export class ShaderPipeline {
         float r = min(uRadius, min(halfSize.x, halfSize.y));
         float sdf = sdRoundedBox(localPx, halfSize, r);
 
-        // Razor-sharp anti-aliased analytical corner mask
-        float aa = max(fwidth(sdf), 0.75);
+        // Crisp physical-pixel anti-aliased analytical corner mask
+        float aa = max(fwidth(sdf) * 0.65, 0.25);
         float mask = 1.0 - smoothstep(-aa, aa, sdf);
-        if (mask <= 0.001) discard;
 
-        vec4 col = applyFragmentEffect(uTexFrom, uTexTo, vUv, vNormal, uVel, uMix, uTime, sdf);
-        // Premultiplied alpha output: multiply both rgb and a by mask
-        fragColor = col * mask;
+        vec4 cardCol = vec4(0.0);
+        if (mask > 0.001) {
+          vec4 col = applyFragmentEffect(uTexFrom, uTexTo, clamp(vUv, 0.0, 1.0), vNormal, uVel, uMix, uTime, sdf, uEffect);
+          cardCol = col * mask;
+        }
+
+        vec4 shadowCol = vec4(0.0);
+        if (uShadowColor.a > 0.001 && mask < 0.999) {
+          vec2 shadowHalf = max(vec2(0.0), halfSize + vec2(uShadowGeom.w));
+          float shadowR = max(0.0, r + uShadowGeom.w);
+          float shadowSdf = sdRoundedBox(localPx - uShadowGeom.xy, shadowHalf, shadowR);
+          float blur = max(0.5, uShadowGeom.z);
+          float sigma = max(0.5, blur * 0.5);
+          float z = clamp(shadowSdf / sigma, -8.0, 8.0);
+          float cdf = 1.0 / (1.0 + exp(1.702 * z));
+          float edgeFade = 1.0 - smoothstep(blur * 1.15, blur * 1.55, shadowSdf);
+          float sa = uShadowColor.a * cdf * edgeFade * (1.0 - mask);
+          shadowCol = vec4(uShadowColor.rgb * sa, sa);
+        }
+
+        vec4 outCol = (cardCol + shadowCol) * uOpacity;
+        if (outCol.a <= 0.001) discard;
+        fragColor = outCol;
       }
     `;
 
@@ -396,6 +462,11 @@ export class ShaderPipeline {
       uRadius: gl.getUniformLocation(entry.program, "uRadius"),
       uMotionBlur: gl.getUniformLocation(entry.program, "uMotionBlur"),
       uParams: gl.getUniformLocation(entry.program, "uParams"),
+      uEffect: gl.getUniformLocation(entry.program, "uEffect"),
+      uOpacity: gl.getUniformLocation(entry.program, "uOpacity"),
+      uShadowPad: gl.getUniformLocation(entry.program, "uShadowPad"),
+      uShadowGeom: gl.getUniformLocation(entry.program, "uShadowGeom"),
+      uShadowColor: gl.getUniformLocation(entry.program, "uShadowColor"),
       uTexFrom: gl.getUniformLocation(entry.program, "uTexFrom"),
       uTexTo: gl.getUniformLocation(entry.program, "uTexTo"),
     };
@@ -419,6 +490,7 @@ export class ShaderPipeline {
   }
 
   dispose() {
+    this._disposed = true;
     for (const entry of this.cache.values()) {
       if (entry.vs) this.gl.deleteShader(entry.vs);
       if (entry.fs) this.gl.deleteShader(entry.fs);

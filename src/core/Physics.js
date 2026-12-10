@@ -1,9 +1,10 @@
 /**
  * Physics.js
- * Damped Harmonic Oscillator (Spring) solver with:
- * - Fixed-timestep sub-stepping (<= 8ms) for unconditional stability at any refresh rate
+ * Exact analytical Damped Harmonic Oscillator (Spring) solver with:
+ * - Closed-form integration for framerate-independent motion (60Hz / 120Hz ProMotion)
  * - Momentum-carrying retargeting
  * - Independent X/Y spring configs (curved "swoop" trajectories)
+ * - Smooth effect-intensity envelope for snap-free handoff on start & rest
  * - 0.1x Slow-Motion Debug preset (timeScale)
  * - Pointer velocity tracking for flick/throw gestures
  */
@@ -25,7 +26,10 @@ export const PHYSICS_PRESETS = {
   reduced:   { stiffness: 650, damping: 54, mass: 1.0, timeScale: 1.0 },
 };
 
-const MAX_SUBSTEP = 0.008; // 8ms max integration step
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 export class Spring {
   constructor(initial = 0, config = PHYSICS_PRESETS.fluid) {
@@ -61,22 +65,66 @@ export class Spring {
   }
 
   step(dt) {
-    let remaining = dt;
-    while (remaining > 0) {
-      const h = remaining > MAX_SUBSTEP ? MAX_SUBSTEP : remaining;
-      const force = -this.stiffness * (this.value - this.target) - this.damping * this.velocity;
-      const accel = force / this.mass;
-      this.velocity += accel * h;
-      this.value += this.velocity * h;
-      remaining -= h;
+    if (dt <= 0) return this.value;
+    const u0 = this.value - this.target;
+    const v0 = this.velocity;
+    if (u0 === 0 && v0 === 0) return this.value;
+
+    const k = Math.max(0, this.stiffness);
+    const c = Math.max(0, this.damping);
+    const m = this.mass;
+
+    if (k === 0) {
+      if (c === 0) {
+        this.value += v0 * dt;
+      } else {
+        const decay = Math.exp(-(c / m) * dt);
+        this.value += v0 * (m / c) * (1 - decay);
+        this.velocity = v0 * decay;
+      }
+      return this.value;
     }
+
+    const w0 = Math.sqrt(k / m);
+    const zeta = c / (2 * Math.sqrt(k * m));
+
+    let u;
+    let v;
+    if (zeta < 1 - 1e-5) {
+      const wd = w0 * Math.sqrt(1 - zeta * zeta);
+      const decay = Math.exp(-zeta * w0 * dt);
+      const cos = Math.cos(wd * dt);
+      const sin = Math.sin(wd * dt);
+      const a = u0;
+      const b = (v0 + zeta * w0 * u0) / wd;
+      u = decay * (a * cos + b * sin);
+      v = decay * ((b * wd - a * zeta * w0) * cos - (a * wd + b * zeta * w0) * sin);
+    } else if (zeta > 1 + 1e-5) {
+      const sqrtTerm = Math.sqrt(zeta * zeta - 1);
+      const r1 = -w0 * (zeta - sqrtTerm);
+      const r2 = -w0 * (zeta + sqrtTerm);
+      const c1 = (v0 - r2 * u0) / (r1 - r2);
+      const c2 = u0 - c1;
+      const e1 = Math.exp(r1 * dt);
+      const e2 = Math.exp(r2 * dt);
+      u = c1 * e1 + c2 * e2;
+      v = c1 * r1 * e1 + c2 * r2 * e2;
+    } else {
+      const decay = Math.exp(-w0 * dt);
+      const b = v0 + w0 * u0;
+      u = decay * (u0 + b * dt);
+      v = decay * (v0 - b * w0 * dt);
+    }
+
+    this.value = this.target + u;
+    this.velocity = v;
     return this.value;
   }
 
-  isResting(epsilon = 0.05) {
+  isResting(posEpsilon = 0.08, velEpsilon = 0.6) {
     return (
-      Math.abs(this.value - this.target) < epsilon &&
-      Math.abs(this.velocity) < epsilon * 2
+      Math.abs(this.value - this.target) < posEpsilon &&
+      Math.abs(this.velocity) < velEpsilon
     );
   }
 }
@@ -89,9 +137,11 @@ export class SpringRect {
     this.w = new Spring(rect.w, config.w || config);
     this.h = new Spring(rect.h, config.h || config);
     this.radius = new Spring(rect.radius ?? 0, config.w || config);
-    this.mix = new Spring(1, { stiffness: 130, damping: 19, mass: 1 });
+    this.mix = new Spring(1, { stiffness: 185, damping: 23, mass: 1 });
     this.magX = new Spring(0, { stiffness: 210, damping: 18, mass: 1 });
     this.magY = new Spring(0, { stiffness: 210, damping: 18, mass: 1 });
+    // Smooth [0..1] shader effect envelope: starts at 0 for snap-free entry and decays to 0 before rest
+    this.effect = 0;
   }
 
   setConfig(config) {
@@ -117,7 +167,8 @@ export class SpringRect {
     if (dy !== 0) this.y.shift(dy);
   }
 
-  step(dt) {
+  step(dt, { keepEffect = false } = {}) {
+    if (dt <= 0) return;
     const scaledDt = dt * this.timeScale;
     this.x.step(scaledDt);
     this.y.step(scaledDt);
@@ -127,18 +178,43 @@ export class SpringRect {
     this.mix.step(scaledDt);
     this.magX.step(scaledDt);
     this.magY.step(scaledDt);
+
+    let targetEffect = 1;
+    if (!keepEffect) {
+      const speed =
+        Math.hypot(this.x.velocity + this.magX.velocity, this.y.velocity + this.magY.velocity) +
+        Math.abs(this.w.velocity) +
+        Math.abs(this.h.velocity);
+      const disp = Math.max(
+        Math.abs(this.x.value - this.x.target) + Math.abs(this.magX.value - this.magX.target),
+        Math.abs(this.y.value - this.y.target) + Math.abs(this.magY.value - this.magY.target),
+        Math.abs(this.w.value - this.w.target),
+        Math.abs(this.h.value - this.h.target)
+      );
+      const mixVal = Math.max(0, Math.min(1, this.mix.value));
+      const morphArc = Math.sin(mixVal * Math.PI);
+      const energy = Math.max(speed / 160, disp / 20, morphArc * 2.0);
+      targetEffect = smoothstep(0.06, 0.5, energy);
+    }
+
+    const rate = targetEffect > this.effect ? 32 : 22;
+    const alpha = 1 - Math.exp(-rate * scaledDt);
+    this.effect += (targetEffect - this.effect) * alpha;
+    if (targetEffect === 0 && this.effect < 0.005) this.effect = 0;
+    else if (targetEffect === 1 && this.effect > 0.996) this.effect = 1;
   }
 
-  isResting() {
+  isResting(keepEffect = false) {
     return (
-      this.x.isResting(0.12) &&
-      this.y.isResting(0.12) &&
-      this.w.isResting(0.12) &&
-      this.h.isResting(0.12) &&
-      this.radius.isResting(0.15) &&
-      this.mix.isResting(0.005) &&
-      this.magX.isResting(0.08) &&
-      this.magY.isResting(0.08)
+      this.x.isResting(0.14, 1.0) &&
+      this.y.isResting(0.14, 1.0) &&
+      this.w.isResting(0.14, 1.0) &&
+      this.h.isResting(0.14, 1.0) &&
+      this.radius.isResting(0.15, 1.2) &&
+      this.mix.isResting(0.008, 0.05) &&
+      this.magX.isResting(0.08, 0.8) &&
+      this.magY.isResting(0.08, 0.8) &&
+      (keepEffect || this.effect < 0.006)
     );
   }
 
