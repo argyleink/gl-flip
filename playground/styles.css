@@ -1,0 +1,662 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f1f1f1;
+  --surface: #ffffff;
+  --surface-alt: #e6e6e6;
+  --ink: #111111;
+  --ink-muted: #737373;
+  --ink-subtle: #a3a3a3;
+  --border: rgba(0, 0, 0, 0.08);
+  --radius: 24px;
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  overflow-x: hidden;
+  padding-bottom: 140px;
+}
+
+/* Minimalist Sticky Top Bar */
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 32px;
+  background: rgba(241, 241, 241, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+  /* Promote to a permanent, isolated GPU compositor layer above the WebGL glass canvas (z-index: 900) */
+  transform: translateZ(0);
+  will-change: transform;
+  isolation: isolate;
+  contain: layout style;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.03em;
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink);
+  display: inline-block;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+select, button.pill {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+select:hover, button.pill:hover { border-color: var(--ink); }
+button.pill.active {
+  background: var(--ink);
+  color: #ffffff;
+  border-color: var(--ink);
+}
+
+/* Main Page Layout */
+main {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 48px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 84px;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.section-eyebrow {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+.section-head h2 {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.section-head .subtitle {
+  color: var(--ink-muted);
+  font-size: 14px;
+  margin-top: 6px;
+  max-width: 640px;
+  line-height: 1.5;
+}
+
+.kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 5px;
+  color: var(--ink);
+}
+
+/* ============================================================================
+   DEMO 1: Swiss Minimalist Bento Grid (Radiento-inspired + Image 1)
+   ============================================================================ */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 175px;
+  gap: 16px;
+}
+
+.bento-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 22px 24px;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  position: relative;
+}
+
+.bento-card.span-2 { grid-column: span 2; }
+.bento-card.row-2 { grid-row: span 2; }
+.bento-card.featured {
+  grid-column: span 2;
+  grid-row: span 2;
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.bento-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.bento-title { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
+.bento-meta { font-size: 13px; color: var(--ink-muted); }
+
+/* Events widget */
+.event-list { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+.event-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-left: 3px solid var(--ink);
+  padding-left: 12px;
+}
+.event-item strong { display: block; font-size: 14px; font-weight: 500; }
+.event-item span { font-size: 12px; color: var(--ink-muted); }
+.event-time { text-align: right; font-size: 11px; color: var(--ink-muted); line-height: 1.4; }
+
+/* Mini Calendar widget */
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  text-align: center;
+  font-size: 11px;
+  margin-top: 8px;
+}
+.cal-day-head { color: var(--ink-muted); font-weight: 500; margin-bottom: 2px; }
+.cal-cell { padding: 3px 0; border-radius: 999px; font-weight: 500; }
+.cal-cell.muted { color: var(--ink-subtle); }
+.cal-cell.active { background: var(--ink); color: #ffffff; }
+
+/* Weather widget */
+.weather-temp { font-size: 34px; font-weight: 600; letter-spacing: -0.04em; }
+.weather-hours {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+/* Steps & Big Date */
+.big-metric { font-size: 36px; font-weight: 700; letter-spacing: -0.04em; }
+.giant-date { font-size: 64px; font-weight: 600; letter-spacing: -0.05em; line-height: 1; }
+
+/* Dot Matrix Progress */
+.dot-matrix {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.dot-matrix.year-matrix {
+  grid-template-columns: repeat(10, 1fr);
+  gap: 7px;
+}
+.matrix-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e5e5e5;
+}
+.matrix-dot.filled { background: var(--ink); }
+
+/* ============================================================================
+   DEMO 2: Industrial Catalog Gallery (Image 2 + Isotope Filter/Sort)
+   ============================================================================ */
+.catalog-shell {
+  background: #c8c8c8;
+  border-radius: 20px;
+  padding: 24px 28px 28px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.catalog-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.catalog-logo { font-weight: 800; font-size: 18px; letter-spacing: -0.04em; text-transform: none; }
+.catalog-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.catalog-stage {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.prod-card {
+  background: #ececec;
+  border-radius: 4px;
+  padding: 16px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.prod-card.hero-focus {
+  grid-column: span 2;
+  grid-row: span 2;
+  min-height: 454px;
+  padding: 22px;
+}
+
+.prod-card.hidden-item { display: none; }
+
+.prod-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #525252;
+}
+.prod-visual {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0;
+}
+.prod-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  font-weight: 600;
+}
+.prod-foot span { font-size: 10px; font-weight: 400; color: #525252; text-transform: uppercase; }
+
+/* ============================================================================
+   DEMO 3: AIR COMPANY Split-Screen Editorial Showcase (Image 3)
+   ============================================================================ */
+.air-shell {
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.air-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 28px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  font-size: 12px;
+}
+.air-nav-links { display: flex; gap: 20px; color: var(--ink-muted); }
+.air-brand { font-weight: 500; letter-spacing: 0.16em; font-size: 13px; }
+.air-cart {
+  background: #f3f3f3;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.air-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: rgba(0, 0, 0, 0.06);
+}
+.air-pane {
+  background: #fafafa;
+  padding: 28px 32px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 440px;
+}
+.air-pane-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 18px;
+}
+.air-pane-head span.link { text-decoration: underline; color: var(--ink); cursor: pointer; }
+.air-list { display: flex; flex-direction: column; gap: 6px; }
+.air-item-btn {
+  background: none;
+  border: none;
+  text-align: left;
+  font-size: 15px;
+  color: var(--ink-subtle);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-family: inherit;
+}
+.air-item-btn.active { color: var(--ink); font-weight: 500; }
+.air-item-btn .indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+}
+.air-item-btn.active .indicator { background: var(--ink); }
+
+.air-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0;
+}
+.air-object-card {
+  width: 210px;
+  height: 210px;
+  border-radius: 28px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.04);
+  cursor: pointer;
+}
+.air-object-card small {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.air-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.air-cta {
+  background: #1a1a1a;
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  padding: 9px 22px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.air-progress {
+  display: grid;
+  grid-template-columns: repeat(3, 46px);
+  gap: 8px;
+}
+.air-seg { height: 2px; background: #d4d4d4; transition: background 0.2s; }
+.air-seg.active { background: var(--ink); }
+
+/* ============================================================================
+   DEMO 4: Swoop Trajectory & 3D Morph Dialog (Adam Argyle Inspired)
+   ============================================================================ */
+.argyle-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 20px;
+}
+.studio-box {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 26px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  min-height: 290px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.swoop-arena {
+  flex: 1;
+  position: relative;
+  margin-top: 14px;
+  border-radius: 16px;
+  background: #f5f5f5;
+  border: 1px dashed rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  overflow: hidden;
+  min-height: 190px;
+}
+.swoop-puck {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  background: var(--ink);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  left: 20px;
+  top: 20px;
+  user-select: none;
+}
+
+/* Morph Button -> 3D Dialog */
+.dialog-trigger-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.morph-dialog-el {
+  background: var(--ink);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 13px 26px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.morph-dialog-el .dialog-body { display: none; font-size: 13px; color: #d4d4d4; line-height: 1.55; }
+.morph-dialog-el.is-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, 90vw);
+  border-radius: 24px;
+  padding: 28px;
+  z-index: 800;
+  background: #141414;
+}
+.morph-dialog-el.is-dialog .dialog-body { display: block; }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(4px);
+  z-index: 700;
+  display: none;
+}
+.modal-backdrop.open { display: block; }
+
+/* ============================================================================
+   DEMO 5: Drag & Flick Studio (Kanban + Free Magnetic Dock)
+   ============================================================================ */
+.kanban {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.drop-col {
+  background: #e9e9e9;
+  border-radius: 20px;
+  padding: 16px;
+  min-height: 250px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.drop-col h4 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+  padding: 2px 4px;
+}
+.drag-card {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 16px 18px;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.drag-card:active { cursor: grabbing; }
+.drag-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.drag-card p { font-size: 12px; color: var(--ink-muted); line-height: 1.4; }
+
+/* Drag Example 2: Corner Snap Dock */
+.dock-arena {
+  margin-top: 20px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  min-height: 260px;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 16px;
+}
+.dock-corner {
+  border: 1px dashed rgba(0, 0, 0, 0.12);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.dock-corner::before {
+  content: attr(data-label);
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-subtle);
+}
+.pip-player {
+  width: 190px;
+  background: #111111;
+  color: #ffffff;
+  border-radius: 16px;
+  padding: 14px 16px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.pip-player strong { display: block; font-size: 13px; margin-bottom: 3px; }
+.pip-player span { font-size: 11px; color: #a3a3a3; }
+
+/* ============================================================================
+   DEMO 6: Scroll-Synced Fixed Glass Casting
+   ============================================================================ */
+.scroll-arena {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  min-height: 460px;
+  align-items: start;
+}
+.scroll-slot {
+  background: #e9e9e9;
+  border-radius: var(--radius);
+  padding: 20px;
+  min-height: 190px;
+}
+.scroll-slot.offset-down { margin-top: 230px; }
+
+@media (max-width: 900px) {
+  .bento-grid, .catalog-stage { grid-template-columns: repeat(2, 1fr); }
+  .air-split, .argyle-row, .kanban, .scroll-arena { grid-template-columns: 1fr; }
+  .scroll-slot.offset-down { margin-top: 0; }
+}
+
+/* Motion Blur Range Slider */
+input[type="range"].blur-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 82px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.16);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"].blur-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+  cursor: pointer;
+}
