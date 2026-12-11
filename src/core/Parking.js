@@ -46,6 +46,33 @@ const FINGERPRINT = [
   "opacity", "text-transform", "gap", "flex-direction", "grid-template-columns",
 ];
 const FINGERPRINT_MAX_NODES = 24;
+// Subpixel slack for the fingerprint compare. The canvas parks an element at a
+// different fractional offset than its slot, so LayoutUnit snapping can hand
+// the leftover 1/64px to a different grid track (80.2083px -> 80.1979px) or
+// nudge a child box across a rounding edge. Those aren't style changes; a
+// real one (another selector matching) moves things by whole pixels or more.
+// Only layout-resolved values get the slack (child boxes, resolved grid
+// tracks); declared lengths like font-size or padding still compare exactly.
+const FINGERPRINT_PX_SLACK = 0.5;
+const FINGERPRINT_LAYOUT_RESOLVED = new Set(["grid-template-columns"]);
+const PX_TOKEN = /^-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?px$/i;
+
+function sameFingerprintValue(a, b) {
+  if (a === b) return true;
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= FINGERPRINT_PX_SLACK;
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const ta = a.split(" ");
+  const tb = b.split(" ");
+  if (ta.length !== tb.length) return false;
+  for (let i = 0; i < ta.length; i++) {
+    const x = ta[i];
+    const y = tb[i];
+    if (x === y) continue;
+    if (!PX_TOKEN.test(x) || !PX_TOKEN.test(y)) return false;
+    if (Math.abs(parseFloat(x) - parseFloat(y)) > FINGERPRINT_PX_SLACK) return false;
+  }
+  return true;
+}
 
 const LAYOUT_SKIP_VALS = new Set(["", "0px", "auto", "none", "normal", "baseline", "0"]);
 
@@ -488,10 +515,11 @@ export class Parking {
       }
       if (node !== root) {
         const b = node.getBoundingClientRect();
-        vals[fLen] = Math.round(b.left - rootBox.left);
-        vals[fLen + 1] = Math.round(b.top - rootBox.top);
-        vals[fLen + 2] = Math.round(b.width);
-        vals[fLen + 3] = Math.round(b.height);
+        // Unrounded: rounding first turns a 0.02px shift at x.5 into a 1px diff
+        vals[fLen] = b.left - rootBox.left;
+        vals[fLen + 1] = b.top - rootBox.top;
+        vals[fLen + 2] = b.width;
+        vals[fLen + 3] = b.height;
       }
       out.push(vals);
       node = walker.nextNode();
@@ -506,10 +534,11 @@ export class Parking {
       const pa = a[i];
       const pb = b[i];
       for (let k = 0; k < pa.length; k++) {
-        if (pa[k] !== pb[k]) {
-          const prop = FINGERPRINT[k] || ["left", "top", "width", "height"][k - FINGERPRINT.length];
-          return `node ${i} ${prop}: ${pa[k]} -> ${pb[k]}`;
-        }
+        if (pa[k] === pb[k]) continue;
+        const prop = FINGERPRINT[k] || ["left", "top", "width", "height"][k - FINGERPRINT.length];
+        const slack = !FINGERPRINT[k] || FINGERPRINT_LAYOUT_RESOLVED.has(prop);
+        if (slack && sameFingerprintValue(pa[k], pb[k])) continue;
+        return `node ${i} ${prop}: ${pa[k]} -> ${pb[k]}`;
       }
     }
     return "";
