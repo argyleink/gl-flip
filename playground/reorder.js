@@ -45,7 +45,9 @@ let custom = [...rows]; // the order you arranged by hand
 let sortKey = "custom";
 
 const announce = (row) => {
-  status.innerHTML = `<b>${row.dataset.title}</b> · ${seq.indexOf(row) + 1} of ${seq.length}`;
+  const b = document.createElement("b");
+  b.textContent = row.dataset.title;
+  status.replaceChildren(b, ` · ${seq.indexOf(row) + 1} of ${seq.length}`);
 };
 
 // --- Shared-element sort underline ------------------------------------------
@@ -74,7 +76,7 @@ function applySeq(next, opts) {
 
 sortBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
-    if (btn.dataset.sort === sortKey) return;
+    if (btn.dataset.sort === sortKey || drag) return;
     setSort(btn.dataset.sort);
     // Toolbar physics: click sorts in quick succession to bend rows mid-flight
     applySeq(SORTS[sortKey]());
@@ -86,7 +88,7 @@ sortBtns.forEach((btn) => {
 // layer, and may be parked in the canvas with a placeholder in its slot).
 // Instead its neighbours get CSS `order` values around its own fixed order, so
 // its slot travels through the list. The DOM order is rewritten on drop.
-let drag = null; // { el, order, offsetY, index, start }
+let drag = null; // { el, order, offsetY, index, start, pointerId, y }
 
 const pitch = () => {
   const cs = getComputedStyle(list.closest(".set-card"));
@@ -112,7 +114,9 @@ function placeAt(index) {
 // (Not on the list: a row still settling may be parked in the glass canvas.)
 window.addEventListener("pointerdown", (e) => {
   const handle = e.target instanceof Element && e.target.closest(".drag-handle");
-  if (!handle || drag || !flip.glass?.isWebGL2) return;
+  if (!handle || !flip.glass?.isWebGL2) return;
+  // One row at a time: a second finger on another grip never lifts it
+  if (drag) { if (handle.closest(".set-row")) e.stopPropagation(); return; }
   if (e.pointerType === "mouse" && e.button !== 0) return;
   const el = handle.closest(".set-row");
   const index = seq.indexOf(el);
@@ -125,16 +129,38 @@ window.addEventListener("pointerdown", (e) => {
   if (seq.some((r) => flip.active.has(r))) flip.transition(seq, setOrders, { physics: "snappy" });
   else setOrders();
   const top = list.getBoundingClientRect().top + index * pitch();
-  drag = { el, order, index, start: index, offsetY: e.clientY - top };
+  drag = { el, order, index, start: index, offsetY: e.clientY - top, pointerId: e.pointerId, y: e.clientY };
 }, { capture: true });
 
 // On the window: a lifted row may be parked in the glass canvas, outside the list
-window.addEventListener("pointermove", (e) => {
-  if (!drag) return;
-  const raw = (e.clientY - drag.offsetY - list.getBoundingClientRect().top) / pitch();
+function track(y) {
+  const raw = (y - drag.offsetY - list.getBoundingClientRect().top) / pitch();
   const index = Math.max(0, Math.min(seq.length - 1, Math.round(raw)));
   if (index !== drag.index) placeAt(index);
+}
+window.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  drag.y = e.clientY;
+  track(e.clientY);
 });
+// The list scrolls under a held finger: re-pick the slot
+window.addEventListener("scroll", () => { if (drag) track(drag.y); }, { passive: true });
+
+// Rewrites the visual order into the DOM (Tab order, screen readers). The
+// neighbours keep flying through the rewrite; `el` (if any) is left to its owner.
+function settle(el) {
+  flip.transition(rows.filter((r) => r !== el), () => {
+    seq.forEach((r) => { r.style.order = ""; list.appendChild(r); });
+  }, { physics: "snappy" });
+}
+
+// Backstop: a pointer that ended without reaching the row's drop handler
+const endDrag = (e) => {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  queueMicrotask(() => { if (drag && drag.pointerId === e.pointerId) { drag = null; settle(null); } });
+};
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
 
 rows.forEach((row) => {
   flip.makeDraggable(row, {
@@ -145,11 +171,8 @@ rows.forEach((row) => {
       if (!drag) return;
       const moved = drag.index !== drag.start;
       drag = null;
-      // Same visual order, now written into the DOM (Tab order, screen readers).
-      // The row is home here; its neighbours keep flying through the rewrite.
-      flip.transition(rows.filter((r) => r !== el), () => {
-        seq.forEach((r) => { r.style.order = ""; list.appendChild(r); });
-      }, { physics: "snappy" });
+      // The row is home here (makeDraggable re-measures it after this returns)
+      settle(el);
       if (moved) {
         custom = [...seq];
         setSort("custom");
@@ -165,6 +188,7 @@ rows.forEach((row) => {
     const to = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: seq.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
+    if (drag) return;
     if (to < 0 || to >= seq.length || to === i) return;
     const next = seq.filter((r) => r !== row);
     next.splice(to, 0, row);
