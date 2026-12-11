@@ -43,6 +43,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 07 | Form Studies in Real 3D | 3D carousel on a native scroll container, custom shaders through `drive()` |
 | 08 | Form in Flight | `DrawableSurface`: a working form while it moves |
 | 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
+| 10 | Setlist Shuffle | live drag-to-reorder (neighbours retargeted mid-flight), shared-element sort underline |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

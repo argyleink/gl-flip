@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./carousel.css" />
   <link rel="stylesheet" href="./inputs.css" />
+  <link rel="stylesheet" href="./reorder.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -542,6 +543,37 @@
       </div>
       <output class="surface-readout" id="jelly-readout" aria-live="off"></output>
     </section>
+    <!-- DEMO 10: Live drag-to-reorder + shared-element sort underline -->
+    <section aria-labelledby="setlist-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">10 · Live Reorder &amp; Shared Underline</div>
+          <h2 id="setlist-title">Setlist Shuffle</h2>
+          <p class="subtitle">
+            Drag a song by its grip: the rest of the set makes room while you hold it, and doubling back retargets rows already
+            in motion without losing their speed. Sort by title, tempo or length mid-flight and the underline flies between sorts.
+            Focus a grip and use <span class="kbd">&uarr;</span> <span class="kbd">&darr;</span> to move songs by keyboard.
+          </p>
+        </div>
+      </div>
+
+      <div class="set-stage">
+        <div class="set-card">
+          <div class="set-head">
+            <strong>Tonight&rsquo;s set</strong>
+            <span class="bento-meta" id="set-total"></span>
+          </div>
+          <div class="set-sorts" id="set-sorts" role="group" aria-label="Sort the setlist">
+            <button type="button" class="set-sort" data-sort="custom" aria-pressed="true">My order<span class="set-ink" id="set-ink" aria-hidden="true"></span></button>
+            <button type="button" class="set-sort" data-sort="title" aria-pressed="false">Title</button>
+            <button type="button" class="set-sort" data-sort="tempo" aria-pressed="false">Tempo</button>
+            <button type="button" class="set-sort" data-sort="length" aria-pressed="false">Length</button>
+          </div>
+          <ol class="set-list" id="set-list" aria-label="Setlist"></ol>
+        </div>
+      </div>
+      <output class="surface-readout" id="set-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -549,5 +581,6 @@
   <script type="module" src="./app.js"></script>
   <script type="module" src="./carousel.js"></script>
   <script type="module" src="./inputs.js"></script>
+  <script type="module" src="./reorder.js"></script>
 </body>
 </html>

@@ -1,0 +1,129 @@
+/* Demo 10: live drag-to-reorder setlist + shared-element sort underline */
+
+.set-stage {
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 40px 20px;
+}
+
+.set-card {
+  --row-h: 60px;
+  --row-gap: 6px;
+  max-width: 620px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 22px 18px 18px;
+}
+
+.set-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 0 6px 14px;
+}
+.set-head strong { font-size: 20px; font-weight: 600; letter-spacing: -0.03em; }
+
+.set-sorts {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.set-sort {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 12px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s;
+}
+.set-sort:hover { color: var(--ink); }
+.set-sort[aria-pressed="true"] { color: var(--ink); }
+.set-sort:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 8px; }
+
+/* The shared element: one underline that flies (and stretches) between sorts */
+.set-ink {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.set-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+}
+
+.set-row {
+  height: var(--row-h);
+  display: grid;
+  grid-template-columns: 40px 1fr auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px 0 10px;
+  border-radius: 14px;
+  background: #f6f6f6;
+  border: 1px solid var(--border);
+}
+
+.set-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font: 600 12px/1 ui-monospace, monospace;
+  letter-spacing: 0.02em;
+}
+/* Tone is per song, not per slot, so a row looks the same wherever it lands */
+.set-glyph.tone-1 { background: #404040; }
+.set-glyph.tone-2 { background: #ffffff; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+
+.set-text { min-width: 0; display: grid; gap: 3px; }
+.set-text strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.set-text span { font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.set-time { font: 500 13px/1 ui-monospace, monospace; color: var(--ink-muted); }
+
+/* Reuses the shared grip; it sits in its own grid cell here */
+.set-row .drag-handle {
+  grid-row: auto;
+  grid-column: auto;
+  margin: 0 -6px 0 0;
+}
+
+@media (max-width: 600px) {
+  .set-stage { padding: 20px 10px; }
+  .set-card { padding: 18px 10px 12px; }
+  .set-row { grid-template-columns: 36px 1fr auto auto; gap: 10px; }
+  .set-glyph { width: 36px; height: 36px; }
+}
