@@ -40,7 +40,7 @@ function make({ app, glyph, title, body }, time) {
   li.dataset.title = title;
   li.innerHTML = `
     <span class="nst-glyph tone-${made++ % 3}" aria-hidden="true">${glyph}</span>
-    <button type="button" class="nst-text nst-main" aria-expanded="false">
+    <button type="button" class="nst-text nst-main">
       <span class="nst-meta"><b>${app}</b><span>${time}</span></span>
       <strong>${title}</strong>
       <span class="nst-body">${body}</span>
@@ -81,7 +81,10 @@ function layout() {
     // Cards hidden under the top one are out of the Tab order and the a11y tree
     c.inert = !open && i > 0;
     c.classList.toggle("is-expanded", c === expanded);
-    c.querySelector(".nst-main").setAttribute("aria-expanded", String(c === expanded));
+    // In the deck the main button opens the whole list, not this card
+    const main = c.querySelector(".nst-main");
+    if (open) main.setAttribute("aria-expanded", String(c === expanded));
+    else main.removeAttribute("aria-expanded");
   });
   list.classList.toggle("is-open", open);
   stage.dataset.count = String(cards.length);
@@ -106,9 +109,11 @@ function throwOut(el, dir) {
   const l = list.getBoundingClientRect();
   el.style.top = `${r.top - l.top}px`;
   el.style.width = `${r.width}px`;
+  el.style.margin = "0"; // the deck depth margins would offset it from where it was measured
   el.style.left = dir > 0 ? `${window.innerWidth - l.left + 32}px` : `${-l.left - r.width - 32}px`;
   el.classList.add("is-gone");
   el.inert = true;
+  if (expanded === el) expanded = null;
   cards = cards.filter((c) => c !== el);
   removeWhenLanded(el);
 }
@@ -179,7 +184,6 @@ function ping() {
   const oldest = cards.length >= MAX ? cards[cards.length - 1] : null;
   flip.transition([el, ...cards], () => {
     if (oldest) throwOut(oldest, 1);
-    if (oldest === expanded) expanded = null;
     el.classList.remove("is-entering");
     cards.unshift(el);
     layout();
