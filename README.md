@@ -45,6 +45,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
 | 10 | Setlist Shuffle | live drag-to-reorder (neighbours retargeted mid-flight), shared-element sort underline |
 | 11 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
+| 12 | Folding Album Header | scroll-linked shared layout: the same elements fly between an expanded header and a compact bar, retargeted when you scroll back across the fold; pill buttons morph to circles with `contentChanged` |
 | 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.

@@ -829,9 +829,14 @@ export class TexturePool {
     ctx.scale(sx, sy);
 
     for (const shape of svgEl.querySelectorAll("path, circle, rect, line, ellipse")) {
-      const fill = shape.getAttribute("fill") || getComputedStyle(shape).fill;
-      const stroke = shape.getAttribute("stroke");
-      const sw = parseFloat(shape.getAttribute("stroke-width") || "1");
+      // Computed values: an icon is often painted by inherited or CSS fill/stroke
+      // (`stroke: currentColor` on the <svg>), which the shape's own attributes miss
+      const cs = getComputedStyle(shape);
+      const fill = cs.fill;
+      const stroke = cs.stroke;
+      const sw = parseFloat(cs.strokeWidth) || 1;
+      ctx.lineCap = cs.strokeLinecap || "butt";
+      ctx.lineJoin = cs.strokeLinejoin || "miter";
       ctx.beginPath();
 
       if (shape.tagName === "circle") {

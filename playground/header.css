@@ -1,0 +1,261 @@
+/* Demo 12: scroll-linked collapsing album header.
+   Two layouts for the same five elements, both pinned to the top of the header,
+   so their end rects are right even while the header's own height is still
+   easing. Only the header height and the meta line fade use CSS transitions;
+   the cover, titles and buttons are flown by GlFlip. */
+
+.ch-stage {
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 40px 20px;
+}
+
+.ch-card {
+  container-type: inline-size;
+  max-width: 560px;
+  height: 540px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.ch-head {
+  /* Expanded layout (wide card) */
+  --h: 200px;
+  --cover: 148px;
+  --cover-x: 24px;
+  --cover-y: 24px;
+  --cover-r: 14px;
+  --text-x: 196px;
+  --title-y: 32px;
+  --title-size: 34px;
+  --artist-y: 76px;
+  --artist-size: 15px;
+  --meta-y: 104px;
+  --btn-y: 140px;
+  --play-x: 196px;
+  --save-x: 312px;
+
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: var(--h);
+  border-bottom: 1px solid transparent;
+  transition: height 0.5s cubic-bezier(0.2, 0.9, 0.25, 1), border-color 0.3s, background-color 0.3s;
+}
+
+@container (max-width: 430px) {
+  .ch-head {
+    --h: 184px;
+    --cover: 104px;
+    --cover-x: 16px;
+    --cover-y: 18px;
+    --cover-r: 12px;
+    --text-x: 136px;
+    --title-y: 20px;
+    --title-size: 26px;
+    --artist-y: 54px;
+    --artist-size: 14px;
+    --meta-y: 78px;
+    --btn-y: 130px;
+    --play-x: 16px;
+    --save-x: 124px;
+  }
+}
+
+/* Compact bar: everything in the top 64px, buttons pinned right */
+.ch-head[data-compact] {
+  --h: 64px;
+  --cover: 40px;
+  --cover-x: 12px;
+  --cover-y: 12px;
+  --cover-r: 9px;
+  --text-x: 64px;
+  --title-y: 13px;
+  --title-size: 16px;
+  --artist-y: 34px;
+  --artist-size: 12px;
+  --btn-y: 12px;
+  border-bottom-color: var(--border);
+  background: color-mix(in srgb, var(--surface) 94%, var(--ink));
+}
+
+.ch-cover,
+.ch-title,
+.ch-artist,
+.ch-meta,
+.ch-play,
+.ch-save {
+  position: absolute;
+  margin: 0;
+}
+
+.ch-cover {
+  left: var(--cover-x);
+  top: var(--cover-y);
+  width: var(--cover);
+  height: var(--cover);
+  border: 0;
+  padding: 0;
+  border-radius: var(--cover-r);
+  /* Read by the raster tier too (data-gl-grad mirrors it) */
+  background: linear-gradient(135deg, #1b1b1b 0%, #4a4a4a 55%, #d4d4d4 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Stroke/fill live on the <svg> as attributes: the raster tier keeps them in its copy */
+.ch-cover svg { width: 46%; height: 46%; }
+.ch-head[data-compact] .ch-cover { cursor: pointer; }
+.ch-cover:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* Shrink-wrapped single lines: a font-size change scales them evenly, no squash */
+.ch-title {
+  left: var(--text-x);
+  top: var(--title-y);
+  font-size: var(--title-size);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+.ch-artist {
+  left: var(--text-x);
+  top: var(--artist-y);
+  font-size: var(--artist-size);
+  line-height: 1.2;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.ch-meta {
+  left: var(--text-x);
+  right: 16px;
+  top: var(--meta-y);
+  font: 500 12px/1.4 ui-monospace, monospace;
+  color: var(--ink-subtle);
+  text-wrap: balance;
+  transition: opacity 0.25s 0.1s;
+}
+.ch-head[data-compact] .ch-meta { opacity: 0; visibility: hidden; transition: opacity 0.12s, visibility 0s 0.12s; }
+
+.ch-play,
+.ch-save {
+  top: var(--btn-y);
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ch-play {
+  left: var(--play-x);
+  padding: 0 20px 0 16px;
+  border: 0;
+  background: var(--ink);
+  color: #ffffff;
+}
+.ch-save {
+  left: var(--save-x);
+  padding: 0 16px 0 13px;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  background: var(--surface);
+  color: var(--ink);
+}
+.ch-play svg,
+.ch-save svg { width: 16px; height: 16px; flex: none; }
+.ch-play svg { fill: currentColor; }
+.ch-play:focus-visible,
+.ch-save:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.ch-play .pause,
+.ch-play[aria-pressed="true"] .play { display: none; }
+.ch-play[aria-pressed="true"] .pause { display: block; }
+
+/* Compact: icon-only circles on the right (the label stays for screen readers) */
+.ch-head[data-compact] .ch-play,
+.ch-head[data-compact] .ch-save { left: auto; width: 40px; padding: 0; }
+.ch-head[data-compact] .ch-play { right: 12px; }
+.ch-head[data-compact] .ch-save { right: 60px; }
+.ch-head[data-compact] .ch-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ch-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  list-style: none;
+  padding: 6px 10px 14px;
+  margin: 0;
+  counter-reset: track;
+}
+
+.ch-track {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ch-track:hover { background: #f4f4f4; }
+.ch-track:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ch-track[aria-current="true"] { background: #efefef; font-weight: 600; }
+.ch-num { font: 500 12px/1 ui-monospace, monospace; color: var(--ink-subtle); text-align: right; }
+.ch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-dur { font: 500 12px/1 ui-monospace, monospace; color: var(--ink-muted); }
+
+/* Now-playing bars replace the track number */
+.ch-bars { display: none; height: 12px; justify-self: end; gap: 2px; align-items: end; }
+.ch-bars i { width: 3px; background: var(--ink); border-radius: 1px; animation: ch-eq 0.9s ease-in-out infinite alternate; }
+.ch-bars i:nth-child(2) { animation-delay: -0.3s; }
+.ch-bars i:nth-child(3) { animation-delay: -0.6s; }
+.ch-track[aria-current="true"] .ch-num { display: none; }
+.ch-track[aria-current="true"] .ch-bars { display: inline-flex; }
+.ch-card:not([data-playing]) .ch-bars i { animation-play-state: paused; }
+@keyframes ch-eq { from { height: 3px; } to { height: 12px; } }
+
+/* Reduced motion (OS or the toolbar toggle): no CSS easing either */
+.ch-card[data-calm] .ch-head,
+.ch-card[data-calm] .ch-meta { transition: none; }
+.ch-card[data-calm] .ch-bars i { animation: none; height: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .ch-head, .ch-meta { transition: none; }
+  .ch-bars i { animation: none; height: 8px; }
+}
+
+@media (max-width: 600px) {
+  .ch-stage { padding: 20px 10px; }
+  .ch-card { height: 500px; }
+}

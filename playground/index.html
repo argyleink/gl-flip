@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./inputs.css" />
   <link rel="stylesheet" href="./reorder.css" />
   <link rel="stylesheet" href="./notify.css" />
+  <link rel="stylesheet" href="./header.css" />
   <link rel="stylesheet" href="./loupe.css" />
 </head>
 <body>
@@ -607,6 +608,45 @@
       </div>
       <output class="surface-readout" id="nst-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 12: Scroll-linked collapsing header (shared elements between two layouts) -->
+    <section aria-labelledby="fold-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">12 · Scroll-Linked Shared Layout</div>
+          <h2 id="fold-title">Folding Album Header</h2>
+          <p class="subtitle">
+            Scroll the tracklist and the header folds into a compact bar: cover, title and buttons are the same elements in
+            both layouts, flown between them. Scroll back and forth across the fold to bend them mid-flight; the buttons stay
+            clickable while they move. Tab through the tracks to fold it by keyboard, and tap the small cover to jump back up.
+          </p>
+        </div>
+      </div>
+
+      <div class="ch-stage">
+        <div class="ch-card" id="ch-card">
+          <header class="ch-head" id="ch-head">
+            <button type="button" class="ch-cover" id="ch-cover" tabindex="-1" aria-label="Back to top of the tracklist"
+              data-gl-grad="#1b1b1b, #4a4a4a, #d4d4d4">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+            </button>
+            <h3 class="ch-title" id="ch-title">Night Shift</h3>
+            <p class="ch-artist" id="ch-artist">The Late Set</p>
+            <p class="ch-meta" id="ch-meta"></p>
+            <button type="button" class="ch-play" id="ch-play" aria-pressed="false">
+              <svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>
+              <svg class="pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>
+              <span class="ch-label">Play</span>
+            </button>
+            <button type="button" class="ch-save" id="ch-save" aria-pressed="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 13.6 2.6 8.4A3.2 3.2 0 0 1 8 4.2a3.2 3.2 0 0 1 5.4 4.2z"/></svg>
+              <span class="ch-label">Save</span>
+            </button>
+          </header>
+          <ol class="ch-list" id="ch-list" aria-label="Tracklist"></ol>
+        </div>
+      </div>
+      <output class="surface-readout" id="ch-status" aria-live="polite"></output>
+    </section>
     <!-- DEMO 13: Contact sheet -> loupe (shared-element lightbox, drag to dismiss) -->
     <section aria-labelledby="cs-heading">
       <div class="section-head">
@@ -637,6 +677,7 @@
   <script type="module" src="./inputs.js"></script>
   <script type="module" src="./reorder.js"></script>
   <script type="module" src="./notify.js"></script>
+  <script type="module" src="./header.js"></script>
   <script type="module" src="./loupe.js"></script>
 </body>
 </html>

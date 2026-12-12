@@ -64,6 +64,7 @@ Physics presets: `fluid`, `snappy`, `bouncy`, `swoop`, `heavy`, `whip`, `debugSl
 - [playground/inputs.js](./playground/inputs.js): `DrawableSurface`
 - [playground/reorder.js](./playground/reorder.js): live drag-to-reorder with `makeDraggable` + `transition`
 - [playground/notify.js](./playground/notify.js): stack/list layout swap, enter, swipe-to-dismiss via `onDrop`, expand in place
+- [playground/header.js](./playground/header.js): scroll-triggered layout swap with hysteresis, `capture()` twice + one mutation + `play()` (only the changing-shape buttons get `contentChanged`)
 
 ## Optional
 
