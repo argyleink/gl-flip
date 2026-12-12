@@ -10,6 +10,8 @@ import { Parking, supportsHtmlInCanvas } from "./Parking.js";
 
 let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
+// CSS px a parked element's hit box may trail its drawn quad (see _syncGeometryXYWH)
+const HIT_SLACK = 0.5;
 const _hitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
 
 export class GlassLayer {
@@ -174,6 +176,9 @@ export class GlassLayer {
       return false;
     }
     this._viewportDirty = false;
+    // A resized or restored canvas may not keep element geometry: re-sync every
+    // parked hit box on its next draw instead of trusting the skip cache
+    if (this.parking) for (const rec of this.parking.records.values()) rec.hit = null;
     this._lastInnerW = iw;
     this._lastInnerH = ih;
 
@@ -370,8 +375,19 @@ export class GlassLayer {
   }
 
   _syncGeometryXYWH(el, x, y, w, h) {
-    const size = this.parking.parkedSize(el);
+    const rec = this.parking.records.get(el);
+    const size = rec?.size;
     if (!size) return;
+    // Any updateElementGeometry() call dirties the canvas's paint properties,
+    // so Chrome re-runs PrePaint + Layerize for that frame (~0.2-0.35ms of
+    // main thread, whatever the call count). Skip it while the drawn quad is
+    // within HIT_SLACK of the box last handed over: resting tracks redrawn
+    // every frame, held wobble effects and the subpixel spring tail. The hit
+    // box then trails the drawn quad by at most HIT_SLACK px. The last box
+    // lives on the park record, so every new park syncs on its first draw.
+    const last = rec.hit;
+    if (last && Math.abs(x - last.x) <= HIT_SLACK && Math.abs(y - last.y) <= HIT_SLACK &&
+        Math.abs(w - last.w) <= HIT_SLACK && Math.abs(h - last.h) <= HIT_SLACK) return;
     const m = _hitMatrix || new DOMMatrix();
     m.a = w / Math.max(1, size.w);
     m.b = 0;
@@ -381,6 +397,8 @@ export class GlassLayer {
     m.f = y;
     try {
       this.canvas.updateElementGeometry(el, { canvasTransform: m });
+      if (last) { last.x = x; last.y = y; last.w = w; last.h = h; }
+      else rec.hit = { x, y, w, h };
     } catch { /* element left the canvas this frame */ }
   }
 
