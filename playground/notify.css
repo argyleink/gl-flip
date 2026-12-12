@@ -75,7 +75,7 @@
   inset: calc(-1 * var(--card-h) - 24px) 0 auto;
 }
 /* A thrown card: out of the flow, parked past the viewport edge by notify.js */
-.nst-card.is-gone { position: absolute; margin: 0; pointer-events: none; }
+.nst-card.is-gone { position: absolute; pointer-events: none; }
 
 /* Open list: a tapped card grows to show its full text and actions */
 .nst-card.is-expanded {
