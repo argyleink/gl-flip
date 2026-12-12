@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./carousel.css" />
   <link rel="stylesheet" href="./inputs.css" />
   <link rel="stylesheet" href="./reorder.css" />
+  <link rel="stylesheet" href="./notify.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -574,6 +575,37 @@
       </div>
       <output class="surface-readout" id="set-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 11: Notification stack: deck <-> list, push in, swipe to dismiss -->
+    <section aria-labelledby="nst-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">11 · Stack &rArr; List &amp; Swipe to Dismiss</div>
+          <h2 id="nst-title">Notification Stack</h2>
+          <p class="subtitle">
+            Tap the deck to fan it out into a list and tap <strong>Collapse</strong> to fold it back, even halfway there.
+            <strong>Ping</strong> drops a new one on top (past five, the oldest is thrown out to make room).
+            Swipe or fling a card sideways to throw it off the screen at your speed; the rest close the gap while it flies.
+            In the open list, tap a card to grow it into its actions: <strong>Snooze</strong> sends it to the bottom.
+          </p>
+        </div>
+      </div>
+
+      <div class="nst-stage" id="nst-stage">
+        <div class="nst-panel">
+          <div class="nst-head">
+            <strong>Notifications</strong>
+            <div class="nst-actions">
+              <button type="button" class="pill" id="nst-toggle" aria-controls="nst-list" aria-expanded="false">Show all</button>
+              <button type="button" class="pill" id="nst-ping">Ping</button>
+              <button type="button" class="pill" id="nst-clear">Clear all</button>
+            </div>
+          </div>
+          <ol class="nst-list" id="nst-list" aria-label="Notifications, newest first"></ol>
+          <p class="nst-empty">All caught up. Press <strong>Ping</strong> for more.</p>
+        </div>
+      </div>
+      <output class="surface-readout" id="nst-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -582,5 +614,6 @@
   <script type="module" src="./carousel.js"></script>
   <script type="module" src="./inputs.js"></script>
   <script type="module" src="./reorder.js"></script>
+  <script type="module" src="./notify.js"></script>
 </body>
 </html>

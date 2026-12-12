@@ -62,6 +62,8 @@ Physics presets: `fluid`, `snappy`, `bouncy`, `swoop`, `heavy`, `whip`, `debugSl
 - [playground/app.js](./playground/app.js): transitions, magnetic, drag
 - [playground/carousel.js](./playground/carousel.js): `drive()` with custom shaders
 - [playground/inputs.js](./playground/inputs.js): `DrawableSurface`
+- [playground/reorder.js](./playground/reorder.js): live drag-to-reorder with `makeDraggable` + `transition`
+- [playground/notify.js](./playground/notify.js): stack/list layout swap, enter, swipe-to-dismiss via `onDrop`, expand in place
 
 ## Optional
 

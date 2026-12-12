@@ -1,0 +1,172 @@
+/* Demo 11: notification stack (deck <-> list) with swipe to dismiss */
+
+.nst-stage {
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 40px 20px;
+  /* Thrown cards come to rest off-screen until they are removed */
+  overflow: clip;
+}
+
+.nst-panel {
+  --card-h: 74px;
+  --gap: 8px;
+  --peek: 10px;
+  max-width: 440px;
+  margin: 0 auto;
+  /* Room for MAX open cards, so the page below never jumps when the deck opens */
+  min-height: calc(5 * var(--card-h) + 4 * var(--gap) + 130px);
+}
+
+.nst-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 14px;
+}
+.nst-head strong { font-size: 20px; font-weight: 600; letter-spacing: -0.03em; }
+.nst-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.nst-actions .pill:disabled { opacity: 0.4; cursor: default; }
+
+.nst-list {
+  position: relative;
+  list-style: none;
+  display: grid;
+  align-items: start;
+  /* Collapsed: every card shares one cell; depth sets the peek below the top card */
+  grid-template-areas: "deck";
+}
+
+.nst-card {
+  grid-area: deck;
+  height: var(--card-h);
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 12px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Horizontal swipes drag the card; vertical ones still scroll the page */
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.nst-card:active { cursor: grabbing; }
+
+.nst-list:not(.is-open) .nst-card[data-depth="1"] { margin: var(--peek) 12px 0; background: #f7f7f7; }
+.nst-list:not(.is-open) .nst-card[data-depth="2"],
+.nst-list:not(.is-open) .nst-card[data-depth="3"] { margin: calc(2 * var(--peek)) 24px 0; background: #eeeeee; }
+
+/* Open: one card per row */
+.nst-list.is-open { grid-template-areas: none; row-gap: var(--gap); }
+.nst-list.is-open .nst-card { grid-area: auto; }
+
+/* A new card waits just above the list (out of the flow) for one capture */
+.nst-card.is-entering {
+  position: absolute;
+  inset: calc(-1 * var(--card-h) - 24px) 0 auto;
+}
+/* A thrown card: out of the flow, parked past the viewport edge by notify.js */
+.nst-card.is-gone { position: absolute; margin: 0; pointer-events: none; }
+
+/* Open list: a tapped card grows to show its full text and actions */
+.nst-card.is-expanded {
+  height: auto;
+  min-height: var(--card-h);
+  align-items: start;
+  row-gap: 10px;
+  padding-block: 14px 12px;
+}
+.nst-card.is-expanded .nst-body { white-space: normal; }
+.nst-more { display: none; grid-column: 2 / -1; gap: 6px; }
+.nst-card.is-expanded .nst-more { display: flex; }
+.nst-act {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #f4f4f4;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 8px 12px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nst-act:hover { background: #ebebeb; }
+.nst-act:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.nst-main {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.nst-main:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 6px; }
+
+.nst-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--ink);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font: 600 12px/1 ui-monospace, monospace;
+  letter-spacing: 0.02em;
+}
+.nst-glyph.tone-1 { background: #404040; }
+/* A border, not an inset shadow: the raster tier draws borders */
+.nst-glyph.tone-2 { background: #ffffff; color: var(--ink); border: 1.5px solid var(--ink); }
+
+.nst-text { min-width: 0; display: grid; gap: 2px; }
+.nst-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ink-muted); }
+.nst-meta b { font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.nst-text strong,
+.nst-body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nst-text strong { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.nst-body { font-size: 12px; color: var(--ink-muted); }
+
+.nst-x {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nst-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.nst-x:hover { color: var(--ink); background: rgba(0, 0, 0, 0.05); }
+.nst-x:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+.nst-empty {
+  display: none;
+  padding: 26px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.nst-stage[data-count="0"] .nst-empty { display: block; }
+
+@media (max-width: 600px) {
+  .nst-stage { padding: 20px 10px; }
+  .nst-head { flex-direction: column; align-items: flex-start; }
+  .nst-actions { justify-content: flex-start; }
+}

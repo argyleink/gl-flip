@@ -53,6 +53,16 @@ const FO_SVG_PROPS = [
 const FO_SKIP_VALS = new Set([
   "", "none", "normal", "auto", "static", "visible", "0px", "rgba(0, 0, 0, 0)", "start", "baseline",
 ]);
+// Form controls get UA borders, backgrounds and padding back inside the
+// foreignObject unless the author's reset (border: 0, transparent, padding: 0)
+// is written out too, so these are kept even when they hold a skipped value.
+const FO_CONTROL_TAGS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
+const FO_CONTROL_KEEP = new Set([
+  "background-color",
+  "border-top-width", "border-top-style", "border-right-width", "border-right-style",
+  "border-bottom-width", "border-bottom-style", "border-left-width", "border-left-style",
+  "padding-top", "padding-right", "padding-bottom", "padding-left",
+]);
 
 function applyTextTransform(str, transform) {
   if (!transform || transform === "none") return str;
@@ -447,12 +457,13 @@ export class TexturePool {
 
       const isLeaf = !isRoot && !isSvgEl && orig.childNodes.length === 0;
       const props = isSvgEl ? FO_SVG_PROPS : (isLeaf ? FO_LEAF_PROPS : FO_HTML_PROPS);
+      const isControl = !isSvgEl && FO_CONTROL_TAGS.has(orig.tagName);
       let css = "";
       for (let i = 0; i < props.length; i++) {
         const p = props[i];
         const v = cs.getPropertyValue(p);
         if (!v) continue;
-        if (FO_SKIP_VALS.has(v)) {
+        if (FO_SKIP_VALS.has(v) && !(isControl && FO_CONTROL_KEEP.has(p))) {
           if (p !== "white-space" && p !== "letter-spacing" && p !== "line-height" && p !== "text-transform") continue;
         }
         if (!isSvgEl && p === "flex-shrink" && v === "1") continue;
