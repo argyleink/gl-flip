@@ -43,6 +43,8 @@ const SOLID = [cover, title, artist]; // same picture, new rect: scale it
 const MORPH = [play, save]; // pill <-> circle: cross-fade old and new content
 const MOVE = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" };
 let compact = false;
+cover.inert = true;
+card.toggleAttribute("data-calm", flip.reducedMotion);
 
 function setCompact(next) {
   if (next === compact) return;
@@ -55,7 +57,9 @@ function setCompact(next) {
   const a = flip.capture(SOLID);
   const b = flip.capture(MORPH, { contentChanged: true });
   head.toggleAttribute("data-compact", next);
+  // Only the compact cover is a control; the big one is artwork
   cover.tabIndex = next ? 0 : -1;
+  cover.inert = !next;
   flip.play(a, MOVE);
   flip.play(b, { ...MOVE, contentChanged: true });
 }
@@ -77,7 +81,8 @@ head.addEventListener("wheel", (e) => {
   const room = e.deltaY > 0 ? list.scrollHeight - list.clientHeight - list.scrollTop : list.scrollTop;
   if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX) || room < 1) return;
   e.preventDefault();
-  list.scrollBy({ top: e.deltaY, behavior: "instant" });
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientHeight : 1;
+  list.scrollBy({ top: e.deltaY * unit, behavior: "instant" });
 }, { passive: false });
 
 // The compact cover is a "back to top" button, like tapping a phone's status bar
@@ -91,14 +96,22 @@ cover.addEventListener("click", () => {
 let current = -1;
 let playing = false;
 
+// A label change resizes the pill (Play -> Pause, Save -> Saved): fly it too, so
+// it also retargets a fold already in flight instead of jumping
+const relabel = (btn, mutate) => flip.transition(btn, mutate, { ...MOVE, contentChanged: true });
+
 function render() {
   rows.forEach((r, i) => {
     if (i === current) r.setAttribute("aria-current", "true");
     else r.removeAttribute("aria-current");
   });
   card.toggleAttribute("data-playing", playing);
-  play.setAttribute("aria-pressed", String(playing));
-  play.querySelector(".ch-label").textContent = playing ? "Pause" : "Play";
+  if (play.getAttribute("aria-pressed") !== String(playing)) {
+    relabel(play, () => {
+      play.setAttribute("aria-pressed", String(playing));
+      play.querySelector(".ch-label").textContent = playing ? "Pause" : "Play";
+    });
+  }
   if (current >= 0) {
     const b = document.createElement("b");
     b.textContent = TRACKS[current][0];
@@ -120,8 +133,10 @@ play.addEventListener("click", () => {
 
 save.addEventListener("click", () => {
   const on = save.getAttribute("aria-pressed") !== "true";
-  save.setAttribute("aria-pressed", String(on));
-  save.querySelector("svg").setAttribute("fill", on ? "currentColor" : "none");
-  save.querySelector(".ch-label").textContent = on ? "Saved" : "Save";
+  relabel(save, () => {
+    save.setAttribute("aria-pressed", String(on));
+    save.querySelector("svg").setAttribute("fill", on ? "currentColor" : "none");
+    save.querySelector(".ch-label").textContent = on ? "Saved" : "Save";
+  });
   status.textContent = on ? "Saved to your library" : "Removed from your library";
 });
