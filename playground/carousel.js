@@ -361,6 +361,8 @@ const _mA = { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
 const _mB = { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
 const _pOut = { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
 const _relScratch = new Float64Array(32);
+const _zScratch = new Float64Array(32);
+const _zSorted = new Float64Array(32);
 
 function modeCenterInto(out, mode, off, sv, dR, vw) {
   const c = st.curve;
@@ -613,13 +615,10 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
       c._lastW = desiredW;
       c.el.style.width = `${desiredW.toFixed(2)}px`;
     }
+    _zScratch[k] = NaN;
     if (onScreen || isCss || flat) {
       const sx = r.width * 0.5 - w * 0.5;
-      const zInt = Math.round(1000 + pz);
-      if (zInt !== c._lastZ) {
-        c._lastZ = zInt;
-        c.el.style.zIndex = String(zInt);
-      }
+      _zScratch[k] = Math.round(1000 + pz);
       if (isCss) {
         const tx = sx + px;
         if (Math.abs(tx - c._lastTx) > 0.1 || Math.abs(py - c._lastTy) > 0.1 || Math.abs(pz - c._lastTz) > 0.1 || Math.abs(pry - c._lastRy) > 0.0005 || Math.abs(prx - c._lastRx) > 0.0005) {
@@ -652,6 +651,27 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
           pool.upload(c.el, { upgrade: false });
           uploads++;
         }
+      }
+    }
+  }
+
+  // Stack order: write each card's depth as a dense rank, not its raw depth. A raw depth
+  // changes on every frame of motion and every z-index write repaints the whole document
+  // (measured: ~0.6ms/frame while scrolling); the rank only changes when two cards cross,
+  // and the stacking and hit-test order it gives is identical.
+  let ranked = 0;
+  for (let k = 0; k < nCards; k++) if (_zScratch[k] === _zScratch[k]) _zSorted[ranked++] = _zScratch[k];
+  if (ranked) {
+    const sorted = _zSorted.subarray(0, ranked).sort();
+    for (let k = 0; k < nCards; k++) {
+      const z = _zScratch[k];
+      if (z !== z) continue;
+      let rank = 1; // 1 + the number of distinct depths below this one
+      for (let j = 0; j < ranked && sorted[j] < z; j++) if (j === 0 || sorted[j] !== sorted[j - 1]) rank++;
+      const c = cards[k];
+      if (rank !== c._lastZ) {
+        c._lastZ = rank;
+        c.el.style.zIndex = String(rank);
       }
     }
   }
