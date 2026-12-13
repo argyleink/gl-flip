@@ -41,8 +41,8 @@ const items = ITEMS.map((p) => {
     <div class="pk-slot"><span class="pk-ghost" aria-hidden="true">In the bag</span></div>
     <div class="pk-meta"><strong>${p.name}</strong><span>LOT ${p.lot}</span></div>
     <div class="pk-buy"><span class="pk-price">${money(p.price)}</span>
-      <button type="button" class="pk-add" data-pk="add" data-id="${p.id}" aria-pressed="false">Add</button></div>`;
-  const li = document.createElement("li");
+      <button type="button" class="pk-add" data-pk="add" data-id="${p.id}">Add</button></div>`;
+  const li = document.createElement("div");
   li.className = "pk-item at-shelf";
   li.dataset.id = p.id;
   li.innerHTML = `
@@ -66,13 +66,20 @@ function render() {
     if (!inBag && it.li.parentNode !== it.slot) it.slot.appendChild(it.li);
     it.card.classList.toggle("is-out", inBag);
     it.btn.textContent = inBag ? "Remove" : "Add";
-    it.btn.setAttribute("aria-pressed", String(inBag));
+    it.btn.classList.toggle("is-in", inBag);
     it.btn.setAttribute("aria-label", `${inBag ? "Remove" : "Add"} ${it.name}`);
   }
   packed.forEach((it) => list.appendChild(it.li));
   const n = packed.length;
   const inBagAs = open && n > 0 ? "at-row" : "at-chip";
-  for (const it of items) it.li.className = `pk-item ${packed.includes(it) ? inBagAs : "at-shelf"}`;
+  for (const it of items) {
+    const inBag = packed.includes(it);
+    it.li.className = `pk-item ${inBag ? inBagAs : "at-shelf"}`;
+    // On the shelf the card already names it; in the bag it is a named list item
+    it.li.setAttribute("role", inBag ? "listitem" : "none");
+    if (inBag) it.li.setAttribute("aria-label", `${it.name}, ${money(it.price)}`);
+    else it.li.removeAttribute("aria-label");
+  }
   bag.dataset.open = String(open && n > 0);
   bag.classList.toggle("is-empty", n === 0);
   toggle.setAttribute("aria-expanded", String(open && n > 0));
@@ -143,6 +150,8 @@ function addAll() {
   const rest = items.filter((it) => !packed.includes(it));
   if (!rest.length) return;
   commit(() => { packed = [...packed, ...rest]; }, { travel: rest });
+  // Add all just went disabled under the pointer or keyboard: hand focus on
+  if (document.activeElement === btnAll) toggle.focus({ preventScroll: true });
   say(`${rest.length} packed`);
 }
 

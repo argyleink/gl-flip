@@ -83,10 +83,13 @@
   padding: 0 14px;
   transition: background 0.2s, color 0.2s;
 }
-.pk-add[aria-pressed="true"] { background: transparent; color: var(--ink); }
+.pk-add.is-in { background: transparent; color: var(--ink); }
 .pk-add:focus-visible,
 .pk-remove:focus-visible,
 .pk-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* On the dark bag a dark ring would vanish */
+.pk-remove:focus-visible,
+.pk-toggle:focus-visible { outline-color: #fafafa; outline-offset: -2px; }
 
 /* --- The travelling element -------------------------------------------- */
 .pk-item {
