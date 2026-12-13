@@ -233,7 +233,7 @@
 .cs-hint { flex: 1; font-size: 12px; color: var(--ink-subtle); text-align: center; }
 .cs-step { min-width: 44px; }
 
-.sr {
+.cs-sr {
   position: absolute;
   width: 1px;
   height: 1px;

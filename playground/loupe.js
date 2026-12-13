@@ -27,7 +27,7 @@ const frames = FRAMES.map((f, i) => {
   el.dataset.index = String(i);
   el.setAttribute("aria-labelledby", `cs-title-${f.id}`);
   const stars = [1, 2, 3, 4, 5].map((n) =>
-    `<label><input type="radio" name="cs-rate-${f.id}" value="${n}" /><span aria-hidden="true">★</span><span class="sr">${n} of 5</span></label>`).join("");
+    `<label><input type="radio" name="cs-rate-${f.id}" value="${n}" /><span aria-hidden="true">★</span><span class="cs-sr">${n} of 5</span></label>`).join("");
   el.innerHTML = `
     <button type="button" class="cs-hit" aria-label="Open frame ${f.id}, ${f.title}"></button>
     <div class="cs-photo plate-${i}" aria-hidden="true"><span class="cs-num">${f.id}</span></div>
@@ -37,7 +37,7 @@ const frames = FRAMES.map((f, i) => {
     </div>
     <div class="cs-detail">
       <span class="cs-exp">${f.id} · ${f.exp}</span>
-      <fieldset class="cs-rate"><legend class="sr">Rate frame ${f.id}</legend>${stars}</fieldset>
+      <fieldset class="cs-rate"><legend class="cs-sr">Rate frame ${f.id}</legend>${stars}</fieldset>
       <label class="cs-note">Grease pencil
         <input type="text" maxlength="40" spellcheck="false" placeholder="Crop tighter, print 8x10" />
       </label>
@@ -55,7 +55,6 @@ const frames = FRAMES.map((f, i) => {
 const slots = frames.map((el) => el.parentElement);
 
 let open = null; // the frame in the loupe
-let opener = null; // where focus goes back to
 const FX = { vertexEffect: "cloth", fragmentEffect: "glassSheen", contentChanged: true, zIndex: 850 };
 
 const say = (el, verb) => {
@@ -95,7 +94,7 @@ function setBackdrop(on) {
   backdrop.style.opacity = "";
 }
 
-function openFrame(el, { from = null } = {}) {
+function openFrame(el) {
   if (el === open) return;
   const prev = open;
   const moving = prev ? [prev, el] : [el];
@@ -105,7 +104,6 @@ function openFrame(el, { from = null } = {}) {
     setBackdrop(true);
   }, FX);
   open = el;
-  if (!prev) opener = from || el.querySelector(".cs-hit");
   el.querySelector(".cs-close").focus({ preventScroll: true });
   say(el, prev ? "Stepped to" : "Opened");
 }
@@ -117,9 +115,8 @@ function closeFrame({ velocity = null } = {}) {
   // Dropped by a drag: makeDraggable re-measures and flies it home with the flick
   if (velocity) { toSheet(el); setBackdrop(false); }
   else flip.transition(el, () => { toSheet(el); setBackdrop(false); }, FX);
-  const back = opener || el.querySelector(".cs-hit");
-  opener = null;
-  back.focus({ preventScroll: true });
+  // Focus lands on the frame you just put back (after stepping, not the first one)
+  el.querySelector(".cs-hit").focus({ preventScroll: true });
   say(el, "Back on the sheet:");
 }
 
@@ -132,7 +129,7 @@ function step(dir) {
 // Listeners sit on each frame (not the sheet or loupe): a frame still settling
 // is parked inside the glass canvas, so its events never bubble through them.
 frames.forEach((el) => {
-  el.querySelector(".cs-hit").addEventListener("click", (e) => openFrame(el, { from: e.currentTarget }));
+  el.querySelector(".cs-hit").addEventListener("click", (e) => openFrame(el));
   el.querySelector(".cs-close").addEventListener("click", () => closeFrame());
   el.querySelectorAll(".cs-step").forEach((b) => b.addEventListener("click", () => step(+b.dataset.step)));
   el.querySelector(".cs-rate").addEventListener("change", () => { syncThumb(el); say(el, "Rated"); });
@@ -199,8 +196,12 @@ window.addEventListener("pointercancel", endDrag);
 
 backdrop.addEventListener("click", () => closeFrame());
 
+// Capture phase: while the loupe is open it owns the keyboard, so the other
+// demos' window shortcuts (Space shuffles the bento, arrows walk the catalog)
+// never act on the page behind the modal.
 window.addEventListener("keydown", (e) => {
   if (!open) return;
+  if (!open.contains(e.target) || ["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) e.stopImmediatePropagation();
   if (e.key === "Escape") { e.preventDefault(); closeFrame(); return; }
   // Arrows belong to the note field and the star radios when they have focus
   const ownsArrows = e.target instanceof HTMLInputElement;
@@ -220,4 +221,4 @@ window.addEventListener("keydown", (e) => {
     else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
-});
+}, { capture: true });
