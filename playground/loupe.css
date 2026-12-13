@@ -75,6 +75,20 @@
   border-radius: 4px;
   overflow: hidden;
   background: #2a2a2a;
+  container-type: inline-size;
+}
+/* Grease pencil, written straight onto the print (scales with it to the thumb) */
+.cs-scrawl {
+  position: absolute;
+  top: 7%;
+  right: 6%;
+  max-width: 70%;
+  transform: rotate(-5deg);
+  font: 700 6.4cqi/1.1 "Marker Felt", "Comic Sans MS", ui-rounded, sans-serif;
+  color: #ffffff;
+  text-align: right;
+  text-shadow: 0 0 0.5cqi #000, 0 0.3cqi 1cqi rgba(0, 0, 0, 0.8);
+  overflow-wrap: anywhere;
 }
 .cs-num {
   position: absolute;

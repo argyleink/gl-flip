@@ -30,7 +30,7 @@ const frames = FRAMES.map((f, i) => {
     `<label><input type="radio" name="cs-rate-${f.id}" value="${n}" /><span aria-hidden="true">★</span><span class="cs-sr">${n} of 5</span></label>`).join("");
   el.innerHTML = `
     <button type="button" class="cs-hit" aria-label="Open frame ${f.id}, ${f.title}"></button>
-    <div class="cs-photo plate-${i}" aria-hidden="true"><span class="cs-num">${f.id}</span></div>
+    <div class="cs-photo plate-${i}" aria-hidden="true"><span class="cs-num">${f.id}</span><span class="cs-scrawl"></span></div>
     <div class="cs-cap">
       <strong id="cs-title-${f.id}">${f.title}</strong>
       <span class="cs-thumb-rate" aria-hidden="true"></span>
@@ -69,7 +69,8 @@ function syncThumb(el) {
   const v = +(el.querySelector(".cs-rate input:checked")?.value || 0);
   const note = el.querySelector(".cs-note input").value.trim();
   el.querySelector(".cs-thumb-rate").textContent = v ? "★".repeat(v) : "";
-  el.querySelector(".cs-num").textContent = FRAMES[+el.dataset.index].id + (note ? " ✎" : "");
+  // The note is written on the print itself, so it rides back onto the thumb
+  el.querySelector(".cs-scrawl").textContent = note;
 }
 
 function toLoupe(el) {
@@ -133,6 +134,7 @@ frames.forEach((el) => {
   el.querySelector(".cs-close").addEventListener("click", () => closeFrame());
   el.querySelectorAll(".cs-step").forEach((b) => b.addEventListener("click", () => step(+b.dataset.step)));
   el.querySelector(".cs-rate").addEventListener("change", () => { syncThumb(el); say(el, "Rated"); });
+  // Typing writes on the print live, even while it is parked in the glass canvas
   el.querySelector(".cs-note input").addEventListener("input", () => syncThumb(el));
 
   // Drag to dismiss, only from the print itself and only while it is open
