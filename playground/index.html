@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./carousel.css" />
   <link rel="stylesheet" href="./inputs.css" />
   <link rel="stylesheet" href="./reorder.css" />
+  <link rel="stylesheet" href="./loupe.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -574,6 +575,27 @@
       </div>
       <output class="surface-readout" id="set-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 13: Contact sheet -> loupe (shared-element lightbox, drag to dismiss) -->
+    <section aria-labelledby="cs-heading">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">13 · Shared Element Lightbox</div>
+          <h2 id="cs-heading">Contact Sheet</h2>
+          <p class="subtitle">
+            Pick a frame: the thumbnail itself flies off the strip and opens into a print, no clone. The print is live HTML, so
+            rate it and write on it, then drag it down or flick it to drop it back in its slot with the speed you threw it.
+            <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> swaps prints mid-flight, <span class="kbd">Esc</span> closes.
+          </p>
+        </div>
+      </div>
+
+      <div class="cs-stage">
+        <ol class="cs-sheet" id="cs-sheet" aria-label="Contact sheet, roll 14"></ol>
+      </div>
+      <output class="surface-readout" id="cs-status" aria-live="polite"></output>
+      <div class="cs-backdrop" id="cs-backdrop"></div>
+      <div class="cs-loupe" id="cs-loupe" role="dialog" aria-modal="true"></div>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -582,5 +604,6 @@
   <script type="module" src="./carousel.js"></script>
   <script type="module" src="./inputs.js"></script>
   <script type="module" src="./reorder.js"></script>
+  <script type="module" src="./loupe.js"></script>
 </body>
 </html>

@@ -44,6 +44,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 08 | Form in Flight | `DrawableSurface`: a working form while it moves |
 | 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
 | 10 | Setlist Shuffle | live drag-to-reorder (neighbours retargeted mid-flight), shared-element sort underline |
+| 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

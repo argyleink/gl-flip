@@ -1,0 +1,253 @@
+/* Demo 13: contact sheet -> loupe (shared-element lightbox, drag to dismiss) */
+
+.cs-stage {
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 40px 20px;
+}
+
+/* A strip of film: sprocket holes along both edges */
+.cs-sheet {
+  --hole: rgba(255, 255, 255, 0.82);
+  list-style: none;
+  max-width: 880px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 34px 18px;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 5px 4px at 50% 50%, var(--hole) 98%, transparent) 0 10px / 22px 14px repeat-x,
+    radial-gradient(ellipse 5px 4px at 50% 50%, var(--hole) 98%, transparent) 0 calc(100% - 10px) / 22px 14px repeat-x,
+    #121212;
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.6);
+}
+
+/* The slot keeps its size while its frame is out on the loupe */
+.cs-slot { position: relative; border-radius: 6px; }
+.cs-slot::before {
+  content: "";
+  display: block;
+  aspect-ratio: 3 / 2;
+  margin-bottom: 30px;
+}
+.cs-slot:not(:has(.cs-frame))::after {
+  content: attr(data-id) " · out";
+  position: absolute;
+  inset: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  font: 11px/1 ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.cs-frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #f4f4f4;
+  border-radius: 6px;
+}
+
+.cs-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+.cs-hit:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
+
+.cs-photo {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #2a2a2a;
+}
+.cs-num {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font: 600 10px/1 ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 3px 5px;
+  border-radius: 3px;
+}
+
+.cs-cap {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 12px;
+}
+.cs-cap strong { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-thumb-rate { font-size: 11px; letter-spacing: 1px; color: #ffffff; flex: none; }
+
+.cs-detail { display: none; }
+
+/* --- The plates: monochrome "photographs" made of gradients ---------------- */
+.plate-0 { /* moonrise over water */
+  background:
+    radial-gradient(circle at 68% 34%, #fafafa 0 7%, rgba(255, 255, 255, 0.25) 8%, transparent 22%),
+    linear-gradient(to bottom, transparent 62%, rgba(255, 255, 255, 0.12) 62.5%, transparent 64%),
+    repeating-linear-gradient(to bottom, transparent 0 5px, rgba(255, 255, 255, 0.05) 5px 6px),
+    linear-gradient(#0d0d0d, #3a3a3a 62%, #1a1a1a 62%, #050505);
+}
+.plate-1 { /* dunes */
+  background:
+    radial-gradient(120% 60% at 20% 110%, #d8d8d8 40%, transparent 41%),
+    radial-gradient(110% 55% at 85% 100%, #9a9a9a 45%, transparent 46%),
+    radial-gradient(130% 60% at 40% 85%, #5c5c5c 45%, transparent 46%),
+    linear-gradient(#e9e9e9, #bdbdbd);
+}
+.plate-2 { /* breakwater, long exposure: a jetty running out to the horizon */
+  background:
+    conic-gradient(from 194deg at 46% 54%, transparent 0 4deg, #0a0a0a 4deg 22deg, transparent 22deg),
+    linear-gradient(to bottom, transparent 53.5%, rgba(255, 255, 255, 0.7) 54%, transparent 55%),
+    linear-gradient(to bottom, #f4f4f4, #bcbcbc 54%, #8c8c8c 54%, #d2d2d2);
+}
+.plate-3 { /* stairwell */
+  background:
+    radial-gradient(circle at 50% 50%, #000 0 9%, transparent 10%),
+    repeating-radial-gradient(circle at 50% 50%, #e0e0e0 0 6px, #2b2b2b 6px 12px, #8a8a8a 12px 14px),
+    #222;
+}
+.plate-4 { /* fog grove */
+  background:
+    linear-gradient(to bottom, rgba(240, 240, 240, 0.9), rgba(240, 240, 240, 0.2) 70%),
+    repeating-linear-gradient(90deg, transparent 0 18px, #3a3a3a 18px 22px, transparent 22px 41px, #6a6a6a 41px 43px, transparent 43px 63px),
+    linear-gradient(#f0f0f0, #9a9a9a);
+}
+.plate-5 { /* night freeway light trails */
+  background:
+    repeating-linear-gradient(-14deg, transparent 0 9px, rgba(255, 255, 255, 0.75) 9px 10px, transparent 10px 15px, rgba(255, 255, 255, 0.3) 15px 16px, transparent 16px 26px) 0 70% / 100% 34% no-repeat,
+    radial-gradient(circle at 80% 20%, rgba(255, 255, 255, 0.35), transparent 30%),
+    linear-gradient(#050505, #1f1f1f 60%, #0a0a0a);
+}
+
+/* --- The loupe (lightbox) -------------------------------------------------- */
+.cs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 700;
+  background: rgba(10, 10, 10, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s ease, visibility 0s linear 0.28s;
+}
+.cs-backdrop.open { opacity: 1; visibility: visible; transition: opacity 0.28s ease; }
+
+.cs-loupe {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  display: grid;
+  place-items: center;
+  /* Clears the sticky toolbar (it sits above the loupe) */
+  padding: calc(var(--cs-top, 0px) + 16px) 16px 16px;
+  pointer-events: none;
+  visibility: hidden;
+}
+.cs-loupe.open { visibility: visible; }
+
+.cs-frame.is-open {
+  position: relative;
+  inset: auto;
+  width: min(760px, 100%, (100dvh - var(--cs-top, 0px) - 230px) * 1.5);
+  max-height: calc(100dvh - var(--cs-top, 0px) - 32px);
+  overflow: auto;
+  gap: 14px;
+  padding: 14px 14px 16px;
+  border-radius: 18px;
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
+  pointer-events: auto;
+  /* Only used without WebGL, where the print is dragged with a CSS transform */
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cs-frame.is-open .cs-hit { display: none; }
+.cs-frame.is-open .cs-photo { border-radius: 10px; cursor: grab; touch-action: none; }
+.cs-frame.is-open .cs-photo:active { cursor: grabbing; }
+.cs-frame.is-open .cs-num { font-size: 12px; left: 12px; bottom: 10px; }
+.cs-frame.is-open .cs-cap { font-size: 20px; padding: 0 4px; }
+.cs-frame.is-open .cs-cap strong { font-weight: 600; letter-spacing: -0.03em; white-space: normal; }
+.cs-frame.is-open .cs-thumb-rate { display: none; }
+
+.cs-frame.is-open .cs-detail {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 0 4px;
+}
+.cs-exp { font: 12px/1.4 ui-monospace, monospace; color: var(--ink-muted); }
+
+.cs-rate { display: flex; border: 0; gap: 2px; }
+.cs-rate label { position: relative; cursor: pointer; font-size: 22px; line-height: 1; color: #d4d4d4; padding: 2px; }
+.cs-rate input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.cs-rate label:has(~ label input:checked), .cs-rate label:has(input:checked) { color: var(--ink); }
+.cs-rate label:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 4px; }
+
+.cs-note {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.cs-note input {
+  font: 15px/1.3 "Marker Felt", "Comic Sans MS", ui-rounded, sans-serif;
+  color: var(--ink);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.cs-note input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.cs-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cs-hint { flex: 1; font-size: 12px; color: var(--ink-subtle); text-align: center; }
+.cs-step { min-width: 44px; }
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .cs-stage { padding: 24px 10px; }
+  .cs-sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 30px 12px; }
+  .cs-frame.is-open { padding: 10px 10px 14px; }
+  .cs-frame.is-open .cs-cap { font-size: 17px; }
+  .cs-hint { display: none; }
+  .cs-actions { justify-content: flex-end; }
+  .cs-actions .cs-close { margin-left: auto; }
+}
