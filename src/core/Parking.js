@@ -238,6 +238,8 @@ export class Parking {
     // Cache body's inherited styles once per batch so we only copy properties that actually differ
     const bodyCs = getComputedStyle(document.body);
     const bodyInherited = INHERITED.map((p) => bodyCs.getPropertyValue(p));
+    // Read now, while layout is clean: re-parked elements get pinned to their slot below
+    const canvasBox = els.length ? this.canvas.getBoundingClientRect() : null;
 
     for (const el of els) {
       if (this.records.has(el)) continue;
@@ -286,6 +288,15 @@ export class Parking {
 
     // 2. Writes
     for (const job of jobs) this._move(job);
+    // A re-parked element would otherwise hit test at the transform it had
+    // when it was last parked (home() does not clear it, see there). Pin it
+    // to its slot until the glass layer draws it (~0.015ms per element).
+    if (canvasBox) {
+      for (const job of jobs) {
+        const m = new DOMMatrix([1, 0, 0, 1, job.rect.left - canvasBox.left, job.rect.top - canvasBox.top]);
+        try { this.canvas.updateElementGeometry(job.el, { canvasTransform: m }); } catch { /* not drawable yet */ }
+      }
+    }
 
     // 3. One verifying read: did the slot keep its layout, and does the parked
     //    copy still compute the same styles?
@@ -418,7 +429,11 @@ export class Parking {
     const t0 = performance.now();
     this.records.delete(el);
     rec.ghost?.remove();
-    try { this.canvas.clearElementGeometry(el); } catch { /* never drawn */ }
+    // No clearElementGeometry() here: it costs ~0.2ms per element in Chrome
+    // (most of a home), and geometry only applies while the element is a
+    // canvas child. Out of the canvas it hit tests from its slot; the next
+    // park overwrites the stale transform before it can catch a pointer
+    // (parkMany() pins it to the slot, then the glass layer's next draw).
     if (rec.ph.isConnected) {
       this._relocate(el, rec.ph.parentNode, rec.ph);
       rec.ph.remove();
