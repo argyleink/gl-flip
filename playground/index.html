@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./inputs.css" />
   <link rel="stylesheet" href="./reorder.css" />
   <link rel="stylesheet" href="./loupe.css" />
+  <link rel="stylesheet" href="./pack.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -596,6 +597,41 @@
       <div class="cs-backdrop" id="cs-backdrop"></div>
       <div class="cs-loupe" id="cs-loupe" role="dialog" aria-modal="true"></div>
     </section>
+    <!-- DEMO 14: Fly to bag + morphing bag drawer -->
+    <section aria-labelledby="pk-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">14 &middot; Fly to Bag &amp; Morphing Drawer</div>
+          <h2 id="pk-title">Pick &amp; Pack</h2>
+          <p class="subtitle">
+            Each thumbnail is one element that lives on the shelf or in the bag, never a copy. Add something and it arcs into
+            the packed stack; open the bag and the same chips stretch into rows while the backdrop morphs; remove one and it
+            flies home. Click again mid-flight (add, remove, open, Add all, Empty) and everything in the air turns around.
+          </p>
+        </div>
+        <div class="pk-actions">
+          <button type="button" class="pill" id="pk-all" data-pk="all">Add all</button>
+          <button type="button" class="pill" id="pk-empty" data-pk="empty">Empty bag</button>
+        </div>
+      </div>
+
+      <div class="pk-stage">
+        <div class="pk-shelf" id="pk-shelf"></div>
+        <aside class="pk-bag is-empty" id="pk-bag" data-open="false" aria-label="Bag">
+          <div class="pk-shell" aria-hidden="true"></div>
+          <div class="pk-head">
+            <button type="button" class="pk-toggle" id="pk-toggle" data-pk="toggle" aria-expanded="false" aria-controls="pk-list">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+              <span class="pk-count" id="pk-count">Bag is empty</span>
+              <span class="pk-total" id="pk-total"></span>
+              <svg class="pk-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <ul class="pk-list" id="pk-list" aria-label="In the bag"></ul>
+        </aside>
+      </div>
+      <output class="surface-readout" id="pk-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -605,5 +641,6 @@
   <script type="module" src="./inputs.js"></script>
   <script type="module" src="./reorder.js"></script>
   <script type="module" src="./loupe.js"></script>
+  <script type="module" src="./pack.js"></script>
 </body>
 </html>
