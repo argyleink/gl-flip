@@ -155,6 +155,20 @@ function render() {
   }
 
   stage.dataset.open = String(!!openF);
+  // Name + Done fade in only once the plate has landed and left the glass layer
+  // (it covers the DOM while parked), so they never pop in underneath it.
+  stage.dataset.ready = "false";
+  const token = (stage._rdy = (stage._rdy || 0) + 1);
+  if (openF) {
+    const t0 = performance.now();
+    const wait = () => {
+      if (stage._rdy !== token) return;
+      const busy = [...flip.active.keys()].some((e) => stage.contains(e));
+      if (busy && performance.now() - t0 < 4000) return void setTimeout(wait, 60);
+      setTimeout(() => { if (stage._rdy === token) stage.dataset.ready = "true"; }, 700);
+    };
+    setTimeout(wait, 120);
+  }
   sheet.hidden = false;
   sheet.inert = !openF;
   // While a folder is open the home screen behind the scrim is out of reach
@@ -199,7 +213,7 @@ function commit(mutate, { held = null } = {}) {
   // zIndex: the glass layer sorts by it, so the icons ride above the plate they land on
   flip.play(sReflow, { ...CHROME, contentChanged: true });
   flip.play(sPlates, { ...CHROME, physics: SETTLE, contentChanged: true, zIndex: 5 });
-  flip.play(sIcons, { physics: regroup ? "swoop" : SETTLE, ...(regroup ? {} : { vertexEffect: "none" }), contentChanged: true, zIndex: 10 });
+  flip.play(sIcons, { physics: regroup ? "swoop" : SETTLE, vertexEffect: "none", contentChanged: true, zIndex: 10 });
 }
 
 function say(text) {
