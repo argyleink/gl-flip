@@ -231,11 +231,20 @@ export class Parking {
     return this._verdicts.get(el)?.get(el.className);
   }
 
-  _setVerdict(el, ok, reason) {
+  /**
+   * `perLook` verdicts (a fingerprint compare) belong to the className and are
+   * kept alongside the element's other looks. A context reject (display, slot
+   * layout) is about where the element is now, so it replaces them all and is
+   * retried on the next className change, as before.
+   */
+  _setVerdict(el, ok, reason, perLook = true) {
     let m = this._verdicts.get(el);
-    if (!m) this._verdicts.set(el, (m = new Map()));
-    else if (m.size >= VERDICTS_PER_EL && !m.has(el.className)) m.delete(m.keys().next().value);
-    m.set(el.className, { ok, reason });
+    if (!m || !perLook) this._verdicts.set(el, (m = new Map()));
+    else {
+      for (const [k, v] of m) if (v.context) m.delete(k);
+      if (m.size >= VERDICTS_PER_EL && !m.has(el.className)) m.delete(m.keys().next().value);
+    }
+    m.set(el.className, { ok, reason, context: !perLook });
   }
 
   /**
@@ -320,6 +329,7 @@ export class Parking {
       const rec = this.records.get(job.el);
       if (!rec) continue;
       let reason = "";
+      let perLook = false;
       if (!job.outOfFlow && !job.transformed) {
         const p = rec.ph.getBoundingClientRect();
         if (Math.abs(p.left - job.rect.left) > 0.5 || Math.abs(p.top - job.rect.top) > 0.5 ||
@@ -330,11 +340,12 @@ export class Parking {
       if (!reason && job.before) {
         checked++;
         reason = this._diff(job.before, this._fingerprint(job.el));
+        perLook = true;
         this._setVerdict(job.el, !reason, reason);
       }
       if (reason) {
         this.home(job.el);
-        this._reject(job.el, reason);
+        this._reject(job.el, reason, perLook);
         rejected.add(job.el);
       }
     }
@@ -346,10 +357,10 @@ export class Parking {
     return rejected;
   }
 
-  _reject(el, reason) {
+  _reject(el, reason, perLook = false) {
     this.stats.rejects++;
     this.stats.lastReject = reason;
-    this._setVerdict(el, false, reason);
+    this._setVerdict(el, false, reason, perLook);
   }
 
   _borderBoxSize(el, cs) {
