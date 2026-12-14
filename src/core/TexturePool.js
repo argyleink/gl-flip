@@ -89,6 +89,9 @@ export class TexturePool {
     this._textRange = document.createRange();
     this._fontMetricsCache = new Map();
     this._foreignObjectSupported = typeof XMLSerializer !== "undefined";
+    // Largest foreignObject upload already checked with gl.getError()
+    this._foVerifiedW = 0;
+    this._foVerifiedH = 0;
     this._foQueue = [];
     this._foTimer = 0;
     this._disposed = false;
@@ -537,9 +540,18 @@ export class TexturePool {
           this._updateSlotBytes(slot, targetW, targetH);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, off);
         }
-        if (gl.getError() !== gl.NO_ERROR) {
-          this._foreignObjectSupported = false;
-          return;
+        // gl.getError() is a synchronous round trip to the GPU process: it waits for the
+        // upload just queued, 0.6-12ms of main thread in the middle of a flight. Ask only
+        // when this upload is bigger than any that already passed (the first one answers
+        // whether this browser can upload a foreignObject raster at all; a bigger one can
+        // still hit MAX_TEXTURE_SIZE or run out of memory). The raster path never asks.
+        if (targetW > this._foVerifiedW || targetH > this._foVerifiedH) {
+          if (gl.getError() !== gl.NO_ERROR) {
+            this._foreignObjectSupported = false;
+            return;
+          }
+          this._foVerifiedW = Math.max(this._foVerifiedW, targetW);
+          this._foVerifiedH = Math.max(this._foVerifiedH, targetH);
         }
         this._enforceBudget(el);
       } catch (_) {
