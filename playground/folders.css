@@ -126,6 +126,10 @@
   .hf-folder { opacity: 0; scale: 0.6; }
 }
 .hf-folder.is-gone { display: none; }
+/* The tile's name steps aside while its folder is open (the plate is sitting
+   over it) and returns once the plate has shrunk back to the tile */
+.hf-fname { transition: opacity 0.2s 0.12s; }
+.hf-folder.is-open .hf-fname { opacity: 0; transition-delay: 0s; }
 
 .hf-well {
   position: relative;
@@ -289,5 +293,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hf-folder, .hf-well, .hf-scrim, .hf-title, .hf-done { transition: none; }
+  .hf-folder, .hf-well, .hf-fname, .hf-scrim, .hf-title, .hf-done { transition: none; }
 }

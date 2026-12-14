@@ -122,7 +122,10 @@ function render() {
   if (!grouped) apps.forEach((a) => a.folder && home.push(a.el));
   // Folder tiles always go last: hidden while spilled, they never hold a cell ahead of an icon
   folders.forEach((f) => home.push(f.tile));
-  home.forEach((el) => grid.appendChild(el)); // appendChild moves: final order = state order
+  // Final order = state order, but only move what is out of place: re-inserting a
+  // node restarts its style, and a folder tile's @starting-style entry (opacity 0,
+  // scale .6) would replay on every render and shrink the tile the flight lands on
+  home.forEach((el, i) => { if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] ?? null); });
 
   for (const f of folders) {
     f.tile.classList.toggle("is-gone", !grouped);
@@ -163,6 +166,9 @@ function render() {
 }
 
 const CHROME = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" };
+// Open, close and file: slightly overdamped, so a plate and its icons shrink
+// into a tile together and neither undershoots the tile on the way in
+const SETTLE = { stiffness: 210, damping: 30, mass: 1.0, timeScale: 1.0 };
 
 // One mutation, three motion groups, all captured before the single DOM write
 // so anything already in flight is picked up from where it is drawn now:
@@ -192,8 +198,8 @@ function commit(mutate, { held = null } = {}) {
   render();
   // zIndex: the glass layer sorts by it, so the icons ride above the plate they land on
   flip.play(sReflow, { ...CHROME, contentChanged: true });
-  flip.play(sPlates, { ...CHROME, contentChanged: true, zIndex: 5 });
-  flip.play(sIcons, { physics: regroup ? "swoop" : "fluid", contentChanged: true, zIndex: 10 });
+  flip.play(sPlates, { ...CHROME, physics: SETTLE, contentChanged: true, zIndex: 5 });
+  flip.play(sIcons, { physics: regroup ? "swoop" : SETTLE, ...(regroup ? {} : { vertexEffect: "none" }), contentChanged: true, zIndex: 10 });
 }
 
 function say(text) {
