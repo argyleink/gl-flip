@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./notify.css" />
   <link rel="stylesheet" href="./loupe.css" />
   <link rel="stylesheet" href="./pack.css" />
+  <link rel="stylesheet" href="./player.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -664,6 +665,30 @@
       </div>
       <output class="surface-readout" id="pk-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 16: Mini player <-> Now Playing sheet -->
+    <section aria-labelledby="np-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">16 &middot; Docked Bar &rArr; Full Sheet</div>
+          <h2 id="np-title">Now Playing</h2>
+          <p class="subtitle">
+            One player, two layouts. Tap the bar and every piece moves on its own spring: the art grows out of its thumbnail,
+            the hairline stretches into a scrubber, the queue spills out of the bar. Each queue row is the same element as that
+            track's slot under the art, so skipping sends it in while the old track rides to the back. Drag the sheet down (or
+            flick it) to dock it, and tap anything mid-flight to turn it around.
+          </p>
+        </div>
+      </div>
+
+      <div class="np-stage">
+        <div class="np-device" id="np-device">
+          <div class="np-lib-head"><small>Practice set</small><strong>Library</strong></div>
+          <div class="np-library" id="np-library" aria-label="Library"></div>
+          <div class="np is-mini" id="np" role="region" aria-label="Player"></div>
+        </div>
+      </div>
+      <output class="surface-readout" id="np-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -675,5 +700,6 @@
   <script type="module" src="./notify.js"></script>
   <script type="module" src="./loupe.js"></script>
   <script type="module" src="./pack.js"></script>
+  <script type="module" src="./player.js"></script>
 </body>
 </html>
