@@ -1,0 +1,225 @@
+/* Demo 14: Pick & Pack. Thumbnails fly into a bag that morphs from a packed
+   stack into a list. The same <li> is styled by where it lives. */
+
+.pk-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 28px;
+}
+
+.pk-shelf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 12px 12px 14px;
+}
+
+.pk-slot {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 18px;
+}
+.pk-ghost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--ink-subtle);
+  border-radius: inherit;
+  color: var(--ink-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.pk-card.is-out .pk-ghost { opacity: 1; }
+
+.pk-meta { display: grid; gap: 2px; padding: 0 4px; }
+.pk-meta strong { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+.pk-meta span { font-size: 11px; color: var(--ink-muted); letter-spacing: 0.06em; }
+
+.pk-buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 0 4px;
+}
+.pk-price { font-size: 15px; font-variant-numeric: tabular-nums; }
+
+.pk-add,
+.pk-head button {
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pk-add {
+  min-width: 84px;
+  min-height: 36px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 14px;
+  transition: background 0.2s, color 0.2s;
+}
+.pk-add.is-in { background: transparent; color: var(--ink); }
+.pk-add:focus-visible,
+.pk-remove:focus-visible,
+.pk-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* On the dark bag a dark ring would vanish */
+.pk-remove:focus-visible,
+.pk-toggle:focus-visible { outline-color: #fafafa; outline-offset: -2px; }
+
+/* --- The travelling element -------------------------------------------- */
+.pk-item {
+  position: relative;
+  z-index: 3;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  border-radius: 18px;
+  background: #ececec;
+  overflow: hidden;
+}
+.pk-art { display: grid; place-items: center; }
+.pk-art svg { width: 62%; height: auto; display: block; }
+.pk-text,
+.pk-remove { display: none; }
+
+/* Each look is a class on the item itself, never an ancestor selector: while
+   it flies the item may be parked in the glass canvas, away from the shelf or
+   bag, and must still look like the place it is going (README: Fidelity). */
+
+/* On the shelf: a big square plate */
+.pk-item.at-shelf { position: absolute; inset: 0; }
+.pk-item.at-shelf .pk-art { height: 100%; }
+
+/* --- The bag ------------------------------------------------------------ */
+.pk-bag {
+  position: sticky;
+  z-index: 5;
+  top: 96px;
+  color: #fafafa;
+  padding: 6px 6px 10px;
+  min-height: 132px;
+}
+/* The bag's backdrop is its own childless element so it can morph as a plain
+   rounded rect while the items fly over it */
+.pk-shell {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 26px;
+  background: #111;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.45);
+}
+
+.pk-head { position: relative; z-index: 2; }
+.pk-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: inherit;
+  padding: 0 12px;
+  text-align: start;
+}
+.pk-toggle:disabled { cursor: default; }
+.pk-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.pk-count { font-weight: 600; letter-spacing: -0.01em; }
+.pk-total { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: #a3a3a3; }
+.pk-chev { transition: rotate 0.3s; }
+.pk-bag[data-open="true"] .pk-chev { rotate: 180deg; }
+.pk-bag.is-empty .pk-chev { opacity: 0.3; }
+
+.pk-list {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  padding: 6px 10px 0 22px;
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.pk-bag.is-empty .pk-list::before {
+  content: "Tap Add on anything";
+  margin: 14px 0 0 -10px;
+  color: #737373;
+  font-size: 13px;
+}
+
+/* Packed: an overlapping stack of chips */
+.pk-item.at-chip {
+  width: 54px;
+  height: 54px;
+  margin-inline-start: -12px;
+  border-radius: 15px;
+  box-shadow: 0 0 0 3px #111;
+}
+
+/* Open: full rows */
+.pk-bag[data-open="true"] .pk-list { flex-direction: column; flex-wrap: nowrap; padding: 4px 4px 0; row-gap: 6px; }
+.pk-item.at-row {
+  color: #fafafa;
+  grid-template-columns: 52px minmax(0, 1fr) 40px;
+  gap: 12px;
+  height: 64px;
+  padding: 6px;
+  border-radius: 18px;
+  background: #222;
+}
+.pk-item.at-row .pk-art { height: 52px; border-radius: 13px; background: #ececec; }
+.pk-item.at-row .pk-text { display: grid; gap: 2px; min-width: 0; }
+.pk-item.at-row .pk-text strong { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-item.at-row .pk-text span { font-size: 11px; color: #a3a3a3; letter-spacing: 0.04em; }
+.pk-item.at-row .pk-remove {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #a3a3a3;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pk-remove:hover { color: #fafafa; background: #333; }
+.pk-remove svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+@media (max-width: 900px) {
+  .pk-stage { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .pk-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pk-card { padding: 10px 10px 12px; border-radius: 20px; }
+  /* A mobile cart bar: stays in reach at the bottom while you browse the shelf */
+  .pk-bag { top: auto; bottom: 12px; }
+}
+
+.pk-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pk-actions .pill:disabled { opacity: 0.4; cursor: default; }
