@@ -8,6 +8,26 @@
 // the art while the old track travels to the end of the queue. Click again
 // mid-flight, or drag the sheet down, and everything in the air retargets.
 import { flip } from "./app.js";
+import { FRAGMENT_PRESETS } from "../src/index.js";
+
+// The per-second tick: a soft inverted band sweeps the scrubber left to right
+// while the glass bends the pixels under it a hair, and the old digits give way
+// to the new ones underneath. Only a shader can lens and invert a moving band
+// of live UI like this; mixVal is the sweep position (the cross-fade progress).
+FRAGMENT_PRESETS.tick = `
+  vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
+    float m = clamp(mixVal, 0.0, 1.0);
+    float front = -0.18 + m * 1.36;
+    float d = (uv.x - front) * 5.0;
+    float band = exp(-d * d);
+    vec2 bend = vec2(-d * band * 0.045, sin(uv.x * 40.0 - m * 18.0) * band * 0.12);
+    vec4 c = sampleBase(tFrom, tTo, clamp(uv + bend, 0.0, 1.0), vel, mixVal);
+    vec3 inv = vec3(c.a) - c.rgb;
+    vec3 rgb = mix(c.rgb, inv, band);
+    return vec4(rgb, c.a);
+  }
+`;
+const TICK = { physics: "snappy", vertexEffect: "none", fragmentEffect: "tick", contentChanged: true };
 
 // Glyphs carry stroke/fill presentation attributes so the Canvas2D raster tier
 // draws them mid-flight (it does not resolve the CSS that styles them).
@@ -110,13 +130,13 @@ function place() {
   });
 }
 
-function renderNow() {
+function renderNow(withTime = true) {
   const t = TRACKS[cur];
   art.innerHTML = cover(cur);
   meta.querySelector("strong").textContent = t.title;
   meta.querySelector("span").textContent = t.artist;
   library.querySelectorAll(".np-tile").forEach((b, i) => b.setAttribute("aria-current", String(i === cur)));
-  renderTime();
+  if (withTime) renderTime();
 }
 
 function renderTime() {
@@ -131,7 +151,8 @@ function renderTime() {
   scrub.setAttribute("aria-valuetext", `${fmt(pos)} of ${fmt(len)}`);
 }
 
-function renderPlay() {
+function renderPlay(animate = false) {
+  if (animate) { flip.transition(play, () => renderPlay(), { physics: "snappy", vertexEffect: "none", fragmentEffect: "none", contentChanged: true }); return; }
   play.innerHTML = playing ? ICON.pause : ICON.play;
   play.setAttribute("aria-label", playing ? "Pause" : "Play");
 }
@@ -158,7 +179,9 @@ const SWAP = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" }
 function go(k, dir, verb, vx = dir * 420) {
   if (k === cur) return;
   const rowFocused = rows.some((r) => r.contains(document.activeElement));
-  flip.transition([art, meta], () => { cur = k; pos = 0; unshove(); renderNow(); }, { ...SWAP, contentChanged: true, vx });
+  flip.transition([art, meta], () => { cur = k; pos = 0; lastSec = -1; unshove(); renderNow(false); }, { ...SWAP, contentChanged: true, vx });
+  // The clock rolls back to 0:00 on its own beat instead of snapping
+  flip.transition(scrub, renderTime, { ...SWAP, contentChanged: true });
   flip.transition(rows, place, SWAP);
   // The picked row just went under the art (inert): keep focus in the player
   if (rowFocused && !rows.some((r) => r.contains(document.activeElement))) play.focus({ preventScroll: true });
@@ -168,13 +191,13 @@ const step = (d, vx) => go((cur + d + TRACKS.length) % TRACKS.length, d, d > 0 ?
 function pick(i) {
   if (i === cur) { togglePlay(); return; }
   const d = (i - cur + TRACKS.length) % TRACKS.length;
-  if (!playing) { playing = true; renderPlay(); }
+  if (!playing) { playing = true; renderPlay(true); }
   go(i, d <= TRACKS.length / 2 ? 1 : -1, "playing");
 }
 
 function togglePlay() {
   playing = !playing;
-  renderPlay();
+  renderPlay(true);
   // A little press on the art: it settles back into place
   flip.transition(art, () => {}, { ...MOVE, physics: "bouncy", vy: playing ? -260 : 260, contentChanged: true });
   say(playing ? "playing" : "paused", TRACKS[cur].title);
@@ -187,7 +210,16 @@ function tick(now) {
   if (playing) {
     if (last) pos += Math.min(250, now - last) / 1000; // a hidden tab does not fast-forward
     if (pos >= TRACKS[cur].len) go((cur + 1) % TRACKS.length, 1, "up next");
-    else if (Math.floor(pos) !== lastSec) { lastSec = Math.floor(pos); renderTime(); }
+    else {
+      // The fill advances every frame (a smooth glide, not a once-a-second step)
+      scrub.style.setProperty("--p", String(pos / TRACKS[cur].len));
+      if (Math.floor(pos) !== lastSec) {
+        lastSec = Math.floor(pos);
+        // On the full sheet each second is a shader moment; mid-flight or in the bar it is just text
+        if (full && !drag && !flip.active.has(scrub)) flip.transition(scrub, renderTime, TICK);
+        else renderTime();
+      }
+    }
   }
   last = now;
   requestAnimationFrame(tick);
