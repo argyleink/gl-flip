@@ -44,11 +44,8 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 08 | Form in Flight | `DrawableSurface`: a working form while it moves |
 | 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
 | 10 | Setlist Shuffle | live drag-to-reorder (neighbours retargeted mid-flight), shared-element sort underline |
-<<<<<<< HEAD
-| 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
-=======
 | 11 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
->>>>>>> 1cae5e0 (Playground demo 11: Notification Stack (deck to list, swipe to dismiss, expand, snooze))
+| 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 
