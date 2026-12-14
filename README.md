@@ -47,7 +47,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 11 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
 | 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
 | 14 | Pick & Pack | fly-to-bag: one element per product travels shelf ⇄ bag (no clones), the bag morphs from a packed chip stack to a list, every click retargets what is in the air; per-place classes keep parked elements looking right |
-| 16 | Now Playing | docked mini bar ⇄ full sheet: every piece (art, title, scrubber, buttons, each queue row) on its own spring in one `transition()`; queue rows are shared with the now-playing slot under the art, so skips rotate them; drag or flick the sheet down to dock with your velocity |
+| 16 | Now Playing | docked mini bar ⇄ full sheet: every piece (art, title, scrubber, buttons, each queue row) on its own spring in one `transition()`; queue rows are shared with the now-playing slot under the art, so skips rotate them; swipe the bar up to open, swipe the art sideways to skip, drag or flick the sheet down to dock, each carrying your velocity |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

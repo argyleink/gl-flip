@@ -97,7 +97,8 @@ function place() {
   for (const n of [grip, upnext, prev]) n.inert = !full;
   scrub.inert = !full;
   meta.tabIndex = full ? -1 : 0;
-  meta.setAttribute("aria-expanded", String(full));
+  if (full) meta.removeAttribute("aria-expanded");
+  else meta.setAttribute("aria-expanded", "false");
   meta.setAttribute("aria-label", full ? `${TRACKS[cur].title}, ${TRACKS[cur].artist}` : `Open Now Playing: ${TRACKS[cur].title}`);
   library.inert = full;
   rows.forEach((r, i) => {
@@ -133,7 +134,6 @@ function renderTime() {
 function renderPlay() {
   play.innerHTML = playing ? ICON.pause : ICON.play;
   play.setAttribute("aria-label", playing ? "Pause" : "Play");
-  play.setAttribute("aria-pressed", String(playing));
 }
 
 const say = (msg, title) => {
@@ -155,16 +155,16 @@ function setFull(next, opts = {}) {
 // rows rotate (the new track's row dives under the art, the old one rides out
 // to the end of the queue).
 const SWAP = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" };
-function go(k, dir, verb) {
+function go(k, dir, verb, vx = dir * 420) {
   if (k === cur) return;
   const rowFocused = rows.some((r) => r.contains(document.activeElement));
-  flip.transition([art, meta], () => { cur = k; pos = 0; renderNow(); }, { ...SWAP, contentChanged: true, vx: dir * 420 });
+  flip.transition([art, meta], () => { cur = k; pos = 0; unshove(); renderNow(); }, { ...SWAP, contentChanged: true, vx });
   flip.transition(rows, place, SWAP);
   // The picked row just went under the art (inert): keep focus in the player
   if (rowFocused && !rows.some((r) => r.contains(document.activeElement))) play.focus({ preventScroll: true });
   say(verb, TRACKS[cur].title);
 }
-const step = (d) => go((cur + d + TRACKS.length) % TRACKS.length, d, d > 0 ? "skipped ahead" : "back one");
+const step = (d, vx) => go((cur + d + TRACKS.length) % TRACKS.length, d, d > 0 ? "skipped ahead" : "back one", vx);
 function pick(i) {
   if (i === cur) { togglePlay(); return; }
   const d = (i - cur + TRACKS.length) % TRACKS.length;
@@ -185,8 +185,8 @@ let last = 0;
 let lastSec = -1;
 function tick(now) {
   if (playing) {
-    if (last) pos += (now - last) / 1000;
-    if (pos >= TRACKS[cur].len) step(1);
+    if (last) pos += Math.min(250, now - last) / 1000; // a hidden tab does not fast-forward
+    if (pos >= TRACKS[cur].len) go((cur + 1) % TRACKS.length, 1, "up next");
     else if (Math.floor(pos) !== lastSec) { lastSec = Math.floor(pos); renderTime(); }
   }
   last = now;
@@ -200,7 +200,7 @@ function seek(s) {
 }
 
 art.addEventListener("click", () => { if (!full && !dragged) setFull(true); });
-meta.addEventListener("click", () => { if (!full) setFull(true); });
+meta.addEventListener("click", () => { if (!full && !dragged) setFull(true); });
 grip.addEventListener("click", () => setFull(false));
 play.addEventListener("click", togglePlay);
 prev.addEventListener("click", () => step(-1));
@@ -227,43 +227,70 @@ window.addEventListener("keydown", (e) => {
   setFull(false);
 }, { capture: true });
 
-// --- Drag the sheet down to dock it ----------------------------------------
-// Tracked on the window (capture phase): a parked piece lives in the glass
-// canvas, so its pointer events never bubble through .np.
-let drag = null; // { id, y, dy, t, vy }
+// --- Gestures ----------------------------------------------------------------
+// Full sheet: drag down to dock it, or swipe the art sideways to skip.
+// Mini bar: swipe up to open it. The axis locks after a few pixels. Tracked on
+// the window (capture phase): a parked piece lives in the glass canvas, so its
+// pointer events never bubble through .np.
+let drag = null; // { id, x, y, dx, dy, t, vx, vy, axis, onArt }
 let dragged = false;
 window.addEventListener("pointerdown", (e) => {
   const t = e.target instanceof Element && e.target.closest(".np-drag, .np-sheet");
-  if (!full || !t || !device.contains(t) || e.button > 0) return;
-  // Grabbed: anything still in flight comes home so the whole sheet moves as one
-  for (const n of all()) if (flip.active.has(n)) flip.release(n);
-  drag = { id: e.pointerId, y: e.clientY, dy: 0, t: performance.now(), vy: 0 };
+  if (!t || !device.contains(t) || e.button > 0) return;
+  if (drag || (!full && t === grip)) return; // one finger at a time
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, t: performance.now(), vx: 0, vy: 0, axis: null, onArt: t === art };
   dragged = false;
 }, { capture: true });
 window.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
   const now = performance.now();
   const dt = Math.max(1, now - drag.t);
+  drag.vx = 0.7 * ((dx - drag.dx) / dt) * 1000 + 0.3 * drag.vx;
   drag.vy = 0.7 * ((dy - drag.dy) / dt) * 1000 + 0.3 * drag.vy;
+  drag.dx = dx;
   drag.dy = dy;
   drag.t = now;
-  if (Math.abs(dy) > 6) dragged = true;
-  if (!dragged) return;
-  // Up is resisted, down follows the finger
-  np.style.transform = `translateY(${dy > 0 ? dy : dy / 4}px)`;
-  np.classList.add("is-dragging");
+  if (!drag.axis && Math.hypot(dx, dy) > 8) {
+    drag.axis = full && drag.onArt && Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    dragged = true;
+    // Grabbed: anything still in flight comes home so what you hold moves as one
+    // (a plain tap never gets here, so tapping mid-flight still retargets)
+    for (const n of all()) if (flip.active.has(n)) flip.release(n);
+  }
+  if (drag.axis === "x") {
+    art.style.translate = `${dx}px 0`;
+    art.style.rotate = `${dx / 40}deg`;
+  } else if (drag.axis === "y") {
+    // Full: down follows the finger, up is resisted. Mini: up is the way.
+    const y = full ? (dy > 0 ? dy : dy / 4) : Math.max(-140, Math.min(dy / 3, dy * 0.6));
+    np.style.transform = `translateY(${y}px)`;
+  }
+  if (drag.axis) np.classList.add("is-dragging");
 }, { capture: true });
 const endDrag = (e) => {
   if (!drag || e.pointerId !== drag.id) return;
-  const { dy, vy } = drag;
+  const { dx, dy, vx, vy, axis } = drag;
   drag = null;
   np.classList.remove("is-dragging");
   if (!dragged) return;
   setTimeout(() => { dragged = false; }); // swallow the click that ends a drag
-  if (dy > 110 || (vy > 700 && dy > 24)) setFull(false, { vy: Math.min(vy, 3000) });
-  else flip.transition(all(), () => { np.style.transform = ""; }, { ...MOVE, vy: -Math.abs(vy) * 0.3 });
+  if (e.type === "pointercancel") { // never commit a cancelled gesture
+    flip.transition(all(), () => { np.style.transform = ""; unshove(); }, MOVE);
+    return;
+  }
+  if (axis === "x") {
+    const flung = Math.abs(vx) > 600 && Math.sign(vx) === Math.sign(dx);
+    if (flung || Math.abs(dx) > 80) { step(dx < 0 ? 1 : -1, Math.max(-3000, Math.min(3000, vx))); return; }
+    flip.transition(art, unshove, { ...MOVE, vx: -vx * 0.3 });
+  } else if (full) {
+    if (dy > 110 || (vy > 700 && dy > 24)) setFull(false, { vy: Math.min(vy, 3000) });
+    else flip.transition(all(), () => { np.style.transform = ""; }, { ...MOVE, vy: -Math.abs(vy) * 0.3 });
+  } else if (dy < -40 || (vy < -600 && dy < -12)) setFull(true, { vy: Math.max(vy, -3000) });
+  else flip.transition(all(), () => { np.style.transform = ""; }, MOVE);
 };
+const unshove = () => { art.style.translate = ""; art.style.rotate = ""; };
 window.addEventListener("pointerup", endDrag, { capture: true });
 window.addEventListener("pointercancel", endDrag, { capture: true });
 
