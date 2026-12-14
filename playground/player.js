@@ -10,20 +10,21 @@
 import { flip } from "./app.js";
 import { FRAGMENT_PRESETS } from "../src/index.js";
 
-// The per-second tick: a soft inverted band sweeps the scrubber left to right
-// while the glass bends the pixels under it a hair, and the old digits give way
-// to the new ones underneath. Only a shader can lens and invert a moving band
-// of live UI like this; mixVal is the sweep position (the cross-fade progress).
+// The per-second tick: a soft inverted band sweeps along the fill bar (masked to
+// its ink) while the old digits give way to the new ones; mixVal is the sweep
+// position (the cross-fade progress).
 FRAGMENT_PRESETS.tick = `
   vec4 applyFragmentEffect(sampler2D tFrom, sampler2D tTo, vec2 uv, vec3 normal, vec2 vel, float mixVal, float time, float sdf, float effect) {
+    vec4 c = sampleBase(tFrom, tTo, uv, vel, mixVal);
     float m = clamp(mixVal, 0.0, 1.0);
-    float front = -0.18 + m * 1.36;
-    float d = (uv.x - front) * 5.0;
+    float d = (uv.x - (-0.15 + m * 1.3)) * 9.0;
     float band = exp(-d * d);
-    vec2 bend = vec2(-d * band * 0.045, sin(uv.x * 40.0 - m * 18.0) * band * 0.12);
-    vec4 c = sampleBase(tFrom, tTo, clamp(uv + bend, 0.0, 1.0), vel, mixVal);
-    vec3 inv = vec3(c.a) - c.rgb;
-    vec3 rgb = mix(c.rgb, inv, band);
+    // Masked to the ink of the fill bar itself: only dark pixels in the top
+    // strip (where the line sits) catch the light, so the track, the digits
+    // and the element's edges are never touched.
+    float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114)) / max(c.a, 0.001);
+    float onFill = step(0.5, c.a) * (1.0 - smoothstep(0.25, 0.55, luma)) * (1.0 - smoothstep(0.38, 0.46, uv.y));
+    vec3 rgb = c.rgb + vec3(0.85) * band * onFill * c.a;
     return vec4(rgb, c.a);
   }
 `;
@@ -164,10 +165,22 @@ const say = (msg, title) => {
   status.replaceChildren(...parts);
 };
 
+// The queue rows ride between the sheet and the bar's own pieces for the whole
+// flight (z 3: above the sheet, below art/title/buttons). By default a row
+// takes its z from where it ends up, which painted rows over the bar's content
+// as it opened and under the sheet as it closed.
+function layered(mutate, opts) {
+  const others = flip.capture(all().filter((n) => !rows.includes(n)), opts);
+  const queue = flip.capture(rows, opts);
+  mutate();
+  flip.play(others, opts);
+  flip.play(queue, { ...opts, zIndex: 3 });
+}
+
 function setFull(next, opts = {}) {
   if (next === full) return;
   const keyboard = device.contains(document.activeElement) && document.activeElement !== document.body;
-  flip.transition(all(), () => { full = next; np.style.transform = ""; place(); }, { ...MOVE, ...opts });
+  layered(() => { full = next; np.style.transform = ""; place(); }, { ...MOVE, ...opts });
   if (keyboard) (full ? grip : meta).focus({ preventScroll: true });
   say(full ? "Now Playing" : "docked", TRACKS[cur].title);
 }
