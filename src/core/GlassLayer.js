@@ -12,6 +12,10 @@ let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
 // CSS px a parked element's hit box may trail its drawn quad (see _syncGeometryXYWH)
 const HIT_SLACK = 0.5;
+// While it moves, the hit box may trail the drawn quad by up to HIT_TRAIL px,
+// and above HIT_FAST px/s (any edge) it sits at the landing spot (see _syncHit)
+const HIT_TRAIL = 2;
+const HIT_FAST = 480;
 const _hitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
 
 export class GlassLayer {
@@ -355,7 +359,7 @@ export class GlassLayer {
       gl.drawElements(gl.TRIANGLES, useQuad ? this.quadIndexCount : this.indexCount, gl.UNSIGNED_SHORT, 0);
       draws++;
       // Hit box follows the pixel-snapped quad actually drawn (viewport coordinates)
-      if (item.parked && this.parking) this._syncGeometryXYWH(item.el, rx, ry, rw, rh);
+      if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
     }
     return draws;
   }
@@ -370,24 +374,53 @@ export class GlassLayer {
   syncGeometry(item) {
     if (item.parked && this.parking) {
       const r = item.spring.current;
-      this._syncGeometryXYWH(item.el, r.x - this._cssRect.left, r.y - this._cssRect.top, r.w, r.h);
+      this._syncHit(item, r.x - this._cssRect.left, r.y - this._cssRect.top, r.w, r.h);
     }
   }
 
-  _syncGeometryXYWH(el, x, y, w, h) {
+  // Every updateElementGeometry() call re-runs Chrome's PrePaint + Layerize,
+  // and following the drawn quad exactly meant one on every flight frame.
+  // Nobody aims at a moving card, so the hit box only has to be exact at rest:
+  // - faster than HIT_FAST: it sits at the spring target (where the element is
+  //   landing, and where its placeholder holds the layout). The target only
+  //   moves on retarget, so the dedupe skips all but the first call.
+  // - slower (the spring tail, slow drags, hover wobble): it trails the drawn
+  //   quad by up to HIT_TRAIL px, a call every few frames instead of each one.
+  // - at rest (every spring under 1px/s; settled ones snap to 0): back to
+  //   HIT_SLACK, so it always ends glued to where the element settles.
+  _syncHit(item, x, y, w, h) {
+    const s = item.spring;
+    const mx = Math.abs(s.magX.velocity);
+    const my = Math.abs(s.magY.velocity);
+    const vw = Math.abs(s.w.velocity);
+    const vh = Math.abs(s.h.velocity);
+    const speed = Math.max(Math.abs(s.x.velocity + s.magX.velocity), Math.abs(s.y.velocity + s.magY.velocity), vw, vh);
+    // Every spring under 1px/s (what SpringRect.isResting allows), so resting
+    // keepAlive or hovered tracks, which never snap to 0, get exact boxes too
+    const still = speed < 1 && mx < 1 && my < 1 && Math.abs(s.x.velocity) < 1 && Math.abs(s.y.velocity) < 1;
+    if (speed > HIT_FAST) {
+      x = s.x.target + s.magX.target - this._cssRect.left;
+      y = s.y.target + s.magY.target - this._cssRect.top;
+      w = s.w.target;
+      h = s.h.target;
+    }
+    this._syncGeometryXYWH(item.el, x, y, w, h, still ? HIT_SLACK : HIT_TRAIL);
+  }
+
+  _syncGeometryXYWH(el, x, y, w, h, slack = HIT_SLACK) {
     const rec = this.parking.records.get(el);
     const size = rec?.size;
     if (!size) return;
     // Any updateElementGeometry() call dirties the canvas's paint properties,
     // so Chrome re-runs PrePaint + Layerize for that frame (~0.2-0.35ms of
     // main thread, whatever the call count). Skip it while the drawn quad is
-    // within HIT_SLACK of the box last handed over: resting tracks redrawn
-    // every frame, held wobble effects and the subpixel spring tail. The hit
-    // box then trails the drawn quad by at most HIT_SLACK px. The last box
+    // within `slack` of the box last handed over: resting tracks redrawn every
+    // frame, held wobble effects and the spring tail. The hit box then trails
+    // the drawn quad by at most `slack` px (HIT_SLACK at rest). The last box
     // lives on the park record, so every new park syncs on its first draw.
     const last = rec.hit;
-    if (last && Math.abs(x - last.x) <= HIT_SLACK && Math.abs(y - last.y) <= HIT_SLACK &&
-        Math.abs(w - last.w) <= HIT_SLACK && Math.abs(h - last.h) <= HIT_SLACK) return;
+    if (last && Math.abs(x - last.x) <= slack && Math.abs(y - last.y) <= slack &&
+        Math.abs(w - last.w) <= slack && Math.abs(h - last.h) <= slack) return;
     const m = _hitMatrix || new DOMMatrix();
     m.a = w / Math.max(1, size.w);
     m.b = 0;
