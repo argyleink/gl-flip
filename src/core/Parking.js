@@ -46,6 +46,8 @@ const FINGERPRINT = [
   "opacity", "text-transform", "gap", "flex-direction", "grid-template-columns",
 ];
 const FINGERPRINT_MAX_NODES = 24;
+// Distinct classNames remembered per element (oldest dropped first)
+const VERDICTS_PER_EL = 8;
 // Subpixel slack for the fingerprint compare. The canvas parks an element at a
 // different fractional offset than its slot, so LayoutUnit snapping can hand
 // the leftover 1/64px to a different grid track (80.2083px -> 80.1979px) or
@@ -101,7 +103,10 @@ export class Parking {
     this.onLost = onLost || null;
     this.records = new Map(); // parked el -> record
     this._placeholders = new WeakMap(); // el -> reusable placeholder element
-    this._verdicts = new WeakMap(); // el -> { ok, sig, reason }
+    // el -> Map(className -> { ok, reason }). One verdict per look, so an element
+    // that alternates looks (shelf plate / chip / row) is fingerprinted once per
+    // look, not on every park
+    this._verdicts = new WeakMap();
     this.stats = {
       parks: 0, homes: 0, rejects: 0, lost: 0, ghosts: 0,
       parkMs: 0, homeMs: 0, checks: 0, checkMs: 0,
@@ -218,9 +223,28 @@ export class Parking {
   canTry(el) {
     if (!el || !el.isConnected || el === this.canvas || el.contains(this.canvas)) return false;
     if (el.closest("canvas")) return false; // already inside some canvas
-    const v = this._verdicts.get(el);
-    if (v && !v.ok && v.sig === el.className) return false;
-    return true;
+    const v = this._verdict(el);
+    return !v || v.ok;
+  }
+
+  _verdict(el) {
+    return this._verdicts.get(el)?.get(el.className);
+  }
+
+  /**
+   * `perLook` verdicts (a fingerprint compare) belong to the className and are
+   * kept alongside the element's other looks. A context reject (display, slot
+   * layout) is about where the element is now, so it replaces them all and is
+   * retried on the next className change, as before.
+   */
+  _setVerdict(el, ok, reason, perLook = true) {
+    let m = this._verdicts.get(el);
+    if (!m || !perLook) this._verdicts.set(el, (m = new Map()));
+    else {
+      for (const [k, v] of m) if (v.context) m.delete(k);
+      if (m.size >= VERDICTS_PER_EL && !m.has(el.className)) m.delete(m.keys().next().value);
+    }
+    m.set(el.className, { ok, reason, context: !perLook });
   }
 
   /**
@@ -251,8 +275,7 @@ export class Parking {
         rejected.add(el);
         continue;
       }
-      const v = this._verdicts.get(el);
-      const verify = !v || v.sig !== el.className;
+      const verify = !this._verdict(el);
       const box = el.getBoundingClientRect();
       const position = cs.position;
       const outOfFlow = position === "absolute" || position === "fixed";
@@ -306,6 +329,7 @@ export class Parking {
       const rec = this.records.get(job.el);
       if (!rec) continue;
       let reason = "";
+      let perLook = false;
       if (!job.outOfFlow && !job.transformed) {
         const p = rec.ph.getBoundingClientRect();
         if (Math.abs(p.left - job.rect.left) > 0.5 || Math.abs(p.top - job.rect.top) > 0.5 ||
@@ -316,11 +340,12 @@ export class Parking {
       if (!reason && job.before) {
         checked++;
         reason = this._diff(job.before, this._fingerprint(job.el));
-        this._verdicts.set(job.el, { ok: !reason, sig: job.el.className, reason });
+        perLook = true;
+        this._setVerdict(job.el, !reason, reason);
       }
       if (reason) {
         this.home(job.el);
-        this._reject(job.el, reason);
+        this._reject(job.el, reason, perLook);
         rejected.add(job.el);
       }
     }
@@ -332,10 +357,10 @@ export class Parking {
     return rejected;
   }
 
-  _reject(el, reason) {
+  _reject(el, reason, perLook = false) {
     this.stats.rejects++;
     this.stats.lastReject = reason;
-    this._verdicts.set(el, { ok: false, sig: el.className, reason });
+    this._setVerdict(el, false, reason, perLook);
   }
 
   _borderBoxSize(el, cs) {
