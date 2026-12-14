@@ -89,6 +89,7 @@ export class TexturePool {
     this._textRange = document.createRange();
     this._fontMetricsCache = new Map();
     this._foreignObjectSupported = typeof XMLSerializer !== "undefined";
+    this._foreignObjectVerified = false;
     this._foQueue = [];
     this._foTimer = 0;
     this._disposed = false;
@@ -537,9 +538,16 @@ export class TexturePool {
           this._updateSlotBytes(slot, targetW, targetH);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, off);
         }
-        if (gl.getError() !== gl.NO_ERROR) {
-          this._foreignObjectSupported = false;
-          return;
+        // gl.getError() is a synchronous round trip to the GPU process: it waits for the
+        // upload just queued, 0.6-12ms of main thread in the middle of a flight. It only
+        // answers "can this browser upload a foreignObject raster at all", so ask on the
+        // first upgrade and trust that answer afterwards (the raster path never asks).
+        if (!this._foreignObjectVerified) {
+          if (gl.getError() !== gl.NO_ERROR) {
+            this._foreignObjectSupported = false;
+            return;
+          }
+          this._foreignObjectVerified = true;
         }
         this._enforceBudget(el);
       } catch (_) {
