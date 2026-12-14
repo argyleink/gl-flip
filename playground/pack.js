@@ -111,7 +111,8 @@ function commit(mutate, { travel = [] } = {}) {
   const sOthers = flip.capture(before.map((it) => it.li).filter((li) => !movers.includes(li)), { contentChanged: true });
   mutate();
   render();
-  flip.play(sTravel, { physics: "swoop", contentChanged: true });
+  // zIndex: the glass layer sorts by it, so a traveller stays above the chips it passes the whole flight
+  flip.play(sTravel, { physics: "swoop", contentChanged: true, zIndex: 10 });
   flip.play(sOthers, { ...CHROME, contentChanged: true });
   flip.play(sShell, CHROME);
   flip.play(sHead, { ...CHROME, contentChanged: true });
