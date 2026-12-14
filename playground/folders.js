@@ -93,11 +93,12 @@ const folders = FOLDERS.map((f) => {
     minis: tile.querySelector(".hf-minis"),
     hit: tile.querySelector(".hf-hit"),
     label: tile.querySelector(".hf-fname"),
-    members: apps.filter((a) => a.folder === f.id),
   };
 });
 const appById = new Map(apps.map((a) => [a.id, a]));
 const folderById = new Map(folders.map((f) => [f.id, f]));
+const members = (f) => apps.filter((a) => a.folder === f.id);
+const MINI_MAX = 9; // a tile shows a 3x3 grid of minis
 
 let grouped = true;
 let openF = null; // the open folder, or null
@@ -106,6 +107,11 @@ let openF = null; // the open folder, or null
 function placeOf(a) {
   if (!grouped || !a.folder) return "home";
   return openF && openF.id === a.folder ? "open" : `mini:${a.folder}`;
+}
+
+// The home grid's order as the state says it, to tell when cells shift
+function homeKey() {
+  return apps.filter((a) => placeOf(a) === "home").map((a) => a.id).join() + (grouped ? "|folders" : "");
 }
 
 // Put every element where the state says, with no animation of its own
@@ -121,7 +127,7 @@ function render() {
     f.tile.classList.toggle("is-gone", !grouped);
     f.tile.classList.toggle("is-open", openF === f);
     f.label.textContent = f.name;
-    f.hit.setAttribute("aria-label", `${f.name} folder, ${f.members.length} apps`);
+    f.hit.setAttribute("aria-label", `${f.name} folder, ${members(f).length} apps`);
     f.hit.setAttribute("aria-expanded", String(openF === f));
     f.hit.tabIndex = grouped ? 0 : -1;
     if (openF === f) {
@@ -161,19 +167,28 @@ const CHROME = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none"
 // grid reflow stay clean on snappy. Only elements whose spot changes are
 // captured, so an icon resting under the open sheet is never redrawn on the
 // glass layer above it.
-function commit(mutate) {
+function commit(mutate, { held = null } = {}) {
   const before = new Map(apps.map((a) => [a, placeOf(a)]));
+  const homeBefore = homeKey();
   const wasOpen = openF;
   const wasGrouped = grouped;
   mutate();
   const regroup = wasGrouped !== grouped;
-  const movers = apps.filter((a) => before.get(a) !== placeOf(a));
+  const movers = apps.filter((a) => a !== held && before.get(a) !== placeOf(a));
   const plates = folders.filter((f) => f === wasOpen || f === openF).map((f) => f.plate);
+  // Filing or moving one icon shifts the cells after it: the loose icons and
+  // folder tiles that stay on the grid slide over instead of jumping
+  const reflow = !regroup && homeBefore !== homeKey()
+    ? [...apps.filter((a) => a !== held && !movers.includes(a) && placeOf(a) === "home").map((a) => a.el),
+       ...(grouped ? folders.map((f) => f.tile) : [])]
+    : [];
   // The DOM still shows the old state here: render() below is the one write
   const sIcons = flip.capture(movers.map((a) => a.el), { contentChanged: true });
   const sPlates = flip.capture(plates, { contentChanged: true });
+  const sReflow = flip.capture(reflow, { contentChanged: true });
   render();
   // zIndex: the glass layer sorts by it, so the icons ride above the plate they land on
+  flip.play(sReflow, { ...CHROME, contentChanged: true });
   flip.play(sPlates, { ...CHROME, contentChanged: true, zIndex: 5 });
   flip.play(sIcons, { physics: regroup ? "swoop" : "fluid", contentChanged: true, zIndex: 10 });
 }
@@ -189,7 +204,7 @@ function openFolder(f) {
   if (!grouped || openF === f) return;
   commit(() => { openF = f; });
   // Focus the first app once the sheet is live; preventScroll keeps the page still
-  requestAnimationFrame(() => f.members[0].el.focus({ preventScroll: true }));
+  requestAnimationFrame(() => (members(f)[0]?.el ?? nameInput).focus({ preventScroll: true }));
   say(`${f.name} open`);
 }
 
@@ -208,12 +223,94 @@ function toggleGroup() {
   say(grouped ? "Grouped into folders" : "Spilled onto the grid");
 }
 
+// --- Drag to file --------------------------------------------------------
+// makeDraggable lifts an icon onto the glass and follows the pointer. Drop it
+// on a folder tile to file it there, or drag it out of the open folder to put
+// it back on the home grid. The engine flies the held icon from the drop point
+// to wherever onDrop's DOM write put it; commit() moves everything else.
+let press = null; // { el, x, y, moved }
+let quietClicksUntil = 0;
+
+function tileUnder(x, y) {
+  if (!grouped || openF) return null;
+  return folders.find((f) => {
+    const r = f.well.getBoundingClientRect();
+    return x > r.left - 12 && x < r.right + 12 && y > r.top - 12 && y < r.bottom + 12;
+  }) ?? null;
+}
+function outsideSheet(x, y) {
+  const r = sheet.getBoundingClientRect();
+  return x < r.left || x > r.right || y < r.top || y > r.bottom;
+}
+function markTarget(f) {
+  for (const g of folders) g.tile.classList.toggle("is-target", g === f);
+}
+
+function fileInto(a, f, { held = null } = {}) {
+  if (members(f).length >= MINI_MAX) { say(`${f.name} is full`); return false; }
+  commit(() => {
+    a.folder = f.id;
+    apps.push(...apps.splice(apps.indexOf(a), 1)); // newest member goes last
+  }, { held });
+  say(`${a.name} filed in ${f.name}`);
+  return true;
+}
+
+function moveOut(a, { held = null, refocus = false } = {}) {
+  const f = folderById.get(a.folder);
+  commit(() => {
+    a.folder = undefined;
+    apps.push(...apps.splice(apps.indexOf(a), 1));
+    openF = null; // dragging an icon out closes the folder, as on a phone
+  }, { held });
+  if (refocus) a.el.focus({ preventScroll: true });
+  say(`${a.name} moved out of ${f.name}`);
+}
+
+function onDrop(a, { x, y }) {
+  markTarget(null);
+  const moved = press?.el === a.el && press.moved;
+  press = null;
+  if (!moved) {
+    // A tap: the icon may be parked on the glass, so its click never reaches it
+    queueMicrotask(() => say(`${a.name} launched`));
+    quietClicksUntil = performance.now() + 400;
+    return;
+  }
+  quietClicksUntil = performance.now() + 400;
+  const place = placeOf(a);
+  const f = place === "home" ? tileUnder(x, y) : null;
+  if (f) { fileInto(a, f, { held: a.el }); return; }
+  if (place === "open" && outsideSheet(x, y)) { moveOut(a, { held: a.el }); return; }
+  // Anywhere else: no DOM write, so the engine springs it back to its spot
+}
+
+for (const a of apps) {
+  flip.makeDraggable(a.el, { vertexEffect: "cloth", fragmentEffect: "liquidGlass", onDrop: (_, info) => onDrop(a, info) });
+}
+
+// Capture phase on the window: a held icon may be parked in the glass canvas,
+// whose events bubble canvas -> body and never pass through the stage.
+window.addEventListener("pointerdown", (e) => {
+  const el = e.target instanceof Element && e.target.closest(".hf-app.at-home, .hf-app.at-open");
+  press = el ? { el, x: e.clientX, y: e.clientY, moved: false } : null;
+}, { capture: true });
+window.addEventListener("pointermove", (e) => {
+  if (!press) return;
+  if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) press.moved = true;
+  if (press.moved) markTarget(tileUnder(e.clientX, e.clientY));
+}, { capture: true });
+window.addEventListener("pointercancel", () => { press = null; markTarget(null); }, { capture: true });
+
 // Delegated on the window: an icon or plate may be parked in the glass canvas
 // while it settles, and a parked element's clicks bubble canvas -> body,
 // never through the stage.
 window.addEventListener("click", (e) => {
   const t = e.target instanceof Element ? e.target : null;
   if (!t) return;
+  // The click that ends a drag (or a tap onDrop already handled) lands on
+  // whatever is under the pointer: the scrim, a folder. It is not a click.
+  if (e.detail > 0 && performance.now() < quietClicksUntil) return;
   if (t.closest("#hf-group")) { toggleGroup(); return; }
   const hit = t.closest("[data-hf]");
   if (hit?.dataset.hf === "folder") { openFolder(folderById.get(hit.dataset.id)); return; }
@@ -233,7 +330,7 @@ nameInput.addEventListener("input", () => {
   if (!openF) return;
   openF.name = nameInput.value.trim() || FOLDERS.find((f) => f.id === openF.id).name;
   openF.label.textContent = openF.name;
-  openF.hit.setAttribute("aria-label", `${openF.name} folder, ${openF.members.length} apps`);
+  openF.hit.setAttribute("aria-label", `${openF.name} folder, ${members(openF).length} apps`);
 });
 
 // Capture phase: while a folder is open it owns Escape, arrows and Tab, so the
@@ -251,8 +348,14 @@ window.addEventListener("keydown", (e) => {
     closeFolder();
     return;
   }
-  if (e.key === "Enter" && t === nameInput) { e.preventDefault(); openF.members[0].el.focus({ preventScroll: true }); return; }
-  const icons = openF.members.map((a) => a.el);
+  if (e.key === "Enter" && t === nameInput) { e.preventDefault(); members(openF)[0]?.el.focus({ preventScroll: true }); return; }
+  const icons = members(openF).map((a) => a.el);
+  // Delete / Backspace on an icon: the keyboard way to drag it out of the folder
+  if ((e.key === "Delete" || e.key === "Backspace") && t.closest(".hf-app")) {
+    e.preventDefault();
+    moveOut(appById.get(t.closest(".hf-app").dataset.id), { refocus: true });
+    return;
+  }
   const i = icons.indexOf(t.closest(".hf-app"));
   const cols = parseInt(getComputedStyle(sheetGrid).getPropertyValue("--hf-cols"), 10) || 3;
   const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];

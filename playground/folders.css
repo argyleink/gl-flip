@@ -96,6 +96,11 @@
 .hf-app:focus-visible { outline: none; }
 .hf-app:focus-visible .hf-icon { outline: 2px solid #fafafa; outline-offset: 3px; }
 
+/* Drag to file: sideways starts a drag on the home grid (vertical swipes
+   still scroll the page on touch); in the open folder any direction does */
+.hf-app.at-home { touch-action: pan-y; }
+.hf-app.at-open { touch-action: none; }
+
 /* In the open folder: a touch bigger, still labelled */
 .hf-app.at-open .hf-icon { width: 64px; height: 64px; border-radius: 17px; }
 .hf-app.at-open .hf-label { font-size: 12px; }
@@ -128,6 +133,9 @@
   height: 60px;
   border-radius: 16px;
 }
+.hf-well { transition: scale 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+.hf-folder.is-target .hf-well { scale: 1.18; }
+.hf-folder.is-target .hf-plate.at-tile { background: #575757; }
 .hf-folder.is-open .hf-well { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.18); }
 
 .hf-minis {
@@ -281,5 +289,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hf-folder, .hf-scrim, .hf-title, .hf-done { transition: none; }
+  .hf-folder, .hf-well, .hf-scrim, .hf-title, .hf-done { transition: none; }
 }
