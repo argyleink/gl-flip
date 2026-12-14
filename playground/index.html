@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./notify.css" />
   <link rel="stylesheet" href="./loupe.css" />
   <link rel="stylesheet" href="./pack.css" />
+  <link rel="stylesheet" href="./folders.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -664,6 +665,40 @@
       </div>
       <output class="surface-readout" id="pk-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 15: Shared-element folders (icons + glass plate morph between tile and sheet) -->
+    <section aria-labelledby="hf-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">15 &middot; Shared-Element Folders</div>
+          <h2 id="hf-title">Home Screen Folders</h2>
+          <p class="subtitle">
+            Each icon is one element that lives on the grid, as a mini inside a folder, or full size in the open folder;
+            the folder's glass plate stretches from its tile into the sheet. Open one, rename it (the title is a real input,
+            the tile follows as you type), Spill all and Group them back. Click again mid-flight and everything in the air turns around.
+          </p>
+        </div>
+        <div class="hf-actions">
+          <button type="button" class="pill" id="hf-group" aria-pressed="false">Spill all</button>
+        </div>
+      </div>
+
+      <div class="hf-stage" id="hf-stage" data-open="false">
+        <div class="hf-screen">
+          <div class="hf-status-bar" aria-hidden="true"><span>9:41</span><span class="hf-bars"><i></i><i></i><i></i></span></div>
+          <div class="hf-grid" id="hf-grid" role="group" aria-label="Home screen"></div>
+        </div>
+        <div class="hf-scrim" id="hf-scrim" aria-hidden="true"></div>
+        <div class="hf-sheet" id="hf-sheet" role="dialog" aria-labelledby="hf-name" inert>
+          <label class="hf-title">
+            <span class="hf-sr">Folder name</span>
+            <input class="hf-name" id="hf-name" type="text" maxlength="18" spellcheck="false" autocomplete="off" />
+          </label>
+          <div class="hf-open-grid" id="hf-open-grid"></div>
+          <button type="button" class="hf-done" data-hf="done">Done</button>
+        </div>
+      </div>
+      <output class="surface-readout" id="hf-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -675,5 +710,6 @@
   <script type="module" src="./notify.js"></script>
   <script type="module" src="./loupe.js"></script>
   <script type="module" src="./pack.js"></script>
+  <script type="module" src="./folders.js"></script>
 </body>
 </html>

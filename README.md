@@ -47,6 +47,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 11 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
 | 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
 | 14 | Pick & Pack | fly-to-bag: one element per product travels shelf ⇄ bag (no clones), the bag morphs from a packed chip stack to a list, every click retargets what is in the air; per-place classes keep parked elements looking right |
+| 15 | Home Screen Folders | shared-element folders: one icon element per app moves grid ⇄ folder mini ⇄ open sheet while the folder's glass plate stretches tile ⇄ sheet; rename in a real input (the tile follows each keystroke), Spill all / Group by kind reflows 11 icons at once, any click mid-flight turns them around |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 
