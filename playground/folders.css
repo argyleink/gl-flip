@@ -132,8 +132,8 @@
   width: 60px;
   height: 60px;
   border-radius: 16px;
+  transition: scale 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3);
 }
-.hf-well { transition: scale 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
 .hf-folder.is-target .hf-well { scale: 1.18; }
 .hf-folder.is-target .hf-plate.at-tile { background: #575757; }
 .hf-folder.is-open .hf-well { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.18); }

@@ -47,6 +47,7 @@ const FOLDERS = [
 
 const stage = document.getElementById("hf-stage");
 const grid = document.getElementById("hf-grid");
+const screen = stage.querySelector(".hf-screen");
 const sheet = document.getElementById("hf-sheet");
 const sheetGrid = document.getElementById("hf-open-grid");
 const nameInput = document.getElementById("hf-name");
@@ -153,6 +154,8 @@ function render() {
   stage.dataset.open = String(!!openF);
   sheet.hidden = false;
   sheet.inert = !openF;
+  // While a folder is open the home screen behind the scrim is out of reach
+  screen.inert = !!openF;
   sheet.setAttribute("aria-hidden", String(!openF));
   if (openF && document.activeElement !== nameInput) nameInput.value = openF.name;
   btnGroup.textContent = grouped ? "Spill all" : "Group by kind";
@@ -204,7 +207,7 @@ function openFolder(f) {
   if (!grouped || openF === f) return;
   commit(() => { openF = f; });
   // Focus the first app once the sheet is live; preventScroll keeps the page still
-  requestAnimationFrame(() => (members(f)[0]?.el ?? nameInput).focus({ preventScroll: true }));
+  requestAnimationFrame(() => { if (openF === f) (members(f)[0]?.el ?? nameInput).focus({ preventScroll: true }); });
   say(`${f.name} open`);
 }
 
@@ -258,6 +261,7 @@ function fileInto(a, f, { held = null } = {}) {
 
 function moveOut(a, { held = null, refocus = false } = {}) {
   const f = folderById.get(a.folder);
+  if (!f) return;
   commit(() => {
     a.folder = undefined;
     apps.push(...apps.splice(apps.indexOf(a), 1));
@@ -339,7 +343,8 @@ nameInput.addEventListener("input", () => {
 window.addEventListener("keydown", (e) => {
   if (!openF) return;
   const t = e.target instanceof Element ? e.target : null;
-  const inside = t && (sheet.contains(t) || t.closest(".hf-app"));
+  // body: a click on the open plate's empty glass drops focus there
+  const inside = t && (sheet.contains(t) || t.closest(".hf-app") || t === document.body);
   if (!inside) return;
   e.stopImmediatePropagation();
   if (e.key === "Escape") {
