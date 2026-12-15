@@ -344,7 +344,6 @@ export class GlFlip {
     const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
     // Never draw a parked element before its first snapshot exists
     const ready = this._ready;
-    ready.length = 0;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (!t.ghost && t.texEntry.texTo.w > 1) ready.push(t);
@@ -354,11 +353,12 @@ export class GlFlip {
     // scrolled away mid-flight keeps catching clicks where it was last drawn.
     if (this.glass.parking?.count) {
       const drawn = this._drawnSet;
-      drawn.clear();
       for (let i = 0; i < ready.length; i++) drawn.add(ready[i]);
       for (const t of this.active.values()) if (t.parked && !drawn.has(t)) this.glass.syncGeometry(t);
+      drawn.clear();
     }
     const draws = this.glass.renderItems(ready, now * 0.001, blurAmt);
+    ready.length = 0;
     this._updateHud(draws);
     return draws;
   }
@@ -995,6 +995,12 @@ export class GlFlip {
     else if (this.glass.isWebGL2) this.glass.clear();
   }
 
+  /** Release an element and drop its cached textures before permanent removal. */
+  forget(el) {
+    this.release(el);
+    this.glass.pool?.unregister(el);
+  }
+
   /** Wake the render loop after mutating a driven body. */
   wake() {
     if (this.active.size > 0) this._wake();
@@ -1062,10 +1068,6 @@ export class GlFlip {
     const toReveal = this._toReveal;
     const toFinish = this._toFinish;
     const toDelete = this._toDelete;
-    toRender.length = 0;
-    toReveal.length = 0;
-    toFinish.length = 0;
-    toDelete.length = 0;
     let newlyIdle = false;
     let moving = false;
 
@@ -1251,6 +1253,11 @@ export class GlFlip {
     // Resting keepAlive (driven) tracks don't keep the loop running: the last
     // frame stays on the glass and the loop sleeps until wake().
     const pendingUpload = toRender.some((t) => t.parked && t.needsUpload);
+    // A sleeping loop may never get another frame to release these references.
+    toRender.length = 0;
+    toReveal.length = 0;
+    toFinish.length = 0;
+    toDelete.length = 0;
     if (moving || scrolled || pendingUpload) {
       this._rafId = requestAnimationFrame((t) => this._tick(t));
     } else {

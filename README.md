@@ -118,7 +118,9 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `attachMagnetic(el, { strength, vertexEffect, fragmentEffect })` | Cursor pull on hover (not for touch). Returns an unbind function. |
 | `makeDraggable(el, { handle, onDrop, vertexEffect, fragmentEffect })` | Drag and flick. Returns an unbind function. |
 | `drive(el, body, { vertexEffect, fragmentEffect, zIndex, params, cull, keepAlive })` | Hand an element to your own physics body (see below). Returns the track, or `null` without WebGL2. |
-| `release(el)` / `wake()` | Return an element to plain DOM; restart the loop after changing a driven body. |
+| `release(el)` | Return an element to plain DOM rendering and keep its cached textures for reuse. |
+| `forget(el)` | Call before `el.remove()` to release the element and drop its cached textures and observers, even after the animation ends. |
+| `wake()` | Restart the loop after changing a driven body. |
 | `setEffects({ vertexEffect, fragmentEffect })`, `setPhysics(preset)`, `setMotionBlur(n)` | Change defaults at runtime. |
 | `setDebug(bool)`, `setReducedMotionOverride(bool)` | HUD; force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
