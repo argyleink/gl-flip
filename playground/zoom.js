@@ -267,6 +267,7 @@ function commit(mutate) {
   waits.forEach(clearTimeout);
   waits = [];
   const where = new Map(plans.map((p) => [p, p.el.parentNode]));
+  const homeOf = new Map(labels.map((el) => [el, el.parentNode]));
   const sPlans = flip.capture(plans.map((p) => p.el), { contentChanged: true });
   const sLabels = flip.capture(labels, { contentChanged: true });
   const sPill = flip.capture(pill);
@@ -282,7 +283,10 @@ function commit(mutate) {
   const order = (m) => new Map(inOrder().filter((p) => m.has(p.el)).map((p) => [p.el, m.get(p.el)]));
   playStaggered(order(travel), { physics: PHYS, contentChanged: true, zIndex: 10 });
   flip.play(stay, { ...CHROME, contentChanged: true });
-  playStaggered(sLabels, { ...CHROME, contentChanged: true });
+  // A label that keeps its home (the active day changing) just restyles in place:
+  // handing it to the glass and back would nudge its text by a sub-pixel
+  const moved = new Map([...sLabels].filter(([el]) => homeOf.get(el) !== el.parentNode));
+  playStaggered(moved, { ...CHROME, contentChanged: true });
   flip.play(sPill, CHROME);
 }
 
@@ -443,3 +447,23 @@ window.addEventListener("keydown", (e) => {
 }, true);
 
 render();
+
+// Fractional columns make the same text land on a different sub-pixel in the glass
+// than in the page, so a label looks like it nudges when it settles. Keep every
+// week and day column an even whole number of pixels (and whole-pixel offsets),
+// so a label box centred in one always sits on whole pixels.
+function snapColumns() {
+  const w = root.clientWidth;
+  const small = matchMedia("(max-width: 900px)").matches;
+  const rail = small ? 30 : 44;
+  const cw = 2 * Math.floor((w - rail) / 14);
+  const pad = small ? 10 : 16;
+  const inner = w - 2 * pad - 36; // 6 gaps of 6px
+  const cs = 2 * Math.floor(inner / 14);
+  root.style.setProperty("--cw", `${cw}px`);
+  root.style.setProperty("--sl", `${Math.floor((w - rail - 7 * cw) / 2)}px`);
+  root.style.setProperty("--cs", `${cs}px`);
+  root.style.setProperty("--ssl", `${Math.floor((inner - 7 * cs) / 2)}px`);
+}
+new ResizeObserver(snapColumns).observe(root);
+snapColumns();

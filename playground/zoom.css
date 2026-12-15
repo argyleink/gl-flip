@@ -117,15 +117,16 @@
 /* --- Week ----------------------------------------------------------------- */
 .zc-week-head {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  padding: 8px 0 8px 44px;
+  grid-template-columns: repeat(7, var(--cw, minmax(0, 1fr)));
+  padding: 8px 0 8px calc(44px + var(--sl, 0px));
   border-bottom: 1px solid var(--border);
 }
 .zc-whead { display: grid; place-items: center; padding: 4px 0; border-radius: 12px; }
 .zc-whead:hover { background: var(--bg); }
 .zc-week-body {
   display: grid;
-  grid-template-columns: 44px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 44px repeat(7, var(--cw, minmax(0, 1fr)));
+  margin-left: var(--sl, 0px);
   align-self: start;
   height: calc(12 * var(--hr));
   margin-top: 10px;
@@ -147,7 +148,7 @@
 .zc-wcol.is-today { background-color: #f7f7f7; }
 
 /* --- Day ------------------------------------------------------------------ */
-.zc-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.zc-strip { display: grid; grid-template-columns: repeat(7, var(--cs, minmax(0, 1fr))); gap: 6px; margin-left: var(--ssl, 0px); }
 .zc-sday {
   display: flex;
   flex-direction: column;
@@ -287,8 +288,8 @@
 @media (max-width: 900px) {
   .zc-stage { padding: 12px; }
   .zc-cal { --hr: 29px; height: 430px; border-radius: 16px; }
-  .zc-week-head { padding-left: 30px; }
-  .zc-week-body { grid-template-columns: 30px repeat(7, minmax(0, 1fr)); }
+  .zc-week-head { padding-left: calc(30px + var(--sl, 0px)); }
+  .zc-week-body { grid-template-columns: 30px repeat(7, var(--cw, minmax(0, 1fr))); }
   .zc-rail span { right: 4px; font-size: 9px; }
   .zc-dl.at-week, .zc-dl.at-day { width: 36px; }
   .zc-dl.at-week b, .zc-dl.at-day b { font-size: 15px; }
