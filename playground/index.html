@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./pack.css" />
   <link rel="stylesheet" href="./opera.css" />
   <link rel="stylesheet" href="./director.css" />
+  <link rel="stylesheet" href="./zoom.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -737,6 +738,47 @@
       </div>
       <output class="surface-readout" id="dc-status" aria-live="polite"></output>
     </section>
+
+    <!-- DEMO 16: Semantic zoom, one element per plan across month / week / day -->
+    <section aria-labelledby="zc-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">16 &middot; Semantic Zoom &amp; Shared Tabs</div>
+          <h2 id="zc-title">Zoom Calendar</h2>
+          <p class="subtitle">
+            One week of studio plans at three zoom levels. Every plan and every weekday label is one element the whole time:
+            zoom out and the week's blocks shrink into bars on the month, zoom in on a day and its plans unfold into rows
+            while the rest of the week folds into dots. Click a day, a plan or a tab mid-flight and everything turns around.
+          </p>
+        </div>
+        <div class="zc-tabs" role="group" aria-label="Zoom level">
+          <span class="zc-pill" id="zc-pill" aria-hidden="true"></span>
+          <button type="button" class="zc-tab" data-zc-view="month" aria-pressed="false">Month</button>
+          <button type="button" class="zc-tab" data-zc-view="week" aria-pressed="true">Week</button>
+          <button type="button" class="zc-tab" data-zc-view="day" aria-pressed="false">Day</button>
+        </div>
+      </div>
+
+      <div class="zc-stage" id="zc-stage">
+        <div class="zc-cal" id="zc-cal" data-view="week">
+          <div class="zc-view zc-mview">
+            <div class="zc-mdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+            <div class="zc-month" id="zc-month"></div>
+          </div>
+          <div class="zc-view zc-wview">
+            <div class="zc-week-head" id="zc-week-head"></div>
+            <div class="zc-week-body" id="zc-week-body"></div>
+          </div>
+          <div class="zc-view zc-dview">
+            <div class="zc-strip" id="zc-strip" role="group" aria-label="Days this week"></div>
+            <h3 class="zc-agenda-title" id="zc-agenda-title"></h3>
+            <div class="zc-agenda" id="zc-agenda"></div>
+          </div>
+        </div>
+        <p class="zc-keys">With focus in the calendar: M / W / D zoom, &larr; &rarr; walk the days, Esc backs out to the week.</p>
+      </div>
+      <output class="surface-readout" id="zc-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -748,5 +790,6 @@
   <script type="module" src="./pack.js"></script>
   <script type="module" src="./opera.js"></script>
   <script type="module" src="./director.js"></script>
+  <script type="module" src="./zoom.js"></script>
 </body>
 </html>
