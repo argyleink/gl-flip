@@ -267,10 +267,12 @@ function setView(next, { toDay = day, plan = null } = {}) {
   const had = document.activeElement;
   const hadFocus = had instanceof Element && (stage.contains(had) || had.closest(".zc-ev, .zc-dl"));
   commit(() => { view = next; day = toDay; picked = plan; });
-  // The control that had focus may now sit in a hidden zoom level (or be a
-  // dot): hand focus to the same day in the new one
-  if (hadFocus && (had.closest("[hidden], .zc-view") && !had.checkVisibility() || had.tabIndex < 0)) {
-    const to = next === "month" ? monthCells[day].head : next === "week" ? weekCols[day].head
+  // Re-parenting blurs, and the control that had focus may now sit in a hidden
+  // zoom level or be a dot: put focus back on it if it is still a visible
+  // control, else on the same day in the new zoom level
+  if (hadFocus && (document.activeElement !== had || !had.checkVisibility() || had.tabIndex < 0)) {
+    const keep = had.checkVisibility() && had.tabIndex >= 0;
+    const to = keep ? had : next === "month" ? monthCells[day].head : next === "week" ? weekCols[day].head
       : picked?.el ?? stripDays[day].head;
     to.focus({ preventScroll: true });
   }
@@ -285,7 +287,7 @@ window.addEventListener("click", (e) => {
   const btn = e.target instanceof Element && e.target.closest("[data-zc], [data-zc-view]");
   if (!btn) return;
   // The click that ends a drag is not a tap
-  if (press.moved && btn === press.el) { press.moved = false; return; }
+  if (press.moved && btn === press.el && e.detail) { press.moved = false; return; }
   if (btn.dataset.zcView) return setView(btn.dataset.zcView);
   if (btn.dataset.zc === "day") return setView("day", { toDay: Number(btn.dataset.day), plan: null });
   if (btn.dataset.zc === "plan") {
@@ -351,16 +353,26 @@ function onDrop(el, { x, y }) {
   const p = plans[Number(el.dataset.i)];
   ghost.hidden = true;
   if (view !== "week" || press.el !== el || !press.moved) return; // a tap: springs home, click zooms in
-  const dur = p.end - p.start;
   const { to, start } = slotAt(p, x, y);
+  // makeDraggable flies the block itself from the drop point with the fling
+  reschedule(p, to, start, { fly: false });
+}
+
+// Move a plan to another day/time; the plans it lands on or leaves slide into
+// their new lanes. `fly` also flies the plan itself (keyboard moves).
+function reschedule(p, to, start, { fly }) {
   if (to === p.day && start === p.start) return say(`${p.title} stays put`);
-  const from = p.day;
-  const others = plans.filter((q) => q !== p && (q.day === from || q.day === to)).map((q) => q.el);
+  const dur = p.end - p.start;
+  const others = plans.filter((q) => q !== p && (q.day === p.day || q.day === to)).map((q) => q.el);
   const snap = flip.capture(others, { contentChanged: true });
+  const sSelf = fly ? flip.capture(p.el, { contentChanged: true }) : null;
+  const focused = document.activeElement === p.el;
   Object.assign(p, { day: to, start, end: start + dur });
   retime(p);
-  render(); // moves the block into its new column; makeDraggable flies it there with the fling
+  render();
   flip.play(snap, { ...CHROME, contentChanged: true });
+  if (sSelf) flip.play(sSelf, { ...CHROME, contentChanged: true, zIndex: 10 });
+  if (focused) p.el.focus({ preventScroll: true }); // re-parenting blurred it
   say(`${p.title} moved to ${FULL[to]} ${fmt(start)}`);
 }
 for (const p of plans) {
@@ -374,7 +386,15 @@ window.addEventListener("keydown", (e) => {
   const t = e.target;
   if (!(t instanceof Element) || !(stage.contains(t) || t.closest(".zc-ev, .zc-dl"))) return;
   const k = e.key.toLowerCase();
-  if (k === "m" || k === "w" || k === "d") setView({ m: "month", w: "week", d: "day" }[k]);
+  const plan = view === "week" && e.shiftKey && t.closest(".zc-ev.at-week");
+  if (plan && e.key.startsWith("Arrow")) {
+    // Shift+arrows reschedule the focused block: a day sideways, 15 minutes up/down
+    const p = plans[Number(plan.dataset.i)];
+    const dur = p.end - p.start;
+    const dd = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    const dh = e.key === "ArrowUp" ? -0.25 : e.key === "ArrowDown" ? 0.25 : 0;
+    reschedule(p, Math.min(6, Math.max(0, p.day + dd)), Math.min(H1 - dur, Math.max(H0, p.start + dh)), { fly: true });
+  } else if (k === "m" || k === "w" || k === "d") setView({ m: "month", w: "week", d: "day" }[k]);
   else if (view === "day" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     const next = Math.min(6, Math.max(0, day + (e.key === "ArrowLeft" ? -1 : 1)));
     if (next === day) return;

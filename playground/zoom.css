@@ -103,9 +103,9 @@
 .zc-mcell {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  padding: 5px;
+  padding: 4px 5px;
   background: var(--surface);
 }
 .zc-mcell.is-out .zc-mnum { color: var(--ink-subtle); }
@@ -204,7 +204,7 @@
 .zc-ev > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .zc-time { font-variant-numeric: tabular-nums; }
 
-.zc-ev.at-month { height: 16px; align-items: center; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 600; }
+.zc-ev.at-month { height: 14px; align-items: center; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 600; }
 .zc-ev.at-month .zc-time, .zc-ev.at-month .zc-where { display: none; }
 
 .zc-ev.at-week {
@@ -251,7 +251,7 @@
 .zc-ev.at-week { cursor: grab; touch-action: none; }
 .zc-ev.at-week:active { cursor: grabbing; }
 
-.zc-ev.at-dot { width: 8px; height: 8px; padding: 0; border-radius: 50%; }
+.zc-ev.at-dot { pointer-events: none; width: 8px; height: 8px; padding: 0; border-radius: 50%; }
 .zc-ev.at-dot > span { display: none; }
 
 .zc-ev.at-row {
