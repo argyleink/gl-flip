@@ -69,9 +69,13 @@ function watchReadout(surface, root, readout) {
 {
   const stage = document.getElementById("form-flight-stage");
   const card = document.getElementById("form-flight-card");
+  const fx = document.getElementById("form-flight-fx");
+  function effects() {
+    const [vertexEffect, fragmentEffect] = fx.value.split("|");
+    return { vertexEffect, fragmentEffect };
+  }
   const surface = new DrawableSurface(stage, {
-    vertexEffect: "cloth",
-    fragmentEffect: "none",
+    ...effects(),
     physics: "bouncy",
     motionBlur: 0.1, // keep the text you're typing legible mid-flight
     forceFallback,
@@ -115,11 +119,7 @@ function watchReadout(surface, root, readout) {
   hours.addEventListener("input", () => { card.elements.hoursOut.value = hours.value; });
   card.addEventListener("submit", (e) => e.preventDefault());
 
-  const fx = document.getElementById("form-flight-fx");
-  fx.addEventListener("change", () => {
-    const [vertexEffect, fragmentEffect] = fx.value.split("|");
-    surface.setEffects({ vertexEffect, fragmentEffect });
-  });
+  fx.addEventListener("change", () => surface.setEffects(effects()));
 
   // Turbulence: re-target every ~700ms, usually before the last flight has settled
   const turb = document.getElementById("btn-turbulence");

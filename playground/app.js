@@ -499,17 +499,20 @@ onCardClick(scrollCard, () => {
 
 // Demos 07–09: load ahead of scrolling or on a direct jump by link or keyboard.
 function loadNearViewport(selector, load) {
-  if (document.getElementById(location.hash.slice(1))?.closest(selector)) return load();
-
   const sections = document.querySelectorAll(selector);
-  function start() {
+  // Buttons have no value to read back if pressed before their handlers load.
+  const buttons = document.querySelectorAll(`${selector} button:enabled`);
+  for (const button of buttons) button.disabled = true;
+  async function start() {
     observer.disconnect();
     for (const section of sections) section.removeEventListener("focusin", start);
-    load();
+    await load();
+    for (const button of buttons) button.disabled = false;
   }
   const observer = new IntersectionObserver((entries) => {
     if (entries.some((entry) => entry.isIntersecting)) start();
   }, { rootMargin: "900px 0px" });
+  if (document.getElementById(location.hash.slice(1))?.closest(selector)) return start();
   for (const section of sections) {
     observer.observe(section);
     section.addEventListener("focusin", start);
