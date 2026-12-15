@@ -127,7 +127,7 @@ function removeWhenLanded(el) {
   const tick = () => {
     const age = performance.now() - t0;
     if ((age > 480 && !flip.active.has(el)) || age > 4000) {
-      if (flip.active.has(el)) flip.release(el);
+      flip.forget(el);
       el.remove();
       return;
     }

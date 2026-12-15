@@ -26,6 +26,7 @@ Options (defaults): `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `p
 - `attachMagnetic(el, { strength: 12 })` returns an unbind function
 - `makeDraggable(el, { handle, onDrop(el, { x, y, vx, vy }) })` returns an unbind function. `onDrop` is where you move the element in the DOM
 - `drive(el, body, opts)`, `release(el)`, `wake()`: custom physics body, see README
+- `forget(el)`: release and drop cached textures and observers before permanent removal
 - `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setDebug()`, `setReducedMotionOverride()`, `dispose()`
 - `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
 

@@ -430,7 +430,7 @@ function makeBody(card) {
 }
 
 function build() {
-  for (const c of st.cards) { if (c.track) flip.release(c.el); c.el.remove(); }
+  for (const c of st.cards) { flip.forget(c.el); c.el.remove(); }
   st.cards = [];
   const frag = document.createDocumentFragment();
   for (let i = 0; i < st.n; i++) {

@@ -995,6 +995,12 @@ export class GlFlip {
     else if (this.glass.isWebGL2) this.glass.clear();
   }
 
+  /** Release an element and drop its cached textures before permanent removal. */
+  forget(el) {
+    this.release(el);
+    this.glass.pool?.unregister(el);
+  }
+
   /** Wake the render loop after mutating a driven body. */
   wake() {
     if (this.active.size > 0) this._wake();
