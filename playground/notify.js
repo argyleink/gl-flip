@@ -33,6 +33,9 @@ let made = 0;
 let expanded = null; // the one open card showing its actions (open list only)
 
 const MOVE = { physics: "snappy", vertexEffect: "jelly", fragmentEffect: "none" };
+// Anything that throws a card out uses rubberBand: jelly bows the mesh by velocity, which at
+// throw speed drags the middle of the card (initials, text) sideways off its own box
+const THROW = { ...MOVE, vertexEffect: "rubberBand" };
 
 function make({ app, glyph, title, body }, time) {
   const li = document.createElement("li");
@@ -168,7 +171,7 @@ function snooze(el) {
 function dismiss(el, dir, verb = "dismissed") {
   const rest = cards.filter((c) => c !== el);
   const wasFocused = el.contains(document.activeElement);
-  flip.transition([el, ...rest], () => { throwOut(el, dir); layout(); }, MOVE);
+  flip.transition([el, ...rest], () => { throwOut(el, dir); layout(); }, THROW);
   if (wasFocused) (cards[0]?.querySelector(".nst-main") || btnPing).focus({ preventScroll: true });
   say(`${verb} · ${left()}`, el.dataset.title);
 }
@@ -187,7 +190,7 @@ function ping() {
     el.classList.remove("is-entering");
     cards.unshift(el);
     layout();
-  }, { ...MOVE, physics: "bouncy" });
+  }, { ...(oldest ? THROW : MOVE), physics: "bouncy" });
   say(oldest ? `new · ${oldest.dataset.title} made room` : "new", data.title);
 }
 
@@ -231,7 +234,7 @@ function onThrow(el, { vx }) {
   const dir = flung ? Math.sign(vx) : Math.sign(dx);
   // makeDraggable flies `el` from the drop point to its new (off-screen) slot
   // with the release velocity; the rest close the gap around it
-  flip.transition(cards.filter((c) => c !== el), () => { throwOut(el, dir); layout(); }, MOVE);
+  flip.transition(cards.filter((c) => c !== el), () => { throwOut(el, dir); layout(); }, THROW);
   say(`swiped away · ${left()}`, el.dataset.title);
 }
 

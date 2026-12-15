@@ -192,14 +192,44 @@ document.querySelectorAll("#catalog-filters [data-filter]").forEach((btn) => {
     btn.classList.add("active");
     currentFilter = btn.dataset.filter;
 
+    // Leaving cards are not display:none (a zero box is never animated): they
+    // collapse to a faint dot at their own centre, then drop out once landed.
+    const stageBox = catalogStage.getBoundingClientRect();
+    const leaving = [];
+    prodEls.forEach((el) => {
+      const show = currentFilter === "all" || el.dataset.cat === currentFilter;
+      const wasShown = !el.classList.contains("hidden-item");
+      if (!show && wasShown) {
+        const r = el.getBoundingClientRect();
+        el.style.left = `${r.left - stageBox.left + r.width / 2}px`;
+        el.style.top = `${r.top - stageBox.top + r.height / 2}px`;
+        leaving.push(el);
+      }
+    });
     flip.transition(prodEls, () => {
       prodEls.forEach((el) => {
         const show = currentFilter === "all" || el.dataset.cat === currentFilter;
+        el.classList.remove("gone");
+        // A card that left was pinned with left/top; relative positioning would offset it on return
+        if (show) { el.style.left = ""; el.style.top = ""; }
         el.classList.toggle("hidden-item", !show);
       });
     });
+    leaving.forEach((el) => settleThenHide(el));
   });
 });
+
+// Once the glass layer lets go of a filtered-out card (or 1.2s passes), park it display:none
+function settleThenHide(el) {
+  const t0 = performance.now();
+  const tick = () => {
+    if (!el.classList.contains("hidden-item")) return; // shown again meanwhile
+    const age = performance.now() - t0;
+    if ((age > 400 && !flip.active.has(el)) || age > 1200) el.classList.add("gone");
+    else requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 
 const sortBtn = document.getElementById("btn-sort-lot");
 sortBtn.addEventListener("click", () => {
