@@ -262,7 +262,7 @@ const rail = $("c3d-rail");
 const snaps = $("c3d-snaps");
 const ui = {
   curve: $("c3d-curve"), size: $("c3d-size"), gap: $("c3d-gap"), count: $("c3d-count"),
-  autoplay: $("c3d-autoplay"), loop: $("c3d-loop"), modes: $("c3d-modes"), snap: $("c3d-snap"),
+  autoplay: $("c3d-autoplay"), loop: $("c3d-loop"), modes: $("c3d-modes"), snap: $("c3d-snap"), sound: $("c3d-sound"),
 };
 
 const st = {
@@ -678,6 +678,8 @@ function worldStep(dt, stamp = document.timeline.currentTime) {
 
   const idx = activeIndex();
   if (idx !== st.lastIndex) {
+    // Mouse drags/flings and the snap-off mode have no native snapping, so no scrollsnapchanging
+    if (st.lastIndex !== -1 && (st.dragging || st.fling || !st.snap)) tick();
     st.lastIndex = idx;
     st.cards.forEach((c) => { c.el.tabIndex = c.i === idx ? 0 : -1; c.el.toggleAttribute("aria-current", c.i === idx); });
     const c = st.cards[idx];
@@ -852,12 +854,70 @@ stage.addEventListener("dragstart", (e) => e.preventDefault());
 
 stage.addEventListener("keydown", (e) => {
   const keys = { ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1 };
-  if (e.key in keys) { e.preventDefault(); step(keys[e.key]); focusActive(); }
+  if (e.altKey || e.ctrlKey || e.metaKey) return; // browser/OS shortcuts (Alt+Left = back)
+  if (e.key in keys) {
+    e.preventDefault();
+    // A held key repeats at ~30Hz: keep stepping, but only move focus + roving tabindex once
+    // per settled plate so a repeat never restarts a full focus/ring refresh each tick.
+    step(keys[e.key]);
+    if (!e.repeat) focusActive(); else kick();
+  }
   else if (e.key === "Home") { e.preventDefault(); goToIndex(0); focusActive(); }
   else if (e.key === "End") { e.preventDefault(); goToIndex(st.n - 1); focusActive(); }
   else if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("c3d-card")) { e.preventDefault(); toggleActive(); }
   else if (e.key === "Escape") { const c = st.cards[activeIndex()]; if (c.open) setOpen(c, false); }
 });
+// --------------------------------------------------------------------------------------------
+// Snap feedback. `scrollsnapchanging` fires while a scroll is still travelling, the moment the
+// plate it will land on changes, so the tick lands with the motion (not after it). The tick is a
+// short synthesised click (no asset), the AudioContext only starts after a real user gesture,
+// and the whole thing sits behind a checkbox. `scrollsnapchange` fires once it has settled; the
+// settled plate is promoted (`is-snapped`) next to the CSS `scroll-state(snapped)` styling on
+// its snap marker.
+// --------------------------------------------------------------------------------------------
+let audio = null, lastTick = 0, lastTickTarget = null;
+function unlockAudio() {
+  if (!ui.sound.checked) return;
+  if (!audio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audio = new AC();
+  }
+  if (audio.state === "suspended") audio.resume().catch(() => {});
+}
+for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) stage.addEventListener(type, unlockAudio, { passive: true });
+ui.sound.addEventListener("change", unlockAudio);
+function tick(strength = 1) {
+  if (!ui.sound.checked || !audio || audio.state !== "running") return;
+  const now = audio.currentTime;
+  if (now - lastTick < 0.035) return; // fast flings: at most ~28 ticks/s
+  lastTick = now;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(1500, now);
+  osc.frequency.exponentialRampToValueAtTime(420, now + 0.03);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.05 * strength, now + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(now);
+  osc.stop(now + 0.06);
+}
+const snapIndex = (marker) => (marker ? ((Array.prototype.indexOf.call(snaps.children, marker) % st.n) + st.n) % st.n : -1);
+stage.addEventListener("scrollsnapchanging", (e) => {
+  const t = e.snapTargetInline;
+  if (!t || t === lastTickTarget) return;
+  lastTickTarget = t;
+  tick();
+});
+stage.addEventListener("scrollsnapchange", (e) => {
+  const t = e.snapTargetInline;
+  lastTickTarget = t;
+  const idx = snapIndex(t);
+  st.cards.forEach((c) => c.el.classList.toggle("is-snapped", c.i === idx));
+});
+
 function focusActive() {
   const c = st.cards[activeIndex()];
   st.lastIndex = -1; // refresh roving tabindex now

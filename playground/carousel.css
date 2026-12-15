@@ -117,6 +117,27 @@ input[type="range"].c3d-range::-moz-range-thumb {
   width: 1px;
   height: 1px;
   scroll-snap-align: center;
+  /* Each marker is a scroll-state container so its pip can answer to scroll-state(snapped) */
+  container-type: scroll-state;
+}
+/* Snapped-plate pip under the plate. Only the marker the scroller is snapped to shows it. */
+.c3d-snaps > i::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: calc(var(--c3d-h) + var(--c3d-pad) + 22px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c3d-signal);
+  transform: scale(0);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@container scroll-state(snapped: x) {
+  .c3d-snaps > i::before { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c3d-snaps > i::before { transition: none; }
 }
 
 .c3d-check { cursor: pointer; }
@@ -232,3 +253,5 @@ input[type="range"].c3d-range::-moz-range-thumb {
 /* Reduced motion: flat strip, translate only */
 .c3d[data-render="flat"] .c3d-card { box-shadow: 0 1px 0 var(--border); }
 .c3d-card[aria-current] { cursor: pointer; }
+/* Promoted once the scroller has settled on it (scrollsnapchange); visible in the CSS/flat render modes */
+.c3d[data-render="css"] .c3d-card.is-snapped { box-shadow: 0 26px 48px -22px rgba(0, 0, 0, 0.5); }
