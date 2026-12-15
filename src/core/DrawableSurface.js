@@ -86,7 +86,7 @@ export class DrawableSurface {
     this.gl = gl;
     this.stage.prepend(canvas);
     this._initGl();
-    canvas.addEventListener("paint", () => this._paint());
+    canvas.addEventListener("paint", (event) => this._paint(event));
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this._lost = true; });
     canvas.addEventListener("webglcontextrestored", () => {
       this._lost = false;
@@ -132,7 +132,7 @@ export class DrawableSurface {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    return { texture, w: 0, h: 0 };
+    return { texture, w: 0, h: 0, valid: false };
   }
 
   /** Registers an element as an item. Called for every initial stage child. */
@@ -246,6 +246,7 @@ export class DrawableSurface {
       const s = item.spring;
       const baseW = item.el.offsetWidth;
       const baseH = item.el.offsetHeight;
+      if (item.tex) item.tex.valid = false;
       item.baseW = baseW;
       item.baseH = baseH;
       s.w.snap(baseW * item.scale);
@@ -289,7 +290,7 @@ export class DrawableSurface {
   }
 
   /** Canvas `paint` event: fires when an item's snapshot changes (typing, caret blink) or after requestPaint(). */
-  _paint() {
+  _paint({ changedElements } = {}) {
     if (this._lost) return;
     this._step(performance.now());
     const gl = this.gl;
@@ -330,16 +331,10 @@ export class DrawableSurface {
 
     for (const item of this.items.values()) {
       const { el, spring: s, tex } = item;
-      // Snapshot -> texture. Re-uploaded every paint: it is a GPU copy, and the
-      // paint event only fires when something changed or we asked for a frame.
-      let size;
-      try {
-        size = this.canvas.getElementImageDefaultSize(el);
-      } catch {
-        continue; // no snapshot recorded yet; the first paint event will bring one
+      if (el.parentElement !== this.canvas) {
+        tex.valid = false;
+        continue;
       }
-      const tw = Math.max(1, Math.ceil(size.width));
-      const th = Math.max(1, Math.ceil(size.height));
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tex.texture);
       if (this.fragmentEffect === "dissolve" || this.fragmentEffect === "refraction") {
@@ -347,16 +342,25 @@ export class DrawableSurface {
         gl.bindTexture(gl.TEXTURE_2D, tex.texture);
         gl.activeTexture(gl.TEXTURE1);
       }
-      if (tex.w !== tw || tex.h !== th) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        tex.w = tw;
-        tex.h = th;
-      }
-      try {
-        gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width: tw, height: th });
-        this.stats.uploads++;
-      } catch {
-        continue;
+      // requestPaint() advances the spring even when the HTML pixels haven't changed.
+      // Without a change list, refresh every item as before.
+      if (!tex.valid || !Array.isArray(changedElements) || changedElements.includes(el)) {
+        tex.valid = false;
+        try {
+          const size = this.canvas.getElementImageDefaultSize(el);
+          const tw = Math.max(1, Math.ceil(size.width));
+          const th = Math.max(1, Math.ceil(size.height));
+          if (tex.w !== tw || tex.h !== th) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            tex.w = tw;
+            tex.h = th;
+          }
+          gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width: tw, height: th });
+          tex.valid = true;
+          this.stats.uploads++;
+        } catch {
+          continue; // no snapshot yet, retry on the next paint
+        }
       }
 
       const vx = this.reducedMotion ? 0 : s.x.velocity;
