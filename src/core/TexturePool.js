@@ -92,6 +92,10 @@ export class TexturePool {
     // Largest foreignObject upload already checked with gl.getError()
     this._foVerifiedW = 0;
     this._foVerifiedH = 0;
+    // Pending deferred getError check: a fence after the newest upload, polled until the
+    // GPU has drained it so the check itself no longer waits on the raster + upload
+    this._foSync = null;
+    this._foSyncTimer = 0;
     this._foQueue = [];
     this._foTimer = 0;
     this._disposed = false;
@@ -543,18 +547,14 @@ export class TexturePool {
           this._updateSlotBytes(slot, targetW, targetH);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, off);
         }
-        // gl.getError() is a synchronous round trip to the GPU process: it waits for the
-        // upload just queued, 0.6-12ms of main thread in the middle of a flight. Ask only
-        // when this upload is bigger than any that already passed (the first one answers
-        // whether this browser can upload a foreignObject raster at all; a bigger one can
-        // still hit MAX_TEXTURE_SIZE or run out of memory). The raster path never asks.
+        // Check the upload only when it is bigger than any that already passed (the first
+        // one answers whether this browser can upload a foreignObject raster at all; a
+        // bigger one can still hit MAX_TEXTURE_SIZE or run out of memory). The raster path
+        // never asks. The check runs later, off this task: see _verifyForeignObjectUpload.
         if (targetW > this._foVerifiedW || targetH > this._foVerifiedH) {
-          if (gl.getError() !== gl.NO_ERROR) {
-            this._foreignObjectSupported = false;
-            return;
-          }
           this._foVerifiedW = Math.max(this._foVerifiedW, targetW);
           this._foVerifiedH = Math.max(this._foVerifiedH, targetH);
+          this._verifyForeignObjectUpload();
         }
         this._enforceBudget(el);
       } catch (_) {
@@ -567,6 +567,36 @@ export class TexturePool {
     };
     img.onerror = () => {};
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  /**
+   * gl.getError() is a synchronous round trip to the GPU process that waits for every
+   * queued command, so asked right after a foreignObject upload it blocks on that card's
+   * SVG raster + texture upload (~20ms on a page's first flight). GL error flags are
+   * sticky until read, so the check stays correct when it runs later: fence the newest
+   * upload and read getError once the GPU has signalled it (a cheap, already-drained ask).
+   */
+  _verifyForeignObjectUpload() {
+    const gl = this.gl;
+    if (this._foSync) gl.deleteSync(this._foSync);
+    clearTimeout(this._foSyncTimer);
+    this._foSync = typeof gl.fenceSync === "function" ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+    gl.flush();
+    const started = performance.now();
+    const poll = () => {
+      this._foSyncTimer = 0;
+      if (this._disposed || gl.isContextLost()) return;
+      const sync = this._foSync;
+      // Not signalled yet: look again next frame (a stuck fence gives up after 1s and asks)
+      if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - started < 1000) {
+        this._foSyncTimer = setTimeout(poll, 16);
+        return;
+      }
+      if (sync) gl.deleteSync(sync);
+      this._foSync = null;
+      if (gl.getError() !== gl.NO_ERROR) this._foreignObjectSupported = false;
+    };
+    this._foSyncTimer = setTimeout(poll, this._foSync ? 16 : 100);
   }
 
   /**
@@ -890,6 +920,9 @@ export class TexturePool {
   dispose() {
     this._disposed = true;
     clearTimeout(this._foTimer);
+    clearTimeout(this._foSyncTimer);
+    if (this._foSync && !this.gl.isContextLost()) this.gl.deleteSync(this._foSync);
+    this._foSync = null;
     this._foQueue.length = 0;
     this._resizeObserver.disconnect();
     this._intersectionObserver.disconnect();
