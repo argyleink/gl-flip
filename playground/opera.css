@@ -104,14 +104,17 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-muted);
+  min-width: 0;
 }
-.op-dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1.5px #171717 inset; }
+.op-who > span { min-width: 0; overflow-wrap: anywhere; }
+.op-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1.5px #171717 inset; }
 .op-dot-b { background: #171717; }
 .op-dot-w { background: #fafafa; }
 
 /* Taken pieces overlap like a hand of cards; the box keeps one piece of height when empty */
-.op-tray { display: flex; min-height: var(--sq); align-items: center; }
-.op-tray > .op-piece + .op-piece { margin-left: calc(var(--sq) * -0.5); }
+.op-tray { display: flex; min-height: var(--sq); align-items: center; container-type: inline-size; }
+/* Half overlap by default; once the hand is too wide for its card the overlap grows so it always fits (--n set in opera.js) */
+.op-tray > .op-piece + .op-piece { margin-left: min(calc(var(--sq) * -0.5), calc((100cqw - var(--sq)) / (var(--n, 2) - 1) - var(--sq))); }
 
 .op-moves {
   display: flex;

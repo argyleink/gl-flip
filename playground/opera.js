@@ -152,6 +152,7 @@ function render() {
   for (const side of ["w", "b"]) {
     const inTray = pieces.filter((p) => pos.get(p).tray === side).sort((a, b) => pos.get(a).slot - pos.get(b).slot);
     // Only move what is out of order, so a resting tray piece is never re-inserted
+    trays[side].style.setProperty("--n", Math.max(inTray.length, 2));
     inTray.forEach((p, i) => { if (trays[side].children[i] !== p.el) trays[side].insertBefore(p.el, trays[side].children[i] ?? null); });
   }
   // Coordinates ride the edge of the board: ranks down the left, files along the bottom
