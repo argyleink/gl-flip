@@ -112,7 +112,7 @@ export function createGlFlip(options?: GlFlipOptions): GlFlip;
 
 export class GlFlip {
   constructor(options?: GlFlipOptions);
-  readonly options: Required<GlFlipOptions>;
+  readonly options: GlFlipOptions;
   readonly reducedMotion: boolean;
   readonly stats: { paints: number; frames: number };
   transition(elements: Elements, mutate: () => void, options?: TransitionOptions): void;
@@ -122,6 +122,7 @@ export class GlFlip {
   makeDraggable<T extends HTMLElement>(el: T, options?: DragOptions<T>): () => void;
   drive(el: HTMLElement, body: DrivenBody, options?: DriveOptions): DrivenTrack | null;
   release(el: HTMLElement): void;
+  forget(el: HTMLElement): void;
   wake(): void;
   setEffects(effects?: Effects): void;
   setPhysics(physics: Physics): void;
