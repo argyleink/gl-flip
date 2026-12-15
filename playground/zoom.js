@@ -268,10 +268,16 @@ function commit(mutate) {
   waits = [];
   const where = new Map(plans.map((p) => [p, p.el.parentNode]));
   const homeOf = new Map(labels.map((el) => [el, el.parentNode]));
+  // Labels keep one size from week to day, so there they glide as plain DOM (see
+  // glideLabels) and the text is never re-drawn by the glass; month changes their size
+  const glide = ["week", "day"].includes(view) && !labels.some((el) => flip.active.has(el));
+  const before = glide ? new Map(labels.map((el) => [el, el.getBoundingClientRect()])) : null;
   const sPlans = flip.capture(plans.map((p) => p.el), { contentChanged: true });
   const sLabels = flip.capture(labels, { contentChanged: true });
   const sPill = flip.capture(pill);
   mutate();
+  const glides = glide && ["week", "day"].includes(view);
+  for (const el of labels) el.getAnimations().forEach((a) => a.cancel());
   render();
   const travel = new Map();
   const stay = new Map();
@@ -286,8 +292,41 @@ function commit(mutate) {
   // A label that keeps its home (the active day changing) just restyles in place:
   // handing it to the glass and back would nudge its text by a sub-pixel
   const moved = new Map([...sLabels].filter(([el]) => homeOf.get(el) !== el.parentNode));
-  playStaggered(moved, { ...CHROME, contentChanged: true });
+  if (glides) glideLabels(before, moved);
+  else playStaggered(moved, { ...CHROME, contentChanged: true });
   flip.play(sPill, CHROME);
+}
+
+// The PHYS springs sampled into keyframes: x critically damped, y underdamped
+const SPRING = (() => {
+  const wx = Math.sqrt(260);
+  const w0 = Math.sqrt(220);
+  const z = 14 / (2 * w0);
+  const wd = w0 * Math.sqrt(1 - z * z);
+  const X = (t) => (1 + wx * t) * Math.exp(-wx * t);
+  const Y = (t) => Math.exp(-z * w0 * t) * (Math.cos(wd * t) + (z / Math.sqrt(1 - z * z)) * Math.sin(wd * t));
+  const N = 36;
+  const T = 0.85;
+  return { X, Y, N, T };
+})();
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Week and day draw a label identically, so it travels as the real element
+// (translate only) and its text is never rasterised or handed back from the glass.
+function glideLabels(before, moved) {
+  if (reduced.matches) return;
+  [...moved.keys()].forEach((el, i) => {
+    const a = before.get(el);
+    const b = el.getBoundingClientRect();
+    const dx = a.left - b.left;
+    const dy = a.top - b.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    const frames = Array.from({ length: SPRING.N + 1 }, (_, k) => {
+      const t = (k / SPRING.N) * SPRING.T;
+      return { translate: `${dx * SPRING.X(t)}px ${dy * SPRING.Y(t)}px` };
+    });
+    el.animate(frames, { duration: SPRING.T * 1000, delay: i * STEP, fill: "backwards", easing: "linear" });
+  });
 }
 
 function say(text) {

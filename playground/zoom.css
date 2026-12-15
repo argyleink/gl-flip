@@ -178,23 +178,28 @@
   display: inline-grid;
   justify-items: center;
   align-content: center;
-  line-height: 1;
   color: var(--ink);
   text-align: center;
 }
-.zc-dl b { grid-row: 2; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Line boxes at least as tall as the glyphs' content area: a line box shorter than
+   the font (line-height: 1) leaves the browser to round the baseline in the page
+   and the glass raster differently, which read as the number nudging a pixel. */
+.zc-dl b { grid-row: 2; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .zc-dl span {
   grid-row: 1;
+  line-height: 12px;
   /* letter-spacing trails the last letter: pull it back so the name is centred */
   margin-right: -0.08em;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
-.zc-dl.at-week, .zc-dl.at-day { width: 48px; height: 44px; gap: 4px; border-radius: 12px; }
+.zc-dl { transition: background-color 0.25s, color 0.25s; }
+.zc-dl.at-week, .zc-dl.at-day { width: 48px; height: 44px; gap: 2px; border-radius: 12px; }
 .zc-dl.at-week b, .zc-dl.at-day b { font-size: 18px; }
 .zc-dl.at-week span, .zc-dl.at-day span { font-size: 10px; }
 .zc-dl.at-month { width: 24px; height: 24px; border-radius: 999px; font-size: 12px; }
+.zc-dl.at-month b { line-height: 16px; }
 .zc-dl.at-month span { display: none; }
 .zc-dl.is-today.at-month, .zc-dl.is-today.at-week { background: var(--ink); color: #fff; }
 .zc-dl.is-today.at-week span { color: #d4d4d4; }
