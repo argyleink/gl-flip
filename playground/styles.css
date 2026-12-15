@@ -288,9 +288,12 @@ main {
 }
 
 .catalog-stage { position: relative; }
+.prod-card { position: relative; z-index: 2; }
 /* Filtered out: collapse to a dot at the card's centre (left/top set by app.js) so the
-   transition has a real target to fly to, then .gone removes it from layout */
+   transition has a real target to fly to, then .gone removes it from layout. z-index 1
+   keeps leaving cards behind the ones entering or staying (z-index 2) */
 .prod-card.hidden-item {
+  z-index: 1;
   position: absolute;
   width: 2px;
   height: 2px;
