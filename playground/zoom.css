@@ -111,7 +111,7 @@
 .zc-mcell.is-out .zc-mnum { color: var(--ink-subtle); }
 .zc-mcell.is-focus { background: #f7f7f7; }
 .zc-mnum { font-size: 12px; padding: 2px 4px; }
-.zc-mhead { align-self: flex-start; padding: 0; border-radius: 999px; }
+.zc-mhead { align-self: center; display: grid; place-items: center; padding: 0; border-radius: 999px; }
 .zc-mlist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 
 /* --- Week ----------------------------------------------------------------- */
@@ -170,20 +170,34 @@
 .zc-agenda { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; padding: 4px; }
 
 /* --- The weekday label, by place --------------------------------------------- */
-.zc-dl { display: inline-flex; align-items: center; gap: 4px; line-height: 1; color: var(--ink); }
-.zc-dl b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.zc-dl.at-month { padding: 3px 5px; border-radius: 999px; font-size: 12px; }
+/* One fixed box per place with the number and name centred inside it, and the
+   same type in week and day, so a zoom only ever moves and scales the box and
+   the text never re-flows or jumps at the hand-off. */
+.zc-dl {
+  display: inline-grid;
+  justify-items: center;
+  align-content: center;
+  line-height: 1;
+  color: var(--ink);
+  text-align: center;
+}
+.zc-dl b { grid-row: 2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.zc-dl span {
+  grid-row: 1;
+  /* letter-spacing trails the last letter: pull it back so the name is centred */
+  margin-right: -0.08em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.zc-dl.at-week, .zc-dl.at-day { width: 48px; height: 44px; gap: 4px; border-radius: 12px; }
+.zc-dl.at-week b, .zc-dl.at-day b { font-size: 18px; }
+.zc-dl.at-week span, .zc-dl.at-day span { font-size: 10px; }
+.zc-dl.at-month { width: 24px; height: 24px; border-radius: 999px; font-size: 12px; }
 .zc-dl.at-month span { display: none; }
-.zc-dl.at-month.is-today { background: var(--ink); color: #fff; }
-.zc-dl.at-week { flex-direction: column-reverse; gap: 3px; padding: 4px 8px; border-radius: 12px; }
-.zc-dl.at-week b { font-size: 18px; }
-.zc-dl.at-week span { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
-.zc-dl.at-week.is-today { background: var(--ink); color: #fff; }
-.zc-dl.at-week.is-today span { color: #d4d4d4; }
-.zc-dl.at-day { flex-direction: column-reverse; gap: 3px; padding: 6px 8px; border-radius: 12px; }
-.zc-dl.at-day b { font-size: 16px; }
-.zc-dl.at-day span { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
-.zc-dl.at-day.is-today span { color: var(--ink); font-weight: 700; }
+.zc-dl.is-today.at-month, .zc-dl.is-today.at-week { background: var(--ink); color: #fff; }
+.zc-dl.is-today.at-week span { color: #d4d4d4; }
+.zc-dl.at-day.is-today span { color: var(--ink); }
 .zc-dl.at-day.is-on { background: var(--ink); color: #fff; }
 .zc-dl.at-day.is-on span { color: #d4d4d4; }
 
@@ -276,8 +290,8 @@
   .zc-week-head { padding-left: 30px; }
   .zc-week-body { grid-template-columns: 30px repeat(7, minmax(0, 1fr)); }
   .zc-rail span { right: 4px; font-size: 9px; }
-  .zc-dl.at-week { padding: 4px 5px; }
-  .zc-dl.at-week b { font-size: 15px; }
+  .zc-dl.at-week, .zc-dl.at-day { width: 36px; }
+  .zc-dl.at-week b, .zc-dl.at-day b { font-size: 15px; }
   .zc-ev.at-week { --gut: 2px; padding: 2px 3px; border-radius: 5px; font-size: 9px; }
   .zc-ev.at-week .zc-where { display: none !important; }
   .zc-ev.at-week .zc-time { display: none; }

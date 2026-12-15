@@ -226,7 +226,34 @@ function render() {
   tabs.forEach((t) => t.setAttribute("aria-pressed", String(t === tab)));
 }
 
-const CHROME = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" };
+// Springy on y only: x and size are critically damped (no overshoot), y keeps
+// the bounce, so things drop and settle vertically but never wobble sideways.
+const PHYS = {
+  x: { stiffness: 260, damping: 32, mass: 1 },
+  y: { stiffness: 220, damping: 14, mass: 1 },
+  w: { stiffness: 260, damping: 32, mass: 1 },
+  h: { stiffness: 260, damping: 32, mass: 1 },
+  timeScale: 1,
+};
+const CHROME = { physics: PHYS, vertexEffect: "none", fragmentEffect: "none" };
+// A held element is frozen where it is drawn (timeScale 0) until its turn
+const HOLD = { stiffness: 1, damping: 1, mass: 1, timeScale: 0 };
+const STEP = 26; // ms between neighbours in a stagger
+let waits = [];
+
+// Play a snapshot one element after another. Everything is handed to the glass
+// at once (so nothing flashes at its new slot), the later ones frozen at their
+// old look, then each is released with a fresh capture of where it is drawn.
+function playStaggered(snaps, opts) {
+  const els = [...snaps.keys()];
+  els.forEach((el, i) => {
+    if (i === 0) return flip.play(new Map([[el, snaps.get(el)]]), opts);
+    flip.play(new Map([[el, snaps.get(el)]]), { ...opts, physics: HOLD });
+    waits.push(setTimeout(() => {
+      flip.play(flip.capture([el], { contentChanged: true }), { ...opts, contentChanged: true });
+    }, i * STEP));
+  });
+}
 
 // One mutation, three motion groups, all captured before the single DOM write
 // so anything already in flight is picked up where it is drawn and keeps its
@@ -236,6 +263,9 @@ const CHROME = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none"
 // contentChanged: a bar, a block, a dot and a row are different pictures of
 // the same element.
 function commit(mutate) {
+  // Anything still waiting its turn is picked up where it is held, like the rest
+  waits.forEach(clearTimeout);
+  waits = [];
   const where = new Map(plans.map((p) => [p, p.el.parentNode]));
   const sPlans = flip.capture(plans.map((p) => p.el), { contentChanged: true });
   const sLabels = flip.capture(labels, { contentChanged: true });
@@ -249,9 +279,10 @@ function commit(mutate) {
     if (!snap) continue;
     (where.get(p) === p.el.parentNode ? stay : travel).set(p.el, snap);
   }
-  flip.play(travel, { contentChanged: true, zIndex: 10 });
+  const order = (m) => new Map(inOrder().filter((p) => m.has(p.el)).map((p) => [p.el, m.get(p.el)]));
+  playStaggered(order(travel), { physics: PHYS, contentChanged: true, zIndex: 10 });
   flip.play(stay, { ...CHROME, contentChanged: true });
-  flip.play(sLabels, { ...CHROME, contentChanged: true });
+  playStaggered(sLabels, { ...CHROME, contentChanged: true });
   flip.play(sPill, CHROME);
 }
 
@@ -354,7 +385,11 @@ function onDrop(el, { x, y }) {
   ghost.hidden = true;
   if (view !== "week" || press.el !== el || !press.moved) return; // a tap: springs home, click zooms in
   const { to, start } = slotAt(p, x, y);
-  // makeDraggable flies the block itself from the drop point with the fling
+  // makeDraggable flies the block itself from the drop point with the fling,
+  // using the global physics it reads right after this returns: borrow ours
+  const prev = flip.options.physics;
+  flip.setPhysics(PHYS);
+  queueMicrotask(() => flip.setPhysics(prev));
   reschedule(p, to, start, { fly: false });
 }
 
