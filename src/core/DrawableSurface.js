@@ -331,6 +331,10 @@ export class DrawableSurface {
 
     for (const item of this.items.values()) {
       const { el, spring: s, tex } = item;
+      if (el.parentElement !== this.canvas) {
+        tex.valid = false;
+        continue;
+      }
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tex.texture);
       if (this.fragmentEffect === "dissolve" || this.fragmentEffect === "refraction") {
