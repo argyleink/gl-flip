@@ -443,11 +443,14 @@ export class TexturePool {
 
     const rootCs = getComputedStyle(el);
     const gradAttr = el.dataset.glGrad;
+    // A transparent root is painted white (cards read as cards) unless it opts out
+    // with data-gl-transparent, e.g. a glyph or label that sits on a patterned surface.
+    const clear = "glTransparent" in el.dataset;
     const fullBleedBg = gradAttr
       ? `linear-gradient(135deg, ${gradAttr})`
       : (rootCs.backgroundColor && rootCs.backgroundColor !== "rgba(0, 0, 0, 0)"
           ? rootCs.backgroundColor
-          : "#ffffff");
+          : clear ? "transparent" : "#ffffff");
 
     const cloneNodeWithStyles = (orig, isRoot, inSvg) => {
       if (orig.nodeType === Node.TEXT_NODE) return document.createTextNode(orig.textContent);
@@ -609,7 +612,7 @@ export class TexturePool {
     } else {
       ctx.fillStyle = cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)"
         ? cs.backgroundColor
-        : "#ffffff";
+        : "glTransparent" in el.dataset ? "transparent" : "#ffffff";
     }
     ctx.fillRect(0, 0, cssW, cssH);
 

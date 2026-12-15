@@ -47,6 +47,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 11 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
 | 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
 | 14 | Pick & Pack | fly-to-bag: one element per product travels shelf ⇄ bag (no clones), the bag morphs from a packed chip stack to a list, every click retargets what is in the air; per-place classes keep parked elements looking right |
+| 15 | The Opera Game | Morphy's 1858 game, one element per piece: step, jump to any move (each piece takes one flight), captures fly to the captor's tray and back out when you scrub back, turning the board sends all 32 across at once; `data-gl-transparent` keeps glyph pieces unbacked in the raster tier |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 
@@ -130,7 +131,7 @@ Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`,
 
 Named exports: `createGlFlip`, `GlFlip`, `DrawableSurface`, `supportsHtmlInCanvas`, `Parking`, `PHYSICS_PRESETS`, `VERTEX_PRESETS`, `FRAGMENT_PRESETS`, `VelocityTracker`.
 
-The rasterizer reads an optional `data-gl-grad="#111, #333"` attribute and paints that gradient as the element's background.
+The rasterizer reads an optional `data-gl-grad="#111, #333"` attribute and paints that gradient as the element's background. An element with no background of its own is backed with white in the raster tier unless it carries `data-gl-transparent` (for glyphs or labels that sit on a patterned surface).
 
 ### Custom shaders
 
