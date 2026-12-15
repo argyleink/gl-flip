@@ -58,7 +58,6 @@ for (const side of ["w", "b"]) {
   }
 }
 for (const p of pieces) {
-  p.id = `${p.side}${p.type}${FILES[p.start[0]]}`;
   p.el = document.createElement("span");
   // Each side has its own class and never changes it, so a parked piece keeps its look
   p.el.className = `op-piece op-${p.side}`;
@@ -152,8 +151,8 @@ function render() {
   // Trays in capture order: a piece taken earlier sits further left
   for (const side of ["w", "b"]) {
     const inTray = pieces.filter((p) => pos.get(p).tray === side).sort((a, b) => pos.get(a).slot - pos.get(b).slot);
-    inTray.forEach((p) => trays[side].append(p.el));
-    trays[side].classList.toggle("is-empty", inTray.length === 0);
+    // Only move what is out of order, so a resting tray piece is never re-inserted
+    inTray.forEach((p, i) => { if (trays[side].children[i] !== p.el) trays[side].insertBefore(p.el, trays[side].children[i] ?? null); });
   }
   // Coordinates ride the edge of the board: ranks down the left, files along the bottom
   for (const c of coords) place(c.el, c.kind === "rank" ? [flipped ? 7 : 0, c.i] : [c.i, flipped ? 7 : 0]);
@@ -163,11 +162,11 @@ function render() {
   if (last) { place(markFrom, sq(last[1])); place(markTo, sq(last[2])); }
   plyBtns[ply].append(cursor);
   plyBtns.forEach((b, i) => b.toggleAttribute("aria-current", i === ply));
-  board.classList.toggle("is-flipped", flipped);
   btnFlip.setAttribute("aria-pressed", String(flipped));
   document.querySelectorAll("[data-op-step]").forEach((b) => {
     const to = target(b.dataset.opStep);
-    b.disabled = to === ply;
+    // aria-disabled, not disabled: a focused Next stays focused at the last move
+    b.setAttribute("aria-disabled", String(to === ply));
   });
   btnPlay.textContent = timer ? "Pause" : ply === PLIES.length ? "Replay" : "Play";
   btnPlay.classList.toggle("active", Boolean(timer));
@@ -248,8 +247,8 @@ function play() {
   if (timer) return stop();
   if (ply === PLIES.length) go(0);
   timer = setInterval(() => {
-    if (ply >= PLIES.length) return stop();
     go(ply + 1);
+    if (ply >= PLIES.length) stop();
   }, 900);
   render();
 }
@@ -264,7 +263,7 @@ window.addEventListener("click", (e) => {
   const plyBtn = t?.closest(".op-ply");
   if (plyBtn && moves.contains(plyBtn)) { stop(); go(Number(plyBtn.dataset.ply)); return; }
   const btn = t?.closest("[data-op-step], #op-play, #op-flip");
-  if (!btn || btn.disabled) return;
+  if (!btn || btn.getAttribute("aria-disabled") === "true") return;
   if (btn === btnPlay) return play();
   if (btn === btnFlip) return turn();
   stop();
