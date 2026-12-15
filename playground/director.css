@@ -1,0 +1,126 @@
+#directors-cut {
+  scroll-margin-block-start: 9rem;
+  --tally: #ce301e;
+
+  @media (width < 40rem) { scroll-margin-block-start: 15.25rem; }
+}
+
+.dc-desk {
+  container-type: inline-size;
+  padding: clamp(8px, 1.5vi, 18px);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.dc-stage {
+  position: relative;
+  aspect-ratio: 64 / 27;
+  overflow: clip;
+  border-radius: 12px;
+  isolation: isolate;
+}
+
+/* Keep one program-sized frame per camera. DrawableSurface scales the whole
+   button, including its timecode, into the strip or the inset. */
+.dc-feed {
+  inline-size: 75cqi;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 12px;
+  background: #232323;
+  overflow: clip;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font: 600 max(1rem, 3cqi)/1 ui-monospace, monospace;
+  color: var(--surface);
+
+  & video { display: block; inline-size: 100%; aspect-ratio: 16 / 9; pointer-events: none; }
+
+  /* The drawable is static inside the canvas. The video and both labels
+     share the same grid cell in both render modes. */
+  display: grid;
+  & > * { grid-area: 1 / 1; }
+  & span {
+    place-self: start;
+    margin: 0.6em;
+    padding: 0.28em 0.4em;
+    background: rgb(0 0 0 / 70%);
+    border-radius: 0.22em;
+    pointer-events: none;
+  }
+  & .dc-time { place-self: end; font-variant-numeric: tabular-nums; }
+  &[data-role="program"] {
+    cursor: default;
+    touch-action: pan-y;
+    font-size: max(1rem, 1.6cqi);
+    & .dc-id { background: var(--tally); }
+    & .dc-id::before { content: "ON AIR  "; white-space: pre; }
+    & .dc-time { justify-self: start; }
+    .dc-stage.inset-left & span { justify-self: end; }
+  }
+  &[data-role="inset"] { outline: 6px solid var(--surface); outline-offset: -6px; }
+  &:active:not([data-role="program"]) { cursor: grabbing; }
+  &:focus-visible { outline: 9px solid gold; outline-offset: -9px; }
+}
+
+.dc-controls {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  padding-block-start: 1rem;
+
+  & label {
+    display: grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  & select { font: inherit; color: var(--ink); }
+  & :focus-visible { outline: 2px solid var(--surface); outline-offset: 2px; }
+}
+
+.dc-cuts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  max-inline-size: 40rem;
+
+  & button {
+    background: #303030;
+    border: 1px solid #444;
+    border-radius: 0.65rem;
+    font: inherit;
+    color: inherit;
+    min-block-size: 44px;
+    cursor: pointer;
+    &:hover { background: #484848; }
+    &[aria-pressed="true"] { background: var(--tally); border-color: transparent; }
+    & b { margin-inline-end: 0.6em; }
+  }
+}
+
+@container (inline-size < 52rem) {
+  .dc-controls {
+    grid-template-columns: 1fr;
+    & label { justify-content: space-between; }
+  }
+  .dc-cuts { max-inline-size: none; }
+}
+
+@container (inline-size < 36rem) {
+  .dc-stage { aspect-ratio: auto; block-size: calc(75cqi + 5px); }
+  .dc-feed {
+    inline-size: 100cqi;
+    & .dc-time { display: none; }
+    &[data-role="program"] .dc-time { display: block; }
+    &:not([data-role="program"]) { font-size: 7cqi; }
+  }
+  .dc-cuts {
+    gap: 4px;
+    & button b { margin: 0; }
+    & button span { display: none; }
+  }
+}

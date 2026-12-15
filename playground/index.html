@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./loupe.css" />
   <link rel="stylesheet" href="./pack.css" />
   <link rel="stylesheet" href="./opera.css" />
+  <link rel="stylesheet" href="./director.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -712,6 +713,30 @@
       </div>
       <output class="surface-readout" id="op-status" aria-live="polite"></output>
     </section>
+
+    <section id="directors-cut" aria-labelledby="dc-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">17 · Live video switcher</div>
+          <h2 id="dc-title">Director’s Cut</h2>
+          <p class="subtitle">
+            Tap a camera or press <span class="kbd">1–4</span> here to put it on air.
+            Drag another feed onto the shot for picture in picture. Cut again mid-flight and watch the timecodes.
+          </p>
+        </div>
+        <button type="button" id="dc-play" class="pill">Pause feeds</button>
+      </div>
+      <div class="dc-desk">
+        <div class="dc-stage" id="dc-stage"></div>
+        <div class="dc-controls">
+          <div class="dc-cuts" role="group" aria-label="On air"></div>
+          <label>Picture in picture
+            <select id="dc-inset"><option value="">Off</option></select>
+          </label>
+        </div>
+      </div>
+      <output class="surface-readout" id="dc-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -722,5 +747,6 @@
   <script type="module" src="./loupe.js"></script>
   <script type="module" src="./pack.js"></script>
   <script type="module" src="./opera.js"></script>
+  <script type="module" src="./director.js"></script>
 </body>
 </html>
