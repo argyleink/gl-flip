@@ -23,7 +23,7 @@ Plain ES modules, no build step, no dependencies. LLMs and coding agents: see [`
 
 ## Quick Start
 
-Serve the repository with any static HTTP server (required for native ES Modules):
+For native browser imports, use `./src/index.js` as shown below. Serve the repository over HTTP:
 
 ```bash
 python3 -m http.server 8080
@@ -54,6 +54,8 @@ To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo
 ---
 
 ## Basic Usage
+
+If your app resolves package imports, run `npm install /path/to/gl-flip` in your app and use `import { createGlFlip } from "gl-flip"`. The local package includes TypeScript declarations and points to the same ES modules. It is not published on npm.
 
 ```js
 import { createGlFlip } from "./src/index.js";

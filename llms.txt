@@ -2,7 +2,7 @@
 
 > Zero-dependency WebGL2 FLIP and spring-physics transition library for the DOM. Moving elements are drawn on one fixed full-screen canvas with GLSL effects. Where HTML-in-Canvas exists, the real element is drawn; otherwise a Canvas2D raster; without WebGL2, a CSS transform animation.
 
-Plain ES modules. No build step, no package.json, no npm package: import `./src/index.js` from a served page (not `file://`).
+Plain ES modules, no build step. Import `./src/index.js` from a served page (not `file://`). For apps that resolve packages, run `npm install /path/to/gl-flip` and import from `"gl-flip"`. TypeScript declarations are included. No npm release.
 
 ## Use
 

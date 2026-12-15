@@ -1,0 +1,22 @@
+{
+  "name": "gl-flip",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WebGL2 FLIP transitions and spring physics for DOM elements",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/argyleink/gl-flip.git"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "types": "./src/index.d.ts",
+  "files": [
+    "src/index.js",
+    "src/index.d.ts",
+    "src/core/*.js",
+    "llms.txt"
+  ]
+}
