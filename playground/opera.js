@@ -189,15 +189,15 @@ function say() {
   board.setAttribute("aria-label", `Board after ${ply ? `${Math.ceil(ply / 2)}${ply % 2 ? "." : "..."} ${last[0]}` : "the start"}${flipped ? ", Black at the bottom" : ""}`);
 }
 
-// No fragment effect on pieces: a glass sheen plus motion blur washes a white
-// piece (light fill, thin dark outline) out to a ghost on the light squares.
-const PIECE = { zIndex: 10, fragmentEffect: "none" };
+// Pieces take physics, vertex and fragment effects from the toolbar (flip's defaults);
+// only the stacking order is ours. Marks, coordinates and the cursor stay plain.
+const PIECE = { zIndex: 10 };
 const CHROME = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" };
 const same = (a, b) => (a.at && b.at ? a.at[0] === b.at[0] && a.at[1] === b.at[1] : a.tray === b.tray && a.slot === b.slot);
 
 // One DOM write, four motion groups, all captured first so anything already in
 // the air is picked up from where it is drawn and keeps its velocity:
-// - pieces that change square fly on swoop with the toolbar's effects, above the rest
+// - pieces that change square fly with the toolbar's physics and effects, above the rest
 // - pieces leaving or entering a tray fly lower, so the captor lands on top of its victim
 // - tray neighbours close up or make room (a tray only ever reorders when you scrub back)
 // - marks, coordinates and the cursor glide with no effects
@@ -224,8 +224,8 @@ function commit({ ply: nextPly = ply, flipped: nextFlipped = flipped }) {
   ply = nextPly;
   flipped = nextFlipped;
   render();
-  flip.play(sTray, { physics: "fluid", zIndex: 5, fragmentEffect: "none" });
-  flip.play(sPieces, { physics: "swoop", ...PIECE });
+  flip.play(sTray, { zIndex: 5 });
+  flip.play(sPieces, PIECE);
   flip.play(sChrome, CHROME);
   flip.play(sCursor, CHROME);
 }
