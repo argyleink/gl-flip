@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./notify.css" />
   <link rel="stylesheet" href="./loupe.css" />
   <link rel="stylesheet" href="./pack.css" />
+  <link rel="stylesheet" href="./opera.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -664,6 +665,52 @@
       </div>
       <output class="surface-readout" id="pk-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 15: One element per piece, scrubbed through a whole game -->
+    <section aria-labelledby="op-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">15 &middot; Scrubbed Time &amp; Shared Pieces</div>
+          <h2 id="op-title">The Opera Game</h2>
+          <p class="subtitle">
+            Morphy, Paris, 1858, in 17 moves. Every piece is one element for the whole game: step through it, jump straight to
+            any move and each piece takes one flight there, taken pieces fly to their captor's tray and come back out when you
+            scrub back, and turning the board sends all of them across at once. Click again mid-flight and they turn around.
+          </p>
+        </div>
+        <div class="op-actions">
+          <button type="button" class="pill" id="op-play">Play</button>
+          <button type="button" class="pill" id="op-flip" aria-pressed="false">Turn board</button>
+        </div>
+      </div>
+
+      <div class="op-stage">
+        <div class="op-layout">
+          <div class="op-board" id="op-board" tabindex="0" role="img" aria-roledescription="chess board"
+            aria-describedby="op-keys"></div>
+          <div class="op-side">
+            <div class="op-players">
+              <div class="op-player" id="op-card-w">
+                <span class="op-who"><i class="op-dot op-dot-w" aria-hidden="true"></i><span>Morphy</span></span>
+                <div class="op-tray" id="op-tray-w" aria-label="Taken by White"></div>
+              </div>
+              <div class="op-player" id="op-card-b">
+                <span class="op-who"><i class="op-dot op-dot-b" aria-hidden="true"></i><span>Brunswick &amp; Isouard</span></span>
+                <div class="op-tray" id="op-tray-b" aria-label="Taken by Black"></div>
+              </div>
+            </div>
+            <nav class="op-moves" id="op-moves" aria-label="Moves"></nav>
+            <div class="op-steps" role="group" aria-label="Step through the game">
+              <button type="button" class="pill" data-op-step="start" aria-label="Start">&#x23EE;&#xFE0E;</button>
+              <button type="button" class="pill" data-op-step="back" aria-label="Previous move">&#x25C0;&#xFE0E;</button>
+              <button type="button" class="pill" data-op-step="next" aria-label="Next move">&#x25B6;&#xFE0E;</button>
+              <button type="button" class="pill" data-op-step="end" aria-label="Last move">&#x23ED;&#xFE0E;</button>
+            </div>
+            <p class="op-keys" id="op-keys">On the board: &larr; &rarr; step, Home / End, Space plays, F turns it round.</p>
+          </div>
+        </div>
+      </div>
+      <output class="surface-readout" id="op-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -675,5 +722,6 @@
   <script type="module" src="./notify.js"></script>
   <script type="module" src="./loupe.js"></script>
   <script type="module" src="./pack.js"></script>
+  <script type="module" src="./opera.js"></script>
 </body>
 </html>
