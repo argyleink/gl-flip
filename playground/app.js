@@ -188,8 +188,6 @@ let sortDesc = true;
 
 document.querySelectorAll("#catalog-filters [data-filter]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("#catalog-filters [data-filter]").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
     currentFilter = btn.dataset.filter;
 
     // Leaving cards are not display:none (a zero box is never animated): they
@@ -209,6 +207,8 @@ document.querySelectorAll("#catalog-filters [data-filter]").forEach((btn) => {
         leaving.push(el);
       }
     });
+    document.querySelectorAll("#catalog-filters [data-filter]").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
     flip.transition(prodEls, () => {
       for (const [el, left, top] of dots) {
         el.style.left = left;
