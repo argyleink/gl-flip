@@ -201,10 +201,14 @@ function watchReadout(surface, root, readout) {
   watchReadout(surface, card, document.getElementById("jelly-readout"));
 }
 
-reducedBtn?.addEventListener("click", () => {
+function syncReducedMotion() {
   const on = reducedBtn.classList.contains("active");
   for (const s of surfaces) s.setReducedMotionOverride(on);
-});
+}
+if (reducedBtn) {
+  syncReducedMotion();
+  reducedBtn.addEventListener("click", syncReducedMotion);
+}
 
 // Handle for tests and the console.
 window.glFlipSurfaces = surfaces;
