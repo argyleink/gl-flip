@@ -194,19 +194,26 @@ document.querySelectorAll("#catalog-filters [data-filter]").forEach((btn) => {
 
     // Leaving cards are not display:none (a zero box is never animated): they
     // collapse to a faint dot at their own centre, then drop out once landed.
+    // Read every rect first and pin inside the mutate callback: a left/top write on a
+    // still position:relative card shifts it before capture() (it would fly from the
+    // wrong spot) and forces a fresh layout on the next card's read.
     const stageBox = catalogStage.getBoundingClientRect();
     const leaving = [];
+    const dots = [];
     prodEls.forEach((el) => {
       const show = currentFilter === "all" || el.dataset.cat === currentFilter;
       const wasShown = !el.classList.contains("hidden-item");
       if (!show && wasShown) {
         const r = el.getBoundingClientRect();
-        el.style.left = `${r.left - stageBox.left + r.width / 2}px`;
-        el.style.top = `${r.top - stageBox.top + r.height / 2}px`;
+        dots.push([el, `${r.left - stageBox.left + r.width / 2}px`, `${r.top - stageBox.top + r.height / 2}px`]);
         leaving.push(el);
       }
     });
     flip.transition(prodEls, () => {
+      for (const [el, left, top] of dots) {
+        el.style.left = left;
+        el.style.top = top;
+      }
       prodEls.forEach((el) => {
         const show = currentFilter === "all" || el.dataset.cat === currentFilter;
         el.classList.remove("gone");
