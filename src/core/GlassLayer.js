@@ -49,7 +49,7 @@ export class GlassLayer {
     this.gl = this.canvas.getContext("webgl2", {
       alpha: true,
       premultipliedAlpha: true,
-      antialias: true,
+      antialias: false,
       powerPreference: "high-performance",
     });
 
