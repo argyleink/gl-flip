@@ -163,7 +163,7 @@ function render() {
     const t0 = performance.now();
     const wait = () => {
       if (stage._rdy !== token) return;
-      const busy = [...flip.active.keys()].some((e) => stage.contains(e));
+      const busy = [...flip.active].some(([e, t]) => e.classList.contains("hf-plate") && !t.idle);
       if (busy && performance.now() - t0 < 4000) return void setTimeout(wait, 60);
       setTimeout(() => { if (stage._rdy === token) stage.dataset.ready = "true"; }, 700);
     };
