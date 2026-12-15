@@ -131,6 +131,9 @@ let flipped = false;
 let timer = 0;
 
 const cell = ([f, r]) => (flipped ? { row: r + 1, col: 8 - f } : { row: 8 - r, col: f + 1 });
+// Pieces held at their old square while a board turn staggers them one by one
+const held = new Set();
+let turnTimers = [];
 function place(el, at) {
   const { row, col } = cell(at);
   el.style.gridArea = `${row} / ${col}`;
@@ -143,7 +146,7 @@ function render() {
     const w = pos.get(p);
     if (w.at) {
       if (p.el.parentNode !== board) board.append(p.el);
-      place(p.el, w.at);
+      if (!held.has(p.el)) place(p.el, w.at);
     } else {
       p.el.style.gridArea = "";
     }
@@ -152,7 +155,6 @@ function render() {
   for (const side of ["w", "b"]) {
     const inTray = pieces.filter((p) => pos.get(p).tray === side).sort((a, b) => pos.get(a).slot - pos.get(b).slot);
     // Only move what is out of order, so a resting tray piece is never re-inserted
-    trays[side].style.setProperty("--n", Math.max(inTray.length, 2));
     inTray.forEach((p, i) => { if (trays[side].children[i] !== p.el) trays[side].insertBefore(p.el, trays[side].children[i] ?? null); });
   }
   // Coordinates ride the edge of the board: ranks down the left, files along the bottom
@@ -192,6 +194,7 @@ function say() {
 // Pieces take physics, vertex and fragment effects from the toolbar (flip's defaults);
 // only the stacking order is ours. Marks, coordinates and the cursor stay plain.
 const PIECE = { zIndex: 10 };
+const TURN_STAGGER = 30; // ms between pieces when the board turns
 const CHROME = { physics: "snappy", vertexEffect: "none", fragmentEffect: "none" };
 const same = (a, b) => (a.at && b.at ? a.at[0] === b.at[0] && a.at[1] === b.at[1] : a.tray === b.tray && a.slot === b.slot);
 
@@ -203,11 +206,16 @@ const same = (a, b) => (a.at && b.at ? a.at[0] === b.at[0] && a.at[1] === b.at[1
 // - marks, coordinates and the cursor glide with no effects
 // A piece that stays put is never captured, so it never leaves the DOM.
 function commit({ ply: nextPly = ply, flipped: nextFlipped = flipped }) {
+  // Anything still waiting its turn in a staggered board turn lands where it is going first
+  turnTimers.forEach(clearTimeout);
+  turnTimers = [];
+  held.clear();
   const before = where[ply], after = where[nextPly];
   const turned = nextFlipped !== flipped;
-  const fliers = [], trayFolk = [];
+  const fliers = [], trayFolk = [], staggered = [];
   for (const p of pieces) {
     const a = before.get(p), b = after.get(p);
+    if (turned && nextPly === ply && a.at && b.at) { staggered.push(p); continue; }
     if (same(a, b) && !(turned && b.at)) {
       // A resting tray piece still slides when its tray reflows
       if (b.tray && !turned) trayFolk.push(p.el);
@@ -223,11 +231,20 @@ function commit({ ply: nextPly = ply, flipped: nextFlipped = flipped }) {
   const sCursor = flip.capture(cursor);
   ply = nextPly;
   flipped = nextFlipped;
+  staggered.forEach((p) => held.add(p.el));
   render();
   flip.play(sTray, { zIndex: 5 });
   flip.play(sPieces, PIECE);
   flip.play(sChrome, CHROME);
   flip.play(sCursor, CHROME);
+  // A board turn sends the pieces across one after another, sweeping from the far rank
+  staggered.sort((p, q) => cell(after.get(p).at).row - cell(after.get(q).at).row || cell(after.get(p).at).col - cell(after.get(q).at).col);
+  staggered.forEach((p, i) => turnTimers.push(setTimeout(() => {
+    const snap = flip.capture([p.el]);
+    held.delete(p.el);
+    place(p.el, where[ply].get(p).at);
+    flip.play(snap, PIECE);
+  }, i * TURN_STAGGER)));
 }
 
 function target(step) {

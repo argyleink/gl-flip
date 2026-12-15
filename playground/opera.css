@@ -112,9 +112,9 @@
 .op-dot-w { background: #fafafa; }
 
 /* Taken pieces overlap like a hand of cards; the box keeps one piece of height when empty */
-.op-tray { display: flex; min-height: var(--sq); align-items: center; container-type: inline-size; }
-/* Half overlap by default; once the hand is too wide for its card the overlap grows so it always fits (--n set in opera.js) */
-.op-tray > .op-piece + .op-piece { margin-left: min(calc(var(--sq) * -0.5), calc((100cqw - var(--sq)) / (var(--n, 2) - 1) - var(--sq))); }
+.op-tray { display: flex; flex-wrap: wrap; min-height: calc(var(--sq) * 1.2); align-items: center; }
+.op-tray > .op-piece { --sq: calc(var(--board) / 8 * 1.2); }
+.op-tray > .op-piece { margin-right: calc(var(--sq) * -0.45); }
 
 .op-moves {
   display: flex;
