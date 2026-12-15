@@ -585,7 +585,8 @@ export class TexturePool {
     const started = performance.now();
     const poll = () => {
       this._foSyncTimer = 0;
-      if (this._disposed || gl.isContextLost()) return;
+      // A lost context takes its sync objects with it: forget the fence, never delete it later
+      if (this._disposed || gl.isContextLost()) { this._foSync = null; return; }
       const sync = this._foSync;
       // Not signalled yet: look again next frame (a stuck fence gives up after 1s and asks)
       if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - started < 1000) {
