@@ -985,6 +985,7 @@ function readSizes() {
 }
 const bindRange = (input, outId, fn) => {
   const out = $(outId);
+  out.textContent = input.value;
   input.addEventListener("input", () => { out.textContent = input.value; fn(+input.value); kick(); });
 };
 bindRange(ui.curve, "c3d-curve-out", (v) => { st.curve = v / 100; });
