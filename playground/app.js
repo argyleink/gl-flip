@@ -210,6 +210,8 @@ document.querySelectorAll("#catalog-filters [data-filter]").forEach((btn) => {
       prodEls.forEach((el) => {
         const show = currentFilter === "all" || el.dataset.cat === currentFilter;
         el.classList.remove("gone");
+        // A card that left was pinned with left/top; relative positioning would offset it on return
+        if (show) { el.style.left = ""; el.style.top = ""; }
         el.classList.toggle("hidden-item", !show);
       });
     });
