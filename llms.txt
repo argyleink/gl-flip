@@ -19,10 +19,10 @@ Calling it again mid-flight retargets and keeps velocity.
 
 ## API
 
-Options (defaults): `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `gooDistance: 24`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
+Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `gooDistance: 24`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
 
 - `transition(els, mutate, opts)`, or `capture(els, opts)` then `play(snapshot, opts)`
-- Per-call opts: `contentChanged` (cross-fade old to new), `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive`
+- Per-call opts: `contentChanged` (cross-fade old to new), `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive` and the resize options below
 - `attachMagnetic(el, { strength: 12 })` returns an unbind function
 - `makeDraggable(el, { handle, onDrop(el, { x, y, vx, vy }) })` returns an unbind function. `onDrop` is where you move the element in the DOM
 - `drive(el, body, opts)`, `release(el)`, `wake()`: custom physics body, see README
@@ -34,6 +34,16 @@ Vertex effects: `none`, `jelly`, `goo`, `cloth`, `perspective3d`, `pageCurl`, `s
 `vertexEffect: "goo"` joins active rounded boxes. `gooDistance` is the gap in CSS px (0 disables, smaller value wins per pair). Change it with `setEffects({ gooDistance })`. See [the demo](./playground/goo.html).
 Fragment effects: `none`, `liquidGlass`, `glassSheen`, `dissolve`, `glitch`, `refraction`, `holo`, `ripple`.
 Physics presets: `fluid`, `snappy`, `bouncy`, `swoop`, `heavy`, `whip`, `debugSlow`.
+
+## Resize options
+
+`createGlFlip()`, `transition()`, `capture()` and `play()` accept `contentFit: "preserve"` (default) or `"stretch"` (one snapshot), and `radiusMode: "auto"` (default, clamp uniform circular px radii at draw time) or `"endpoints"` (clamp at each endpoint).
+
+Per transition only: `children: true` (automatic, default), `false` (off) or a CSS selector matching direct children. `axisLead` (-0.6 to 0.6, positive x first, negative y first) and `stagger` (0 to 0.6 of the motion) control child timing. Both default to 0. Pass the same options to `capture()` and `play()`.
+
+Preservation needs a resizing solid card with uniform circular px corners and HTML-in-Canvas support for nested drawables. Children stay inside the parked root. Omit both effects or use `"none"`. Explicit non-none vertex or fragment effects (even the defaults), `contentChanged`, `forceUpload`, `keepAlive`, unsupported layouts and the rasterizer use a single layer.
+
+A card can promote up to 32 layers. Promoted cards return home at rest. The root still moves to the shared canvas, so keep delegated handlers inside it. A crop of one texture cannot recover hidden pixels in overlapping children. Moving those children out of their parent breaks delegation and descendant selectors. Use nested drawables for both. See docs/content-fit.md in the repository for the design and tests.
 
 ## Rules for generated code
 
