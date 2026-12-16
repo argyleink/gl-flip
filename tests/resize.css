@@ -1,0 +1,96 @@
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #959aa4 transparent }
+::-webkit-scrollbar { inline-size: 8px; block-size: 8px }
+::-webkit-scrollbar-track { background: transparent }
+::-webkit-scrollbar-thumb { background: #959aa4 }
+body { margin: 0; color: #1c2230; font: 1rem/1.25 Arial, sans-serif }
+main { display: grid; place-items: center; block-size: 264px; background: #f0f2f6 }
+button { font: inherit; cursor: pointer }
+#all { margin: 1rem }
+li { margin-block: .25rem }
+li button { inline-size: 6rem; margin-inline-end: 1rem }
+
+/* The same selectors must apply inside the glass canvas. */
+:is(article, section) :is(button, input) { padding: 0; border: 0; font: inherit; color: inherit; background: none }
+.steps {
+  display: grid; align-content: space-between; justify-items: start;
+  inline-size: 204px; block-size: 214px; padding: 24px;
+  background: #d9f77b; border: 3px solid #1c2230; border-radius: 30px;
+  & div:first-child { display: flex; align-items: center; gap: 12px; font-weight: bold }
+  & span:last-child { inline-size: 22px; block-size: 22px; background: #1c2230; border-radius: 50% }
+  & div:last-child { font: bold 42px/1.15 Arial; letter-spacing: -2px }
+  &.wide { inline-size: 432px; block-size: 138px; border-radius: 18px }
+  &.wide div:last-child { justify-self: end }
+}
+.pack {
+  display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center;
+  gap: 20px; padding: 18px; inline-size: 252px; block-size: 192px;
+  background: #242433; color: white; border-radius: 24px;
+  & > span { grid-column: 1 / -1; display: grid; place-items: center; inline-size: 60px; block-size: 60px; border-radius: 14px; background: #ffbe76 }
+  & svg { inline-size: 64%; block-size: auto }
+  & div { display: grid; gap: 3px; inline-size: max-content }
+  & div span { color: #d5d7e7 }
+  & button { inline-size: 62px; block-size: 42px; background: white; color: #1c2230; border-radius: 21px }
+  &.wide { inline-size: 424px; block-size: 128px; grid-template-columns: auto 1fr auto }
+  &.wide > span { grid-column: auto; inline-size: 92px; block-size: 92px }
+}
+.notify {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; align-content: space-between;
+  inline-size: 228px; block-size: 164px; padding: 16px; background: white;
+  border: 2px solid #c2c9d3; border-radius: 24px;
+  & > span { display: grid; place-items: center; inline-size: 44px; block-size: 44px; background: #1c2230; color: white; border-radius: 12px }
+  & button:first-of-type { display: grid; gap: 4px; inline-size: max-content; text-align: start }
+  & button span { color: #586074 }
+  & button:last-child { grid-column: 2; grid-row: 1; inline-size: 38px; block-size: 38px; border-radius: 19px; background: #e9efff; font-size: 1.5rem }
+  &.wide { inline-size: 428px; block-size: 94px; grid-template-columns: auto 1fr auto; gap: 16px; align-content: center }
+  &.wide button:last-child { grid-column: 3 }
+}
+.input {
+  inline-size: 232px; block-size: 198px; display: grid; padding: 18px;
+  align-content: space-between; align-items: center; justify-items: start;
+  background: #dbd0ff; border: 2px solid #372270; border-radius: 20px;
+  & input { inline-size: 184px; block-size: 42px; padding: 8px; background: white; border: 1px solid #372270; border-radius: 8px }
+  & button { justify-self: end; inline-size: 72px; block-size: 42px; background: #372270; color: white; border-radius: 8px }
+  &.wide { inline-size: 430px; block-size: 104px; grid-template-columns: 1fr auto auto; gap: 10px; align-content: center }
+}
+.overlap {
+  display: grid; grid-template-columns: 1fr 1fr; align-content: center; justify-items: center; gap: 16px 0;
+  inline-size: 204px; block-size: 174px; border-radius: 34px; background: #ffe1c8;
+  & span { display: grid; place-items: center; inline-size: 68px; block-size: 68px; border-radius: 34px; border: 3px solid white; font-weight: bold; color: white }
+  & span:first-child { background: #bf3063 }
+  & span:last-of-type { background: #394dc3 }
+  & strong { grid-column: 1 / -1 }
+  &.wide { inline-size: 390px; block-size: 116px; grid-template-columns: 50px 68px 1fr; padding: 20px; align-items: center; justify-items: start }
+  &.wide strong { grid-column: auto; justify-self: center }
+}
+.row {
+  display: grid; align-items: center; inline-size: 200px; block-size: 128px;
+  padding: 20px; background: #e4e9ff; border-radius: 24px;
+  & div { display: flex; align-items: center; gap: 8px; font: bold 18px Arial }
+  & span { flex: none; inline-size: 40px; block-size: 40px; background: #3344ee; border-radius: 50% }
+  & button { margin-inline-start: auto; font-size: 1rem; color: #394dc3 }
+  &.wide { inline-size: 440px }
+}
+.clip {
+  position: relative; overflow: hidden; inline-size: 228px; block-size: 160px;
+  background: #ffe6ce; border: 5px solid #282339; border-radius: 52px;
+  & button { position: absolute; color: white; font-weight: bold; inline-size: 140px; block-size: 84px }
+  & button:first-child { z-index: 2; inset-block-start: 32px; inset-inline-start: 14px; background: #bf3063 }
+  & button:last-child { z-index: 1; inset-block-start: 52px; inset-inline-start: 96px; padding-inline-start: 32px; background: #394dc3 }
+  &.wide { inline-size: 388px; block-size: 120px; border-radius: 34px }
+  &.wide button:first-child { inset-block-start: -14px; inset-inline-start: -18px }
+  &.wide button:last-child { inset-block-start: 18px; inset-inline-start: 100px }
+}
+.pill {
+  display: grid; place-items: center; inline-size: 120px; block-size: 240px;
+  background: #edf1ff; border: 5px solid #324bdb; border-radius: 999px;
+  & b { display: grid; place-items: center; inline-size: 60px; block-size: 60px; border-radius: 30px; background: #324bdb; color: white }
+  &.wide { inline-size: 240px; block-size: 120px }
+}
+.search {
+  display: grid; grid-template-columns: 1fr auto; align-items: center;
+  gap: 14px; padding: 20px; inline-size: 252px; block-size: 104px;
+  background: #d9f77b; border-radius: 32px;
+  & input { inline-size: 100%; min-inline-size: 0; block-size: 46px; padding-inline: 10px; background: white; border: 3px solid #1c2230; border-radius: 23px }
+  & button { inline-size: 60px; block-size: 40px; background: #1c2230; color: white; border-radius: 20px }
+  &.wide { inline-size: 440px }
+}
