@@ -244,14 +244,18 @@ let waits = [];
 // Play a snapshot one element after another. Everything is handed to the glass
 // at once (so nothing flashes at its new slot), the later ones frozen at their
 // old look, then each is released with a fresh capture of where it is drawn.
+// The held ones go to the glass in ONE play() call: each call parks its batch
+// with its own forced layouts, so one call per element cost ~2 layouts apiece.
 function playStaggered(snaps, opts) {
-  const els = [...snaps.keys()];
-  els.forEach((el, i) => {
-    if (i === 0) return flip.play(new Map([[el, snaps.get(el)]]), opts);
-    flip.play(new Map([[el, snaps.get(el)]]), { ...opts, physics: HOLD });
+  const [first, ...rest] = snaps;
+  if (!first) return;
+  flip.play(new Map([first]), opts);
+  if (!rest.length) return;
+  flip.play(new Map(rest), { ...opts, physics: HOLD });
+  rest.forEach(([el], i) => {
     waits.push(setTimeout(() => {
       flip.play(flip.capture([el], { contentChanged: true }), { ...opts, contentChanged: true });
-    }, i * STEP));
+    }, (i + 1) * STEP));
   });
 }
 
