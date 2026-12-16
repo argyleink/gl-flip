@@ -187,19 +187,17 @@ export class GlFlip {
   _parkTracks(tracks) {
     const parking = this._parking();
     if (!parking || tracks.length === 0) {
-      for (const t of tracks) this._toRaster(t);
+      this._toRasterAll(tracks);
       return;
     }
     for (const t of tracks) this._unhide(t);
     const pool = this.glass.pool;
     const cached = new Set(tracks.filter((t) => pool.hasValidTexture(t.el)).map((t) => t.el));
     const rejected = parking.parkMany(tracks.map((t) => t.el));
+    if (rejected.size) this._toRasterAll(tracks.filter((t) => rejected.has(t.el)));
     let ghosts = false;
     for (const t of tracks) {
-      if (rejected.has(t.el)) {
-        this._toRaster(t);
-        continue;
-      }
+      if (rejected.has(t.el)) continue;
       t.parked = true;
       t.texEntry.hic = true;
       t.needsUpload = true;
@@ -249,6 +247,24 @@ export class GlFlip {
     track.parked = false;
     track.texEntry = this.glass.pool.upload(track.el, { force: true });
     this._hide(track);
+  }
+
+  /**
+   * _toRaster() for a batch: every upload (each measures its element) before
+   * any hide, so a hide's style write never forces the next upload's layout.
+   */
+  _toRasterAll(tracks) {
+    let done = 0;
+    try {
+      for (const t of tracks) {
+        t.parked = false;
+        t.texEntry = this.glass.pool.upload(t.el, { force: true });
+        done++;
+      }
+    } finally {
+      // An upload that throws still leaves the ones before it hidden, like _toRaster()
+      for (let i = 0; i < done; i++) this._hide(tracks[i]);
+    }
   }
 
   _hide(track) {
