@@ -362,15 +362,15 @@ export class ShaderPipeline {
           return texture(tex, clamp(uv, 0.0, 1.0));
         }
         vec2 dir = clamp((vel / max(uRect.zw, vec2(1.0))) * 0.045 * blurScale, -0.14, 0.14);
-        if (length(dir) < 0.0005) {
+        if (length(dir * uRect.zw) < 0.75) {
           return texture(tex, clamp(uv, 0.0, 1.0));
         }
         vec4 acc = vec4(0.0);
-        for (int i = -4; i <= 4; i++) {
-          vec2 o = dir * (float(i) / 4.0);
+        for (int i = -2; i <= 2; i++) {
+          vec2 o = dir * (float(i) / 2.0);
           acc += texture(tex, clamp(uv + o, 0.0, 1.0));
         }
-        return acc / 9.0;
+        return acc / 5.0;
       }
 
       vec4 sampleBase(sampler2D tFrom, sampler2D tTo, vec2 uv, vec2 vel, float mixVal) {

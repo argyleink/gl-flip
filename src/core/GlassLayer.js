@@ -40,7 +40,7 @@ export class GlassLayer {
     document.body.appendChild(this.canvas);
 
     this._cssRect = { left: 0, top: 0, width: 1, height: 1 };
-    this._dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this._dpr = Math.min(window.devicePixelRatio || 1, 2);
     this._viewportDirty = true;
     this._lastInnerW = 0;
     this._lastInnerH = 0;
@@ -49,7 +49,7 @@ export class GlassLayer {
     this.gl = this.canvas.getContext("webgl2", {
       alpha: true,
       premultipliedAlpha: true,
-      antialias: true,
+      antialias: false,
       powerPreference: "high-performance",
     });
 
@@ -175,7 +175,7 @@ export class GlassLayer {
     if (!this.isWebGL2) return false;
     const iw = window.innerWidth;
     const ih = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (!force && !this._viewportDirty && iw === this._lastInnerW && ih === this._lastInnerH && dpr === this._dpr) {
       return false;
     }
