@@ -41,7 +41,7 @@ function textRun(el, box, range) {
 // capture() doesn't know which siblings will resize. Reject cheap cases first
 // and defer per-child style checks until play() confirms an actual resize.
 export function measureContent(el, box, cs) {
-  if (el.childElementCount > MAX_LAYERS || !uniformRadius(cs)) return null;
+  if (el.shadowRoot || el.childElementCount > MAX_LAYERS || !uniformRadius(cs)) return null;
   if (!el.childElementCount && !el.matches("div,article,section,aside,span")) return null;
   const fill = SOLID.exec(cs.backgroundColor);
   if (!fill || cs.backgroundImage !== "none" || cs.backgroundClip !== "border-box" ||
@@ -60,8 +60,9 @@ export function measureContent(el, box, cs) {
   const parts = new Map();
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
   const range = document.createRange();
+  let count = 0;
   for (let child = walker.nextNode(); child; child = walker.nextNode()) {
-    if (parts.size >= MAX_NODES || child.hasAttribute("drawable")) return null;
+    if (++count > MAX_NODES || child.hasAttribute("drawable")) return null;
     if (!(child instanceof HTMLElement)) continue;
     const rect = relative(child.getBoundingClientRect(), box);
     parts.set(child, { rect, parent: child.parentElement, text: textRun(child, box, range) });
@@ -86,6 +87,7 @@ export function planContent(root, first, last, options, pool) {
     if (!a || !b || a.parent !== b.parent || !valid(a.rect) || !valid(b.rect) ||
         layers.length >= MAX_LAYERS || pool.entries.has(el)) return false;
     const cs = getComputedStyle(el);
+    if (cs.visibility !== "visible") return false;
     const control = el.matches(CONTROL);
     if (unsupported(el, cs) || cs.boxShadow !== "none" || cs.textShadow !== "none" ||
         cs.opacity !== "1" || cs.display === "inline" || cs.position === "fixed" ||

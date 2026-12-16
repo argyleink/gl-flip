@@ -168,7 +168,7 @@ flip.transition(card, () => card.classList.toggle("expanded"), {
 
 Leave `vertexEffect` and `fragmentEffect` unset or set them to `"none"` for preservation. Explicitly requesting either effect, even a default like `"cloth"`, applies it to the whole card as one layer. `contentChanged`, `forceUpload`, `keepAlive`, unsupported layouts and the rasterizer also use one layer. A flat snapshot can still contain prepainted corners. The separate frame avoids that second mask on eligible cards.
 
-GlFlip measures up to 96 HTML descendants and promotes at most 32 layers per card. Transparent layout rows can split into smaller layers. A native field that changes aspect ratio needs new pixels while it resizes. A control crossing a rounded clip can also trigger an upload. Promoted cards return home at rest without waiting for `parkIdleMs`.
+GlFlip inspects up to 96 descendant elements and promotes at most 32 layers per card. Transparent layout rows can split into smaller layers. A native field that changes aspect ratio needs new pixels while it resizes. A control crossing a rounded clip can also trigger an upload. Promoted cards return home at rest without waiting for `parkIdleMs`.
 
 [Why nested layers, and what to test](./docs/content-fit.md). Serve the repo root and open [the nine resize tests](./tests/resize.html) in a browser with nested HTML-in-Canvas support. Use `?stretch` to test the opt-out.
 

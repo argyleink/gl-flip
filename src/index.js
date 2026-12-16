@@ -182,8 +182,8 @@ export class GlFlip {
       this._layoutDirty = true;
       // Author changed a settled element: its slot layout may be stale.
       const track = this.active.get(el);
-      if (track?.preserve && records.some((r) => r.type === "childList" &&
-          [...r.addedNodes, ...r.removedNodes].some((n) => n.nodeType === 1))) {
+      if (track?.preserve && records.some((r) => r.type === "childList" ||
+          (r.type === "characterData" && r.target.parentNode === el))) {
         // A new subtree has no endpoint measurements. Don't keep drawing
         // stale layers or omit a newly inserted sibling.
         track.preserve.invalidate();
@@ -413,8 +413,12 @@ export class GlFlip {
     const ready = this._ready;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
-      if (t.preserve) ready.push(...t.preserve.items);
-      else if (!t.ghost && t.texEntry.texTo.w > 1) ready.push(t);
+      if (t.preserve) {
+        // A later upload in this same batch can evict an earlier layer.
+        // Return the complete card to the DOM rather than draw a partial one.
+        if (t.preserve.hasTextures()) ready.push(...t.preserve.items);
+        else this._finishTrack(t);
+      } else if (!t.ghost && t.texEntry.texTo.w > 1) ready.push(t);
     }
     // Parked tracks not drawn this frame (culled offscreen, or covered by a
     // ghost) still hit test: keep their geometry where they are now, or a card

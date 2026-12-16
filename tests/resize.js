@@ -5,7 +5,7 @@ import { createGlFlip, supportsHtmlInCanvas } from "../src/index.js";
 
 const params = new URLSearchParams(location.search);
 const preserve = !params.has("baseline") && !params.has("stretch");
-const flip = window.flip = createGlFlip({
+const flip = window.flip = params.has("defaults") ? createGlFlip() : createGlFlip({
   vertexEffect: "none", fragmentEffect: "none", motionBlur: 0, parkIdleMs: 0,
   physics: { stiffness: 155, damping: 17, mass: 1, timeScale: 0.4 },
 });
@@ -126,8 +126,23 @@ async function lifecycle(root) {
     check(!flip.glass.pool.entries.has(field), "field texture retained");
     for (const options of [{ children: false }, { contentChanged: true }, { vertexEffect: "cloth" }]) {
       flip.transition(root, toggle, options);
-      check(!flip.active.get(root)?.preserve, "ineligible transition promoted");
+      const track = flip.active.get(root);
+      check(track && !track.preserve, "expected a flat transition");
       flip.release(root);
+    }
+    // A later upload can evict a sibling in the same frame. Never leave a
+    // button or field missing on the glass when the whole group cannot fit.
+    const pool = flip.glass.pool;
+    const budget = pool.maxBytes;
+    try {
+      pool.maxBytes = 1;
+      flip.transition(root, toggle);
+      check(flip.active.get(root)?.preserve, "expected promotion before upload");
+      for (let i = 0; i < 3; i++) await frame();
+      check(!flip.active.has(root) && root.parentNode === stage && !root.querySelector("[drawable]"),
+        "eviction left a partial card");
+    } finally {
+      pool.maxBytes = budget;
     }
   } finally {
     flip.release(root);

@@ -162,6 +162,10 @@ export class Promotion {
       }
     }
     this.pending = false;
+    return true;
+  }
+
+  hasTextures() {
     return this.plan.layers.every((p) => p.item.texEntry.texTo.w > 1);
   }
 

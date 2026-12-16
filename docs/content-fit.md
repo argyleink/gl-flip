@@ -21,7 +21,7 @@ The root still moves to the shared canvas. Don't rely on a former ancestor for e
 
 ## Reproduce the comparisons
 
-Run `python3 -m http.server 8080` at the repo root. Open [the resize cases](http://localhost:8080/tests/resize.html) in Chrome with WebGL2 and HTML-in-Canvas enabled. Run all, then repeat with [stretch](http://localhost:8080/tests/resize.html?stretch). Run all also checks reversal, selection, cleanup and fallback on the default path.
+Run `python3 -m http.server 8080` at the repo root. Open [the resize cases](http://localhost:8080/tests/resize.html) in Chrome with WebGL2 and HTML-in-Canvas enabled. Run all, then repeat with [stretch](http://localhost:8080/tests/resize.html?stretch). The [instance defaults](http://localhost:8080/tests/resize.html?defaults) run the same cases with `createGlFlip()` and no constructor options. Both preservation runs check reversal, selection, cleanup, fallback and texture eviction.
 
 The recordings compare the same markup and spring against `a47546d` and the new renderer in Chrome 159. Both panes use plain vertex and fragment effects and zero motion blur. Each pair advances on the same clock. The recordings slow down the resize for inspection, so don't use them to measure frame rate.
 
@@ -39,7 +39,7 @@ The recordings compare the same markup and spring against `a47546d` and the new 
 
 ## Cost and limits
 
-Start with one layer per direct child. Only descend through a transparent wrapper that would distort its contents. Inspect no more than 96 HTML descendants and keep at most 32 layers. A selector matches direct children. Unmatched children follow the card scale. Axis lead and stagger control placement, not collision avoidance.
+Start with one layer per direct child. Only descend through a transparent wrapper that would distort its contents. Inspect no more than 96 descendant elements and keep at most 32 layers. If a later upload evicts a layer, return the whole card to the DOM rather than draw a partial frame. A selector matches direct children. Unmatched children follow the card scale. Axis lead and stagger control placement, not collision avoidance.
 
 Keep unchanged layers on the GPU. For a field that changes width, reserve enough texture space for either endpoint. Each new paint updates the used rectangle. A rounded clip can also require fresh pixels: `canvasClip` accepts a rectangle, so a control crossing a curved corner uses a CSS clip too.
 
