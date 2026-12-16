@@ -146,13 +146,15 @@ function shuffle() {
   say("Shuffled");
 }
 
-let wrongTimer = 0;
+// One timer per flagged element: a chip's "again" pulse and the row's
+// "wrong" flash can overlap without one cancelling the other's cleanup
+const flagTimers = new WeakMap();
 function flag(cls, el = row.parentElement) {
   el.classList.remove(cls);
   void el.offsetWidth; // restart the CSS animation
   el.classList.add(cls);
-  clearTimeout(wrongTimer);
-  wrongTimer = setTimeout(() => el.classList.remove(cls), 700);
+  clearTimeout(flagTimers.get(el));
+  flagTimers.set(el, setTimeout(() => el.classList.remove(cls), 700));
 }
 
 function submit() {
@@ -201,7 +203,9 @@ window.addEventListener("keydown", (e) => {
   let handled = true;
   if (/^[a-z]$/i.test(k)) typeLetter(k.toUpperCase());
   else if (k === "Backspace") word.length ? takeBack(word[word.length - 1]) : say("Nothing to take back");
-  // Enter and Space on a focused tile or button keep their native click
+  // Enter and Space on a focused tile keep their native click. Enter on the
+  // Enter button lands here too: submit() runs once and preventDefault below
+  // swallows the native click, so it never submits twice.
   else if (k === "Enter" && !byEl.has(t)) submit();
   else if (k === "Escape") clear();
   else if (k === "/" || (k === " " && t === stage)) shuffle();
