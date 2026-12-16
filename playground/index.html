@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="./opera.css" />
   <link rel="stylesheet" href="./director.css" />
   <link rel="stylesheet" href="./zoom.css" />
+  <link rel="stylesheet" href="./rack.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -793,6 +794,42 @@
       </div>
       <output class="surface-readout" id="zc-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 18: Typed flights, one element per letter tile -->
+    <section aria-labelledby="wr-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">18 &middot; Typed Flights &amp; Shared Tiles</div>
+          <h2 id="wr-title">Word Rack</h2>
+          <p class="subtitle">
+            Six letters, one element each. Type (or tap) and the matching tile hops from the rack into your word; Backspace
+            sends the last one home, Shuffle deals the rack again. Type faster than the tiles land and every keystroke
+            retargets what is still in the air. Find a word and it is filed as a chip that grows out of the word row.
+          </p>
+        </div>
+        <div class="wr-actions">
+          <button type="button" class="pill" data-wr="shuffle">Shuffle</button>
+          <button type="button" class="pill" id="wr-clear" data-wr="clear">Clear</button>
+        </div>
+      </div>
+
+      <div class="wr-stage" id="wr-stage" tabindex="0" role="group" aria-label="Word rack: type letters to spell" aria-describedby="wr-keys">
+        <div class="wr-board">
+          <div class="wr-wordbox">
+            <div class="wr-slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="wr-word" id="wr-word" role="group"></div>
+          </div>
+        </div>
+        <div class="wr-rack" id="wr-rack" role="group" aria-label="Rack"></div>
+        <button type="button" class="wr-submit" id="wr-submit" data-wr="submit">Enter</button>
+        <div class="wr-found-head">
+          <span>Found <b id="wr-found-n">0</b> of <span id="wr-total"></span></span>
+          <b id="wr-score">0 pts</b>
+        </div>
+        <ul class="wr-found" id="wr-found" aria-label="Words found"></ul>
+        <p class="wr-keys" id="wr-keys">With focus in the rack: type letters, Backspace takes one back, Enter files the word, Esc clears, / shuffles.</p>
+      </div>
+      <output class="surface-readout" id="wr-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -805,5 +842,6 @@
   <script type="module" src="./opera.js"></script>
   <script type="module" src="./director.js"></script>
   <script type="module" src="./zoom.js"></script>
+  <script type="module" src="./rack.js"></script>
 </body>
 </html>

@@ -1,0 +1,165 @@
+/* Demo 18: Word Rack. Letter tiles travel between a rack and a word row. The
+   same <button> is styled by its own per-place class (at-rack / at-word),
+   never by ancestor selectors: a parked tile sits in the glass canvas and
+   loses its container's context mid-flight. */
+
+.wr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Sizes live on :root, not the stage: a tile parked in the glass canvas
+   leaves the stage's subtree mid-flight and must still resolve them */
+:root {
+  --wr-gap: clamp(5px, 1.6vw, 12px);
+  --wr-tile: clamp(34px, calc((100vw - 130px) / 6), 68px);
+}
+
+.wr-stage {
+  --tile: var(--wr-tile);
+  --gap: var(--wr-gap);
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 32px 20px 22px;
+  outline: none;
+}
+.wr-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
+
+.wr-board { display: flex; justify-content: center; }
+
+.wr-wordbox { position: relative; }
+.wr-slots, .wr-word, .wr-rack {
+  display: grid;
+  grid-template-columns: repeat(6, var(--tile));
+  gap: var(--gap);
+}
+.wr-word { position: relative; min-height: var(--tile); }
+.wr-slots { position: absolute; inset: 0; }
+.wr-slots i {
+  height: var(--tile);
+  border-radius: 14px;
+  border: 1.5px dashed var(--ink-subtle);
+  transition: border-color 0.2s;
+}
+.wr-wordbox.is-wrong .wr-slots i { border-color: #c4352b; border-style: solid; }
+
+.wr-submit {
+  height: 44px;
+  min-width: 120px;
+  margin-top: -4px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wr-submit:disabled { background: var(--ink-subtle); cursor: default; }
+.wr-submit:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.wr-rack {
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.wr-home { height: var(--tile); border-radius: 14px; }
+.wr-home.is-empty { background: var(--surface-alt); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.12); }
+
+/* The tile: one look in both places so its texture never needs re-capturing */
+.wr-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--wr-tile);
+  height: var(--wr-tile);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(#ffffff, #f4f4f4);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.16), 0 6px 14px rgba(0, 0, 0, 0.08);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.wr-tile b { font-size: calc(var(--wr-tile) * 0.48); font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+.wr-tile small {
+  position: absolute;
+  right: 7px;
+  bottom: 5px;
+  font-size: calc(var(--wr-tile) * 0.19);
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.wr-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.wr-tile.at-word { cursor: pointer; }
+
+.wr-found-head {
+  display: flex;
+  justify-content: space-between;
+  width: min(100%, 560px);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.wr-found-head b { color: var(--ink); }
+
+.wr-found {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  gap: 8px;
+  width: min(100%, 560px);
+  min-height: 40px;
+  list-style: none;
+}
+.wr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.wr-chip span {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.wr-chip.is-again { animation: wr-again 0.6s; }
+@keyframes wr-again { 30% { box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--ink); } }
+
+.wr-keys { font-size: 12px; color: var(--ink-muted); text-align: center; }
+
+@media (max-width: 600px) {
+  .wr-stage { padding: 24px 10px 18px; }
+  .wr-rack { padding: 8px; }
+  .wr-tile, .wr-home, .wr-slots i { border-radius: 11px; }
+}
+@media (pointer: coarse) {
+  .wr-keys { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-chip.is-again { animation: none; outline: 2px solid var(--ink); outline-offset: 2px; }
+  .wr-slots i { transition: none; }
+}
