@@ -300,3 +300,9 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 - **0% GPU at Rest:** The `requestAnimationFrame` loop automatically sleeps when all springs settle and wakes only on interaction or scroll.
 - **Offscreen & Stationary Culling:** Elements outside the viewport do nothing, and unmoved siblings never enter WebGL textures.
 - **Reduced Motion:** Respects `prefers-reduced-motion: reduce` automatically, disabling vertex/fragment shaders and switching to a crisp, damped spring.
+
+---
+
+## License
+
+[MIT](./LICENSE) © Adam Argyle
