@@ -254,11 +254,17 @@ export class GlFlip {
    * any hide, so a hide's style write never forces the next upload's layout.
    */
   _toRasterAll(tracks) {
-    for (const t of tracks) {
-      t.parked = false;
-      t.texEntry = this.glass.pool.upload(t.el, { force: true });
+    let done = 0;
+    try {
+      for (const t of tracks) {
+        t.parked = false;
+        t.texEntry = this.glass.pool.upload(t.el, { force: true });
+        done++;
+      }
+    } finally {
+      // An upload that throws still leaves the ones before it hidden, like _toRaster()
+      for (let i = 0; i < done; i++) this._hide(tracks[i]);
     }
-    for (const t of tracks) this._hide(t);
   }
 
   _hide(track) {
