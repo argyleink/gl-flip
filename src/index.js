@@ -322,6 +322,12 @@ export class GlFlip {
     }, ms);
   }
 
+  /** True while any element is mid layout transition or drag (a hover handoff is not). */
+  _anyInFlight() {
+    for (const t of this.active.values()) if (t.dragging || (t.inTransition && !t.inHandoff)) return true;
+    return false;
+  }
+
   _hasMoving() {
     for (const t of this.active.values()) if (!t.idle) return true;
     return false;
@@ -730,6 +736,10 @@ export class GlFlip {
       const existing = this.active.get(el);
       // Do not hijack an element while a layout transition or drag is in flight
       if (existing && (existing.dragging || (existing.inTransition && !existing.inHandoff))) return;
+      // Nor start a new hover while other elements fly: it would park and raster a card
+      // (and read layout for it) on every pointermove mid-flight. The next move after
+      // the flight lands picks it up.
+      if (!existing && this._anyInFlight()) return;
       // Parked elements are measured by where their slot is, not where they are drawn
       const r = existing ? this._targetRect(existing) : this._measure(el);
       if (!this._isOnScreen(r)) return;
