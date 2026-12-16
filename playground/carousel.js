@@ -266,7 +266,7 @@ const ui = {
 };
 
 const st = {
-  n: 10, W: 280, H: 370, openW: 532, gap: 28, curve: 0.6, loop: true, autoplay: true,
+  n: 10, W: 280, H: 370, openW: 532, gap: 28, curve: 0.6, loop: true, autoplay: false,
   mode: 0, modeFrom: 0, blend: new S(1, 90, 19),
   // Position in plate units. It is read from the stage's native scroll offset every frame:
   // stage.scrollLeft / pitch() is the single source of truth. `over` is only non-zero while a

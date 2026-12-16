@@ -125,7 +125,7 @@ input[type="range"].c3d-range::-moz-range-thumb {
   content: "";
   position: absolute;
   left: -3px;
-  top: calc(var(--c3d-h) + var(--c3d-pad) + 22px);
+  top: calc(var(--c3d-h) * 1.07 + var(--c3d-pad) + 14px);
   width: 7px;
   height: 7px;
   border-radius: 50%;
