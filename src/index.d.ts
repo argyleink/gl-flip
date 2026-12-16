@@ -36,7 +36,14 @@ interface Effects {
   gooDistance?: number;
 }
 
-export interface GlFlipOptions extends Effects {
+interface ResizeOptions {
+  /** Draw children separately on supported HTML-in-Canvas resizes. Default "preserve". */
+  contentFit?: "preserve" | "stretch";
+  /** Clamp uniform circular px radii at draw time ("auto", default) or at each endpoint. */
+  radiusMode?: "auto" | "endpoints";
+}
+
+export interface GlFlipOptions extends Effects, ResizeOptions {
   physics?: Physics;
   motionBlur?: number;
   segments?: number;
@@ -67,7 +74,13 @@ export type Snapshot = Map<HTMLElement, {
   hadValidCache?: boolean;
 }>;
 
-export interface TransitionOptions extends Effects, Partial<Velocity> {
+export interface TransitionOptions extends Effects, ResizeOptions, Partial<Velocity> {
+  /** Preserve eligible children automatically (true, default), disable (false), or match direct children by CSS selector. */
+  children?: boolean | string;
+  /** Child position timing from -0.6 to 0.6. Positive leads with x, negative with y. Default 0. */
+  axisLead?: number;
+  /** Spread child start times over 0 to 0.6 of the motion. Default 0. */
+  stagger?: number;
   physics?: Physics;
   contentChanged?: boolean;
   forceUpload?: boolean;

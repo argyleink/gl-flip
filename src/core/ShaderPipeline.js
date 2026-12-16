@@ -196,6 +196,33 @@ export const FRAGMENT_PRESETS = {
   `,
 };
 
+// Internal material, not a public fragment preset. The root's snapshot would
+// already contain rounded corners. Draw its solid frame from the live SDF and
+// sample each nested drawable separately, clipping against the padding edge.
+const preserve = `
+  vec4 applyFragmentEffect(sampler2D a, sampler2D b, vec2 uv, vec3 n, vec2 v, float t, float time, float sdf, float fx) {
+    if (uParams[1].w > 0.) {
+      float width = uParams[0].w;
+      float aa = max(fwidth(sdf) * .65, .25);
+      float edge = width <= 0. ? 0. : smoothstep(-aa, aa, sdf + width);
+      return vec4(mix(uParams[0].rgb, uParams[1].rgb, edge), 1.);
+    }
+    float mask = 1.;
+    if (uParams[0].z > 0.) {
+      vec2 halfSize = uParams[0].zw * .5;
+      vec2 local = uv * uRect.zw - uParams[0].xy - halfSize;
+      float clip = sdRoundedBox(local, halfSize, uParams[1].x);
+      float aa = max(fwidth(clip) * .65, .25);
+      mask = 1. - smoothstep(-aa, aa, clip);
+    }
+    if (uParams[1].y > 0.) {
+      vec2 texel = .5 / vec2(textureSize(b, 0));
+      uv = clamp(uv * uParams[1].yz, texel, uParams[1].yz - texel);
+    }
+    return texture(b, uv) * mask;
+  }
+`;
+
 export class ShaderPipeline {
   constructor(gl) {
     this.gl = gl;
@@ -276,10 +303,9 @@ export class ShaderPipeline {
 
     if (entry.ready) return entry;
 
-    if (
-      this.parallelExt &&
-      this.gl.getProgramParameter(entry.program, this.parallelExt.COMPLETION_STATUS_KHR)
-    ) {
+    // The ordinary fallback samples a texture. The analytical frame has none.
+    if (fragmentPreset === "preserve" ||
+        (this.parallelExt && this.gl.getProgramParameter(entry.program, this.parallelExt.COMPLETION_STATUS_KHR))) {
       this._finalizeEntry(entry);
       return entry;
     }
@@ -289,7 +315,7 @@ export class ShaderPipeline {
 
   _buildSources(vertexPreset, fragmentPreset) {
     const vSnippet = VERTEX_PRESETS[vertexPreset] || VERTEX_PRESETS.none;
-    const fSnippet = FRAGMENT_PRESETS[fragmentPreset] || FRAGMENT_PRESETS.none;
+    const fSnippet = fragmentPreset === "preserve" ? preserve : FRAGMENT_PRESETS[fragmentPreset] || FRAGMENT_PRESETS.none;
 
     const vsSource = `#version 300 es
       in vec2 aPos;

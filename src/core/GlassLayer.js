@@ -97,6 +97,7 @@ export class GlassLayer {
 
     // Compile the common pairs when the page is idle, not during startup
     const prewarm = () => this.pipeline?.prewarm([
+      ...(this.pool.supportsHtmlInCanvas ? [["none", "preserve"]] : []),
       ["cloth", "liquidGlass"],
       ["cloth", "glassSheen"],
       ["cloth", "dissolve"],
@@ -363,7 +364,8 @@ export class GlassLayer {
       gl.drawElements(gl.TRIANGLES, useQuad ? this.quadIndexCount : this.indexCount, gl.UNSIGNED_SHORT, 0);
       draws++;
       // Hit box follows the pixel-snapped quad actually drawn (viewport coordinates)
-      if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
+      if (item.promotion) item.promotion.syncGeometry();
+      else if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
     }
     if (this.pipeline.goo.count) draws += this.pipeline.goo.draw(resW, resH);
     return draws;

@@ -6,6 +6,8 @@ import { GlassLayer } from "./core/GlassLayer.js";
 import { SpringRect, VelocityTracker, PHYSICS_PRESETS } from "./core/Physics.js";
 import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx } from "./core/ShaderPipeline.js";
 import { DebugHUD } from "./core/DebugHUD.js";
+import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
+import { Promotion } from "./core/Promotion.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
 
@@ -73,8 +75,15 @@ export class GlFlip {
       // How long a settled element stays parked in the canvas before it goes home
       // (re-hover / re-grab within this window skips the move). See README.
       parkIdleMs: 600,
+      contentFit: "preserve",
+      radiusMode: "auto",
       ...options,
     };
+
+    // Explicit effects operate on the whole snapshot. Implicit defaults
+    // still apply to translations and compositions that cannot be split.
+    this._vertexOverride = options.vertexEffect;
+    this._fragmentOverride = options.fragmentEffect;
 
     // Strict 1 shared fixed glass layer across the entire page
     this.glass = GlassLayer.getInstance({
@@ -90,6 +99,7 @@ export class GlFlip {
     this._mql.addEventListener("change", this._onMqlChange);
 
     this.glass.onContextLostCallback = () => {
+      for (const track of this.active.values()) this._releasePromotion(track);
       this.glass.parking?.homeAll();
       for (const track of this.active.values()) this._unhide(track);
       this.active.clear();
@@ -168,10 +178,16 @@ export class GlFlip {
     };
     this.glass.canvas.addEventListener("pointerover", this._onCanvasIntent);
     this.glass.canvas.addEventListener("focusin", this._onCanvasIntent);
-    this.glass.pool.onMutate = (el) => {
+    this.glass.pool.onMutate = (el, records) => {
       this._layoutDirty = true;
       // Author changed a settled element: its slot layout may be stale.
       const track = this.active.get(el);
+      if (track?.preserve && records.some((r) => r.type === "childList" &&
+          [...r.addedNodes, ...r.removedNodes].some((n) => n.nodeType === 1))) {
+        // A new subtree has no endpoint measurements. Don't keep drawing
+        // stale layers or omit a newly inserted sibling.
+        track.preserve.invalidate();
+      }
       if (track?.idle && track.parked && this._homeIdle((t) => t === track)) this._renderNow();
     };
     return parking;
@@ -185,7 +201,7 @@ export class GlFlip {
   }
 
   /** Parks tracks (batched). Rejected ones fall back to the rasterizer tier. */
-  _parkTracks(tracks) {
+  _parkTracks(tracks, plans) {
     const parking = this._parking();
     if (!parking || tracks.length === 0) {
       this._toRasterAll(tracks);
@@ -203,6 +219,12 @@ export class GlFlip {
       t.texEntry.hic = true;
       t.needsUpload = true;
       t.parkedAt = this.stats.frames;
+      const plan = plans?.get(t);
+      if (plan) {
+        t.preserve = new Promotion(t, plan, this.glass);
+        t.needsUpload = false;
+        continue;
+      }
       // The move-in frame has no snapshot yet. Cover it with the cached
       // texture, else a one-frame ghost clone, else a one-off raster.
       if (cached.has(t.el)) continue;
@@ -231,7 +253,7 @@ export class GlFlip {
   _uploadParked(list) {
     const pool = this.glass.pool;
     for (const track of list) {
-      if (!track.parked || !(track.needsUpload || track.texEntry.dirty)) continue;
+      if (!track.parked || track.preserve || !(track.needsUpload || track.texEntry.dirty)) continue;
       if (this.stats.frames === track.parkedAt) continue;
       if (pool.uploadParked(track.el)) {
         track.needsUpload = false;
@@ -289,12 +311,19 @@ export class GlFlip {
     this._hide(track);
   }
 
+  _releasePromotion(track) {
+    if (!track.preserve) return;
+    track.preserve.dispose();
+    track.preserve = null;
+  }
+
   /**
    * Moves a parked element home (keeping its track and cached texture). While a
    * track is still flying it stays hidden in its slot so nothing doubles up.
    */
   _homeTrack(track, { keepFlying = false } = {}) {
     if (!track.parked) return;
+    this._releasePromotion(track);
     track.parked = false;
     track.ghost = false;
     this.glass.parking?.home(track.el);
@@ -311,6 +340,7 @@ export class GlFlip {
   _dropTrack(el) {
     const track = this.active.get(el);
     if (!track) return;
+    this._releasePromotion(track);
     track.parked = false;
     this._unhide(track);
     this.active.delete(el);
@@ -351,11 +381,11 @@ export class GlFlip {
   }
 
   /** Redraws the glass layer right away (same task as a home, so no doubled frame). */
-  _renderNow() {
+  _renderNow(painted = false) {
     if (!this.glass.isWebGL2) return 0;
     const list = [];
     for (const t of this.active.values()) if (this._shouldRender(t)) list.push(t);
-    return this._draw(list, performance.now());
+    return this._draw(list, performance.now(), painted);
   }
 
   /** Visible tracks on screen; driven tracks can opt out of culling (`cull: false`). */
@@ -363,13 +393,28 @@ export class GlFlip {
     return track.visible !== false && (track.cull === false || this._isOnScreen(track.spring.current));
   }
 
-  _draw(list, now) {
+  _draw(list, now, painted = false) {
+    // Live field sizes and curved clips change the current paint. Submit the
+    // shared layer once, in paint, so their pixels and hit transforms agree.
+    if (!painted) {
+      let waitForPaint = false;
+      for (const t of list) {
+        if (!t.preserve) continue;
+        t.preserve.update(t.spring.current);
+        if (t.preserve.pending) waitForPaint = true;
+      }
+      if (waitForPaint) {
+        this.glass.canvas.requestPaint();
+        return 0;
+      }
+    }
     const blurAmt = this.reducedMotion ? 0 : this.options.motionBlur;
     // Never draw a parked element before its first snapshot exists
     const ready = this._ready;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
-      if (!t.ghost && t.texEntry.texTo.w > 1) ready.push(t);
+      if (t.preserve) ready.push(...t.preserve.items);
+      else if (!t.ghost && t.texEntry.texTo.w > 1) ready.push(t);
     }
     // Parked tracks not drawn this frame (culled offscreen, or covered by a
     // ghost) still hit test: keep their geometry where they are now, or a card
@@ -377,7 +422,13 @@ export class GlFlip {
     if (this.glass.parking?.count) {
       const drawn = this._drawnSet;
       for (let i = 0; i < ready.length; i++) drawn.add(ready[i]);
-      for (const t of this.active.values()) if (t.parked && !drawn.has(t)) this.glass.syncGeometry(t);
+      for (const t of this.active.values()) {
+        if (!t.parked || drawn.has(t.preserve?.frame ?? t)) continue;
+        if (t.preserve) {
+          t.preserve.update(t.spring.current);
+          t.preserve.syncGeometry();
+        } else this.glass.syncGeometry(t);
+      }
       drawn.clear();
     }
     const distance = this.reducedMotion ? null : this.options.gooDistance;
@@ -399,8 +450,20 @@ export class GlFlip {
     parking.sweepOrphans();
     const changed = e.changedElements || [];
     let any = false;
+    let redraw = false;
     for (const track of this.active.values()) {
-      if (track.parked && changed.includes(track.el)) {
+      if (track.preserve) {
+        if (!this._shouldRender(track)) continue;
+        if (track.preserve.needsPaint(e.changedElements)) {
+          if (!track.preserve.upload(e.changedElements)) {
+            // Older implementations only record direct drawables. Revert the
+            // whole group rather than presenting an incomplete card.
+            this._homeTrack(track);
+            this._toRaster(track);
+          }
+          redraw = true;
+        }
+      } else if (track.parked && changed.includes(track.el)) {
         track.needsUpload = true;
         any = true;
       }
@@ -409,6 +472,7 @@ export class GlFlip {
     // parked elements whose content changed, e.g. a caret blink or hover
     // state), wake for one frame instead of drawing here, which would land a
     // frame late.
+    if (redraw) this._renderNow(true);
     if (any && this._rafId === null) this._wake();
   }
 
@@ -417,8 +481,14 @@ export class GlFlip {
       this.options.gooDistance = gooDistance;
       this.wake();
     }
-    if (vertexEffect) this.options.vertexEffect = vertexEffect;
-    if (fragmentEffect) this.options.fragmentEffect = fragmentEffect;
+    if (vertexEffect) {
+      this._vertexOverride = vertexEffect;
+      this.options.vertexEffect = vertexEffect;
+    }
+    if (fragmentEffect) {
+      this._fragmentOverride = fragmentEffect;
+      this.options.fragmentEffect = fragmentEffect;
+    }
   }
 
   setMotionBlur(amount) {
@@ -454,11 +524,10 @@ export class GlFlip {
     return { x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
-  _measure(el, existingRect = null) {
+  _measure(el, existingRect = null, cs = getComputedStyle(el)) {
     const r = existingRect || el.getBoundingClientRect();
     const w = existingRect ? existingRect.w : r.width;
     const h = existingRect ? existingRect.h : r.height;
-    const cs = getComputedStyle(el);
     const rawRadius = radiusPx(cs.borderTopLeftRadius, w, h);
     const z = parseInt(cs.zIndex, 10);
     return {
@@ -503,6 +572,14 @@ export class GlFlip {
     return Number.isFinite(z) ? z : 1;
   }
 
+  _canPreserve(opts) {
+    return this.glass.isWebGL2 && this.options.htmlInCanvas && this.glass.pool.supportsHtmlInCanvas &&
+      (opts.contentFit ?? this.options.contentFit) === "preserve" && opts.children !== false &&
+      !opts.contentChanged && !opts.forceUpload && !opts.keepAlive &&
+      (opts.vertexEffect ?? this._vertexOverride ?? "none") === "none" &&
+      (opts.fragmentEffect ?? this._fragmentOverride ?? "none") === "none";
+  }
+
   /**
    * Records where elements are now. Parked elements are moved home first (same
    * task, no frame in between) so the mutation that follows runs against the
@@ -515,6 +592,10 @@ export class GlFlip {
     const pool = this.glass.isWebGL2 ? this.glass.pool : null;
     const wantPreSnapshot = Boolean(opts.contentChanged || opts.forceUpload);
 
+    const preserve = this._canPreserve(opts);
+    // Validate before mutateFn runs, while the DOM is still at the first layout.
+    if (preserve && typeof opts.children === "string") document.documentElement.matches(opts.children);
+    const interrupted = new Map();
     let homedIdle = false;
     for (const el of list) {
       const track = this.active.get(el);
@@ -523,6 +604,7 @@ export class GlFlip {
         this._finishTrack(track);
         homedIdle = true;
       } else {
+        if (preserve && track.preserve) interrupted.set(el, track.preserve.snapshot(track.spring.current));
         this._homeTrack(track, { keepFlying: true });
       }
     }
@@ -532,17 +614,21 @@ export class GlFlip {
       const existing = this.active.get(el);
       if (existing) {
         // Keep current GPU texture safely copied into texFrom so retargeting never loses content
-        if (pool) pool.snapshotToFrom(el);
+        if (pool && !interrupted.has(el)) pool.snapshotToFrom(el);
         snapshot.set(el, {
           rect: { ...existing.spring.current },
+          authoredRadius: existing.spring.radius?.value,
+          content: interrupted.get(el) ?? (preserve && !existing.inTransition && !existing.driven
+            ? measureContent(el, this._measureBox(el), getComputedStyle(el)) : null),
           interrupted: true,
-          fromReady: Boolean(pool && pool.hasTexture(el)),
+          fromReady: Boolean(pool && !interrupted.has(el) && pool.hasTexture(el)),
         });
       } else {
         // Light capture read: skip parseBoxShadow/isOpaqueColor/ancestor walk for unmoved siblings
         const box = this._measureBox(el);
         if (box.w === 0 || box.h === 0) continue;
-        const rawR = radiusPx(getComputedStyle(el).borderTopLeftRadius, box.w, box.h);
+        const cs = getComputedStyle(el);
+        const rawR = radiusPx(cs.borderTopLeftRadius, box.w, box.h);
         const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
         // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
@@ -558,7 +644,9 @@ export class GlFlip {
             hadValidCache = true;
           }
         }
-        snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache });
+        const authoredRadius = uniformRadius(cs) ? rawR : undefined;
+        const content = preserve && cs.opacity === "1" ? measureContent(el, box, cs) : null;
+        snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache, authoredRadius, content });
       }
     }
     return snapshot;
@@ -570,6 +658,9 @@ export class GlFlip {
     const fFx = this.reducedMotion ? "none" : (opts.fragmentEffect || this.options.fragmentEffect);
     const contentChanged = Boolean(opts.contentChanged || opts.forceUpload);
     const hic = this._parking();
+    const preserve = hic && this._canPreserve(opts);
+    const autoRadius = (opts.radiusMode ?? this.options.radiusMode) === "auto";
+    const plans = new Map();
 
     // play() without capture(): make sure we measure slots, not the canvas
     for (const el of snapshot.keys()) {
@@ -620,13 +711,25 @@ export class GlFlip {
       }
 
       // Single getComputedStyle pass for radius, boxShadow, opacity, fixed, and zIndex
-      const targetRect = this._measure(el, box);
+      const cs = getComputedStyle(el);
+      const targetRect = this._measure(el, box, cs);
       const useHic = Boolean(hic && hic.canTry(el));
+      const keepRadius = resized && autoRadius && info.authoredRadius !== undefined && uniformRadius(cs);
+      if (keepRadius) {
+        targetRect.radius = parseFloat(cs.borderTopLeftRadius);
+      }
+      let plan = null;
+      if (resized && useHic && preserve && info.content && (info.interrupted || cs.opacity === "1")) {
+        const last = measureContent(el, box, cs);
+        if (last && !Array.from(last.parts.keys()).some((node) => snapshot.has(node))) {
+          plan = planContent(el, info.content, last, opts, this.glass.pool);
+        }
+      }
       let texEntry;
       let fromReady = info.fromReady;
       if (useHic) {
         // No rasterizing: the live snapshot arrives with the next paint event
-        if (resized && info.hadValidCache && !fromReady) {
+        if (!plan && resized && info.hadValidCache && !fromReady) {
           this.glass.pool.snapshotToFrom(el);
           fromReady = true;
         }
@@ -648,6 +751,8 @@ export class GlFlip {
         el,
         info,
         targetRect,
+        keepRadius,
+        plan,
         texEntry,
         useHic,
         crossFade,
@@ -660,7 +765,7 @@ export class GlFlip {
     for (const t of toCleanup) this._finishTrack(t);
 
     const toPark = [];
-    for (const { el, info, targetRect, texEntry, useHic, crossFade, fixed, zIndex } of pending) {
+    for (const { el, info, targetRect, keepRadius, plan, texEntry, useHic, crossFade, fixed, zIndex } of pending) {
       let track = this.active.get(el);
       if (track) {
         // Clear magnetic hover lock and any in-progress settle dissolve on retarget
@@ -692,6 +797,7 @@ export class GlFlip {
         track.opaqueBg = targetRect.opaqueBg;
       } else {
         const spring = new SpringRect(info.rect, physicsCfg);
+        if (keepRadius) spring.radius.snap(info.authoredRadius);
         if (crossFade) {
           spring.mix.value = 0;
           spring.mix.target = 1;
@@ -721,6 +827,7 @@ export class GlFlip {
       }
       track.gooDistance = opts.gooDistance;
       if (useHic) {
+        if (plan) plans.set(track, plan);
         toPark.push(track);
       } else {
         // Use opacity: 0 instead of visibility: hidden so pointer events & child styles stay intact
@@ -733,7 +840,7 @@ export class GlFlip {
     }
 
     // Parked after every measurement is done, in one batch
-    if (toPark.length) this._parkTracks(toPark);
+    if (toPark.length) this._parkTracks(toPark, plans);
     if (this.active.size > 0) {
       // Paint frame 0 synchronously so WebGL covers newly hidden DOM elements on the very same commit
       this._sleeping = false;
@@ -995,6 +1102,7 @@ export class GlFlip {
     upgrade = false,
   } = {}) {
     if (!this.glass.isWebGL2 || !el || !body) return null;
+    if (this.active.get(el)?.preserve) this.release(el);
     // Driven tracks never park: their bodies move every frame, so they keep the
     // rasterized texture (Tier 2) with the element hidden in place.
     const texEntry = lazy
@@ -1252,7 +1360,7 @@ export class GlFlip {
         if (track.parked) {
           // A parked element's snapshot is its real paint, so there is nothing to
           // dissolve. It stays drawn (statically) for a short reuse window.
-          if (this.options.parkIdleMs > 0) {
+          if (!track.preserve && this.options.parkIdleMs > 0) {
             track.idle = true;
             track.idleSince = now;
             newlyIdle = true;
