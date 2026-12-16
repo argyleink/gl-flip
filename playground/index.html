@@ -32,6 +32,7 @@
       <select id="vertex-select">
         <option value="cloth" selected>3D Cloth</option>
         <option value="jelly">Liquid Jelly</option>
+        <option value="goo">Goo</option>
         <option value="perspective3d">3D Perspective</option>
         <option value="pageCurl">Page Curl</option>
         <option value="shatter">Shatter</option>
@@ -70,6 +71,11 @@
     <div class="control-group">
       <label for="blur-slider">Blur <span id="blur-val">0.65</span></label>
       <input id="blur-slider" class="blur-slider" type="range" min="0" max="2.5" step="0.05" value="0.65" />
+    </div>
+
+    <div id="goo-controls" class="control-group" style="display: none">
+      <label for="goo-slider">Goo <span id="goo-val">24px</span></label>
+      <input id="goo-slider" class="blur-slider" type="range" min="0" max="80" value="24" />
     </div>
 
     <button id="btn-hud" class="pill">Telemetry</button>

@@ -30,7 +30,7 @@ python3 -m http.server 8080
 # or: npx serve .
 ```
 
-Open `http://localhost:8080/playground/` to explore the demos. The toolbar switches vertex effect, fragment effect, physics and motion blur, and toggles the telemetry HUD and reduced motion.
+Open `http://localhost:8080/playground/` to explore the demos. The toolbar switches vertex effect, fragment effect, physics and motion blur, and toggles the telemetry HUD and reduced motion. Choose Goo under Vertex to adjust the connection distance, or [drag two circles apart](./playground/goo.html) to compare it with the gap.
 
 | # | Demo | Shows |
 | :-- | :--- | :--- |
@@ -63,10 +63,11 @@ If your app resolves package imports, run `npm install /path/to/gl-flip` in your
 import { createGlFlip } from "./src/index.js";
 
 const flip = createGlFlip({
-  vertexEffect: "cloth",        // "cloth" | "jelly" | "perspective3d" | "pageCurl" | "shatter" | "rubberBand" | "none"
+  vertexEffect: "cloth",        // "cloth" | "jelly" | "goo" | "perspective3d" | "pageCurl" | "shatter" | "rubberBand" | "none"
   fragmentEffect: "liquidGlass",// "liquidGlass" | "glassSheen" | "dissolve" | "refraction" | "holo" | "ripple" | "glitch" | "none"
   physics: "fluid",             // "fluid" | "snappy" | "bouncy" | "swoop" | "heavy" | "whip" | "debugSlow"
   motionBlur: 0.65,             // 0.0 to 2.5 directional velocity blur
+  gooDistance: 24,              // edge gap in CSS px for vertexEffect: "goo"
   debug: false,                 // Telemetry HUD (off by default)
   htmlInCanvas: true,           // Tier 1: draw your real elements via HTML-in-Canvas where supported
   parkIdleMs: 600,              // how long a settled element stays in the glass canvas before going home
@@ -119,17 +120,17 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | :--- | :--- |
 | `transition(els, mutate, opts)` | `capture()`, run `mutate()`, `play()`. `els` is one element or an array. |
 | `capture(els, opts)` / `play(snapshot, opts)` | The two halves, for when the mutation can't be a synchronous callback. |
-| `attachMagnetic(el, { strength, vertexEffect, fragmentEffect })` | Cursor pull on hover (not for touch). Returns an unbind function. |
-| `makeDraggable(el, { handle, onDrop, vertexEffect, fragmentEffect })` | Drag and flick. Returns an unbind function. |
-| `drive(el, body, { vertexEffect, fragmentEffect, zIndex, params, cull, keepAlive })` | Hand an element to your own physics body (see below). Returns the track, or `null` without WebGL2. |
+| `attachMagnetic(el, { strength, vertexEffect, fragmentEffect, gooDistance })` | Cursor pull on hover (not for touch). Returns an unbind function. |
+| `makeDraggable(el, { handle, onDrop, vertexEffect, fragmentEffect, gooDistance })` | Drag and flick. Returns an unbind function. |
+| `drive(el, body, { vertexEffect, fragmentEffect, gooDistance, zIndex, params, cull, keepAlive })` | Hand an element to your own physics body (see below). Returns the track, or `null` without WebGL2. |
 | `release(el)` | Return an element to plain DOM rendering and keep its cached textures for reuse. |
 | `forget(el)` | Call before `el.remove()` to release the element and drop its cached textures and observers, even after the animation ends. |
 | `wake()` | Restart the loop after changing a driven body. |
-| `setEffects({ vertexEffect, fragmentEffect })`, `setPhysics(preset)`, `setMotionBlur(n)` | Change defaults at runtime. |
+| `setEffects({ vertexEffect, fragmentEffect, gooDistance })`, `setPhysics(preset)`, `setMotionBlur(n)` | Change defaults at runtime. |
 | `setDebug(bool)`, `setReducedMotionOverride(bool)` | HUD; force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
 
-Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`, `fragmentEffect`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`. Pass `contentChanged` to `capture()` too if you call the halves yourself.
+Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`. Pass `contentChanged` to `capture()` too if you call the halves yourself.
 
 `attachMagnetic` and `makeDraggable` default to `cloth` + `liquidGlass`, not the instance's effects, and do nothing without WebGL2 (a draggable element does not drag there).
 
@@ -138,6 +139,17 @@ Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`,
 Named exports: `createGlFlip`, `GlFlip`, `DrawableSurface`, `supportsHtmlInCanvas`, `Parking`, `PHYSICS_PRESETS`, `VERTEX_PRESETS`, `FRAGMENT_PRESETS`, `VelocityTracker`.
 
 The rasterizer reads an optional `data-gl-grad="#111, #333"` attribute and paints that gradient as the element's background. An element with no background of its own is backed with white in the raster tier unless it carries `data-gl-transparent` (for glyphs or labels that sit on a patterned surface).
+
+### Goo
+
+```js
+flip.setEffects({ vertexEffect: "goo", fragmentEffect: "none", gooDistance: 24 });
+flip.transition(cards, () => grid.classList.toggle("compact"));
+```
+
+Two active goo tracks form a smooth bridge when their rounded edges come within `gooDistance` CSS pixels. Increase it to connect sooner. Set it to `0` to turn the bridge off. A per-call distance overrides the default. If the two distances differ, the smaller one wins.
+
+The bridge blends the snapshots' edge colors behind the elements. Use opaque fills and `fragmentEffect: "none"` for a continuous surface. Each element keeps its own content and hit box. The effect ramps in and out with the spring. Stationary DOM siblings don't participate. Use [`drive()`](./playground/goo.html) to keep a pair connected at rest. Reduced motion and CSS fallback skip the bridge.
 
 ### Custom shaders
 
@@ -176,7 +188,7 @@ surface.moveTo(card, { x: 40, y: 20, scale: 1 }); // stage CSS px, interruptible
 surface.kick(card, 0, 300);                        // nudge without moving the rest position
 ```
 
-Also: `add(el)`, `rectOf(el)`, `size`, `resting`, `mode`, `setEffects()`, `setPhysics()`, `setReducedMotionOverride()`, `dispose()`. Options: `vertexEffect`, `fragmentEffect`, `physics`, `motionBlur`, `forceFallback`.
+Also: `add(el)`, `rectOf(el)`, `size`, `resting`, `mode`, `setEffects()`, `setPhysics()`, `setReducedMotionOverride()`, `dispose()`. Options: `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `motionBlur`, `forceFallback`.
 
 Unlike parking, items move into the canvas once, at construction. Without HTML-in-Canvas the same springs drive a CSS transform, with no shader. You supply the layout CSS:
 
@@ -273,6 +285,7 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 | `src/index.js` | Public `GlFlip` controller (`capture`, `play`, `transition`, `attachMagnetic`, `makeDraggable`, `drive`), offscreen/stationary culling, scroll-delta sync, and `prefers-reduced-motion` handling. |
 | `src/core/GlassLayer.js` | Strict singleton fixed full-screen WebGL2 `<canvas>` (`z-index: 900`), premultiplied alpha blending, shared 28×28 subdivided mesh, z-index draw sorting, and `webglcontextlost` recovery. |
 | `src/core/TexturePool.js` | LRU VRAM cache (128 MB budget), persistent scratch `<canvas>`, reusable copy FBO, `texSubImage2D` storage reuse, `Range`-accurate text layout, and per-element observer cleanup. |
+| `src/core/Goo.js` | Rounded edge distance checks and WebGL bridges between goo tracks. |
 | `src/core/ShaderPipeline.js` | Composable GLSL ES 3.00 shader builder with analytical SDF rounded-box masking, 9-tap directional motion blur, `KHR_parallel_shader_compile` async linking, and idle pre-warming. |
 | `src/core/Physics.js` | Closed-form damped harmonic oscillator springs (framerate independent), independent X/Y swoop configs, `0.1x` slow-motion debug preset, and `VelocityTracker`. |
 | `src/core/Parking.js` | Tier 1 parking: `<glflip-slot>` placeholders, batched `moveBefore` in/out of the glass canvas, cached fidelity verdicts, one-frame ghosts, orphan sweep. |

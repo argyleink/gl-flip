@@ -17,7 +17,16 @@ const physicsSelect = document.getElementById("physics-select");
 const btnHud = document.getElementById("btn-hud");
 const btnReduced = document.getElementById("btn-reduced");
 
-vertexSelect.addEventListener("change", () => flip.setEffects({ vertexEffect: vertexSelect.value }));
+const gooSlider = document.getElementById("goo-slider");
+const gooVal = document.getElementById("goo-val");
+vertexSelect.addEventListener("change", () => {
+  flip.setEffects({ vertexEffect: vertexSelect.value });
+  document.getElementById("goo-controls").style.display = vertexSelect.value === "goo" ? "" : "none";
+});
+gooSlider.addEventListener("input", () => {
+  gooVal.textContent = `${gooSlider.value}px`;
+  flip.setEffects({ gooDistance: gooSlider.valueAsNumber });
+});
 fragSelect.addEventListener("change", () => flip.setEffects({ fragmentEffect: fragSelect.value }));
 physicsSelect.addEventListener("change", () => flip.setPhysics(physicsSelect.value));
 

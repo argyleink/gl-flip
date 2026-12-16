@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goo · GlFlip</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./styles.css">
+<style>
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink-subtle) transparent;
+    &::-webkit-scrollbar { inline-size: 6px; block-size: 6px; }
+    &::-webkit-scrollbar-track { background: transparent; }
+    &::-webkit-scrollbar-thumb { background: var(--ink-subtle); }
+  }
+  body {
+    --accent: #ff4b22;
+    display: grid;
+    place-content: center;
+    min-block-size: 100svh;
+    padding: 1rem;
+  }
+  article { inline-size: min(60rem, 100vi - 2rem); }
+  header, footer, label {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 1rem;
+    align-items: center;
+  }
+  h1 { font-size: clamp(2rem, 6vi, 4rem); letter-spacing: -0.06em; }
+  a { color: inherit; text-underline-offset: 0.2em; }
+  #stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    block-size: clamp(16rem, 52svh, 36rem);
+    margin-block: 1.5rem;
+    border-radius: var(--radius);
+    background: radial-gradient(var(--border) 1px, transparent 1px) center / 18px 18px var(--surface);
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+    & > div {
+      position: absolute;
+      inline-size: min(27vi, 30svh, 16rem);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    & > p { align-self: end; padding-block: 1.5rem; color: var(--ink-muted); }
+    &.unsupported {
+      cursor: auto;
+      & > div { display: none; }
+      & > p { align-self: center; }
+      & + footer { display: none; }
+    }
+  }
+  footer {
+    grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+    gap: 2rem;
+  }
+  label {
+    font-weight: 500;
+    gap: .5rem;
+    & output { font-variant-numeric: tabular-nums; }
+    & input { grid-column: 1 / -1; inline-size: 100%; accent-color: var(--ink); cursor: pointer; }
+  }
+</style>
+<article>
+  <header><h1>Goo</h1><a href="./">GlFlip playground</a></header>
+  <div id="stage">
+    <div></div><div></div>
+    <p>Drag horizontally to pull apart</p>
+  </div>
+  <footer>
+    <label for="gap">Edge gap <output for="gap">16px</output>
+      <input type="range" id="gap" min="-80" max="100" value="16">
+    </label>
+    <label for="distance">Goo distance <output for="distance">40px</output>
+      <input type="range" id="distance" min="0" max="80" value="40">
+    </label>
+  </footer>
+</article>
+<script type="module">
+  import { createGlFlip } from "../src/index.js";
+
+  const stage = document.querySelector("#stage");
+  const gap = document.querySelector("#gap");
+  const distance = document.querySelector("#distance");
+  const flip = createGlFlip({ gooDistance: distance.valueAsNumber });
+  const dots = [...stage.querySelectorAll("div")];
+  const bodies = dots.map((dot, i) => ({
+    current: {}, velocity: { vx: 0, vy: 0 }, mix: { value: 1 },
+    step() {
+      const offset = (this.current.w + gap.valueAsNumber) / 2;
+      this.current.x = this.center - this.current.radius + (i ? offset : -offset);
+    },
+    isResting: () => true, setConfig() {},
+    shiftPosition() {}, // The stage sets both viewport positions on scroll.
+  }));
+
+  // Only viewport changes read geometry. The next frame samples the latest input,
+  // then both tracks sleep until another input, scroll or resize.
+  function resize() {
+    const { x, y, width, height } = stage.getBoundingClientRect();
+    const size = dots[0].getBoundingClientRect().width;
+    for (const body of bodies) {
+      body.center = x + width / 2;
+      body.current.y = y + (height - size) / 2;
+      body.current.w = body.current.h = size;
+      body.current.radius = size / 2;
+    }
+    flip.wake();
+  }
+
+  function updateGap() {
+    gap.previousElementSibling.value = `${gap.value}px`;
+    flip.wake();
+  }
+
+  resize();
+  const tracks = dots.map((dot, i) => flip.drive(dot, bodies[i], { vertexEffect: "goo" }));
+  if (!tracks[0]) stage.classList.add("unsupported");
+  function updateHint() {
+    stage.querySelector("p").textContent = !tracks[0] ? "Goo requires WebGL2"
+      : flip.reducedMotion ? "Reduced motion disables goo" : "Drag horizontally to pull apart";
+  }
+  updateHint();
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", updateHint);
+  window.addEventListener("resize", resize);
+  window.addEventListener("scroll", resize, { passive: true });
+  gap.addEventListener("input", updateGap);
+  distance.addEventListener("input", () => {
+    distance.previousElementSibling.value = `${distance.value}px`;
+    flip.setEffects({ gooDistance: distance.valueAsNumber });
+  });
+  let start;
+  stage.addEventListener("pointerdown", e => {
+    stage.setPointerCapture(e.pointerId);
+    start = { x: e.clientX, gap: gap.valueAsNumber, sign: e.clientX < innerWidth / 2 ? -1 : 1 };
+  });
+  stage.addEventListener("pointermove", e => {
+    if (!start || !stage.hasPointerCapture(e.pointerId)) return;
+    const previous = gap.value;
+    gap.value = start.gap + start.sign * (e.clientX - start.x) * 2;
+    if (gap.value !== previous) updateGap();
+  });
+</script>
+</html>
