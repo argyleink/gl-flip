@@ -165,7 +165,7 @@ export class GlassLayer {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, qEbo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 1, 3, 2]), gl.STATIC_DRAW);
 
-    // Premultiplied alpha blend state set once (never mutated elsewhere on this context)
+    // Premultiplied alpha, restored after drawing goo behind the snapshots
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0);
@@ -218,7 +218,7 @@ export class GlassLayer {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
-  renderItems(items, nowSec, motionBlur = 0.6) {
+  renderItems(items, nowSec, motionBlur = 0.6, gooDistance = 0) {
     if (!this.isWebGL2 || this.contextLost) return 0;
     this.syncViewport();
     const gl = this.gl;
@@ -249,7 +249,8 @@ export class GlassLayer {
 
     for (let i = 0; i < count; i++) {
       const item = items[i];
-      const prog = this.pipeline.getProgram(item.vertexEffect, item.fragmentEffect);
+      const goo = item.vertexEffect === "goo";
+      const prog = this.pipeline.getProgram(goo ? "none" : item.vertexEffect, item.fragmentEffect);
       const loc = prog.loc;
       const st = prog.state;
 
@@ -281,8 +282,8 @@ export class GlassLayer {
       const rawMix = item.spring.mix.value;
       const mixVal = rawMix < 0 ? 0 : rawMix > 1 ? 1 : rawMix;
 
-      // Use 2-triangle quad when flat (vertexEffect "none" or settled/handoff eff === 0)
-      const useQuad = item.vertexEffect === "none" || eff === 0;
+      // Flat snapshots and settled tracks only need two triangles.
+      const useQuad = item.vertexEffect === "none" || goo || eff === 0;
       const vao = useQuad ? this.quadVao : this.vao;
       if (vao !== lastVao) {
         gl.bindVertexArray(vao);
@@ -319,6 +320,9 @@ export class GlassLayer {
         rh = Math.round(rh * dpr) / dpr;
       }
 
+      if (goo && gooDistance !== null) {
+        this.pipeline.goo.add(rx, ry, rw, rh, r.radius, texTo, eff * (item.gooDistance ?? gooDistance));
+      }
       gl.uniform4f(loc.uRect, rx, ry, rw, rh);
       if (st.vx !== v.vx || st.vy !== v.vy) {
         gl.uniform2f(loc.uVel, v.vx, v.vy);
@@ -361,6 +365,7 @@ export class GlassLayer {
       // Hit box follows the pixel-snapped quad actually drawn (viewport coordinates)
       if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
     }
+    if (this.pipeline.goo.count) draws += this.pipeline.goo.draw(resW, resH);
     return draws;
   }
 

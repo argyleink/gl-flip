@@ -16,7 +16,7 @@
  * https://github.com/WICG/html-in-canvas
  */
 
-import { ShaderPipeline } from "./ShaderPipeline.js";
+import { ShaderPipeline, radiusPx } from "./ShaderPipeline.js";
 import { SpringRect, PHYSICS_PRESETS } from "./Physics.js";
 
 export function supportsHtmlInCanvas() {
@@ -45,12 +45,14 @@ export class DrawableSurface {
     fragmentEffect = "none",
     physics = "bouncy",
     motionBlur = 0.35,
+    gooDistance = 24,
     forceFallback = false,
   } = {}) {
     this.stage = stage;
     this.vertexEffect = vertexEffect;
     this.fragmentEffect = fragmentEffect;
     this.motionBlur = motionBlur;
+    this.gooDistance = gooDistance;
     this.physics = PHYSICS_PRESETS[physics] || physics;
     this.items = new Map();
     this.stats = { paints: 0, uploads: 0, draws: 0 };
@@ -146,7 +148,7 @@ export class DrawableSurface {
     }
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+    const radius = radiusPx(getComputedStyle(el).borderTopLeftRadius, w, h);
     const item = {
       el,
       spring: new SpringRect({ x: 0, y: 0, w, h, radius }, this.physics),
@@ -194,7 +196,8 @@ export class DrawableSurface {
     return s ? { x: s.x.value, y: s.y.value, w: s.w.value, h: s.h.value } : null;
   }
 
-  setEffects({ vertexEffect, fragmentEffect } = {}) {
+  setEffects({ vertexEffect, fragmentEffect, gooDistance } = {}) {
+    if (gooDistance !== undefined) this.gooDistance = gooDistance;
     if (vertexEffect) this.vertexEffect = vertexEffect;
     if (fragmentEffect) this.fragmentEffect = fragmentEffect;
     this._wake();
@@ -301,7 +304,8 @@ export class DrawableSurface {
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindVertexArray(this.vao);
 
-    const vFx = this.reducedMotion ? "none" : this.vertexEffect;
+    const goo = !this.reducedMotion && this.vertexEffect === "goo";
+    const vFx = this.reducedMotion || goo ? "none" : this.vertexEffect;
     const prog = this.pipeline.getProgram(vFx, this.fragmentEffect);
     // getProgram hands back a ready fallback while the real one compiles in parallel
     const wanted = this.pipeline.cache.get(`${vFx}::${this.fragmentEffect}`);
@@ -363,6 +367,9 @@ export class DrawableSurface {
         }
       }
 
+      if (goo) {
+        this.pipeline.goo.add(s.x.value, s.y.value, s.w.value, s.h.value, s.radius.value, tex.texture, this.gooDistance);
+      }
       const vx = this.reducedMotion ? 0 : s.x.velocity;
       const vy = this.reducedMotion ? 0 : s.y.velocity;
       gl.uniform4f(loc.uRect, s.x.value, s.y.value, s.w.value, s.h.value);
@@ -382,6 +389,7 @@ export class DrawableSurface {
       this.canvas.updateElementGeometry(el, { canvasTransform: this._elementTransform(item) });
     }
 
+    if (goo) this.stats.draws += this.pipeline.goo.draw(cssW, cssH);
     if (!this.resting || (wanted && !wanted.ready)) this.canvas.requestPaint();
   }
 

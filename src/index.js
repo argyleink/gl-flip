@@ -4,7 +4,7 @@
 
 import { GlassLayer } from "./core/GlassLayer.js";
 import { SpringRect, VelocityTracker, PHYSICS_PRESETS } from "./core/Physics.js";
-import { VERTEX_PRESETS, FRAGMENT_PRESETS } from "./core/ShaderPipeline.js";
+import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx } from "./core/ShaderPipeline.js";
 import { DebugHUD } from "./core/DebugHUD.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
@@ -63,6 +63,7 @@ export class GlFlip {
       fragmentEffect: "liquidGlass",
       physics: "fluid",
       motionBlur: 0.65,
+      gooDistance: 24,
       segments: 28,
       maxVramMB: 128,
       debug: false, // Telemetry OFF by default
@@ -85,7 +86,7 @@ export class GlFlip {
 
     this._mql = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.reducedMotion = this._mql.matches;
-    this._onMqlChange = (e) => { this.reducedMotion = e.matches; };
+    this._onMqlChange = (e) => this.setReducedMotionOverride(e.matches);
     this._mql.addEventListener("change", this._onMqlChange);
 
     this.glass.onContextLostCallback = () => {
@@ -379,7 +380,8 @@ export class GlFlip {
       for (const t of this.active.values()) if (t.parked && !drawn.has(t)) this.glass.syncGeometry(t);
       drawn.clear();
     }
-    const draws = this.glass.renderItems(ready, now * 0.001, blurAmt);
+    const distance = this.reducedMotion ? null : this.options.gooDistance;
+    const draws = this.glass.renderItems(ready, now * 0.001, blurAmt, distance);
     ready.length = 0;
     this._updateHud(draws);
     return draws;
@@ -410,7 +412,11 @@ export class GlFlip {
     if (any && this._rafId === null) this._wake();
   }
 
-  setEffects({ vertexEffect, fragmentEffect } = {}) {
+  setEffects({ vertexEffect, fragmentEffect, gooDistance } = {}) {
+    if (gooDistance !== undefined) {
+      this.options.gooDistance = gooDistance;
+      this.wake();
+    }
     if (vertexEffect) this.options.vertexEffect = vertexEffect;
     if (fragmentEffect) this.options.fragmentEffect = fragmentEffect;
   }
@@ -434,6 +440,7 @@ export class GlFlip {
 
   setReducedMotionOverride(val) {
     this.reducedMotion = Boolean(val);
+    this.wake();
   }
 
   _resolvePhysics(p) {
@@ -452,7 +459,7 @@ export class GlFlip {
     const w = existingRect ? existingRect.w : r.width;
     const h = existingRect ? existingRect.h : r.height;
     const cs = getComputedStyle(el);
-    const rawRadius = parseFloat(cs.borderRadius) || 0;
+    const rawRadius = radiusPx(cs.borderTopLeftRadius, w, h);
     const z = parseInt(cs.zIndex, 10);
     return {
       x: existingRect ? existingRect.x : r.left,
@@ -535,7 +542,7 @@ export class GlFlip {
         // Light capture read: skip parseBoxShadow/isOpaqueColor/ancestor walk for unmoved siblings
         const box = this._measureBox(el);
         if (box.w === 0 || box.h === 0) continue;
-        const rawR = parseFloat(getComputedStyle(el).borderRadius) || 0;
+        const rawR = radiusPx(getComputedStyle(el).borderTopLeftRadius, box.w, box.h);
         const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
         // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
@@ -712,6 +719,7 @@ export class GlFlip {
         };
         this.active.set(el, track);
       }
+      track.gooDistance = opts.gooDistance;
       if (useHic) {
         toPark.push(track);
       } else {
@@ -742,7 +750,7 @@ export class GlFlip {
     this.play(snap, opts);
   }
 
-  attachMagnetic(el, { strength = 12, vertexEffect = "cloth", fragmentEffect = "liquidGlass" } = {}) {
+  attachMagnetic(el, { strength = 12, vertexEffect = "cloth", fragmentEffect = "liquidGlass", gooDistance } = {}) {
     const onMove = (e) => {
       // Touch pointers do not have reliable hover/pointerleave semantics on iOS Safari
       if (e.pointerType === "touch" || this.reducedMotion || !this.glass.isWebGL2) return;
@@ -769,7 +777,7 @@ export class GlFlip {
         spring.mix.snap(1);
         track = {
           el, spring, texEntry: this.glass.pool.register(el),
-          vertexEffect, fragmentEffect,
+          vertexEffect, fragmentEffect, gooDistance,
           zIndex: r.zIndex + 10,
           isFixed: r.isFixed,
           shadow: r.shadow,
@@ -829,7 +837,7 @@ export class GlFlip {
    * limits where a drag can start; the rest of `el` keeps normal text
    * selection, clicks and touch scrolling. Without it the whole element drags.
    */
-  makeDraggable(el, { onDrop, handle = null, vertexEffect = "cloth", fragmentEffect = "liquidGlass" } = {}) {
+  makeDraggable(el, { onDrop, handle = null, vertexEffect = "cloth", fragmentEffect = "liquidGlass", gooDistance } = {}) {
     const tracker = new VelocityTracker();
     let offsetX = 0, offsetY = 0;
     const onHandle = (target) => {
@@ -857,7 +865,7 @@ export class GlFlip {
         spring.mix.snap(1);
         track = {
           el, spring, texEntry: this.glass.pool.register(el),
-          vertexEffect, fragmentEffect,
+          vertexEffect, fragmentEffect, gooDistance,
           zIndex: 500,
           isFixed: measured.isFixed,
           shadow: measured.shadow,
@@ -880,6 +888,7 @@ export class GlFlip {
         track.zIndex = 500;
         track.vertexEffect = vertexEffect;
         track.fragmentEffect = fragmentEffect;
+        track.gooDistance = gooDistance;
         // Mid-air re-grab: restore drag physics and drop any magnetic offset
         track.spring.setConfig(this._resolvePhysics("whip"));
         track.spring.magX.retarget(0);
@@ -977,6 +986,7 @@ export class GlFlip {
   drive(el, body, {
     vertexEffect = "none",
     fragmentEffect = "none",
+    gooDistance,
     zIndex = 1,
     params = null,
     cull = true,
@@ -996,6 +1006,7 @@ export class GlFlip {
       texEntry,
       vertexEffect,
       fragmentEffect,
+      gooDistance,
       zIndex,
       isFixed: this._isFixed(el),
       dragging: false,

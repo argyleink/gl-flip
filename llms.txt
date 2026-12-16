@@ -19,10 +19,10 @@ Calling it again mid-flight retargets and keeps velocity.
 
 ## API
 
-Options (defaults): `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
+Options (defaults): `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `gooDistance: 24`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
 
 - `transition(els, mutate, opts)`, or `capture(els, opts)` then `play(snapshot, opts)`
-- Per-call opts: `contentChanged` (cross-fade old to new), `vertexEffect`, `fragmentEffect`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive`
+- Per-call opts: `contentChanged` (cross-fade old to new), `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive`
 - `attachMagnetic(el, { strength: 12 })` returns an unbind function
 - `makeDraggable(el, { handle, onDrop(el, { x, y, vx, vy }) })` returns an unbind function. `onDrop` is where you move the element in the DOM
 - `drive(el, body, opts)`, `release(el)`, `wake()`: custom physics body, see README
@@ -30,7 +30,8 @@ Options (defaults): `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `p
 - `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setDebug()`, `setReducedMotionOverride()`, `dispose()`
 - `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
 
-Vertex effects: `none`, `jelly`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
+Vertex effects: `none`, `jelly`, `goo`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
+`vertexEffect: "goo"` joins active rounded boxes. `gooDistance` is the gap in CSS px (0 disables, smaller value wins per pair). Change it with `setEffects({ gooDistance })`. See [the demo](./playground/goo.html).
 Fragment effects: `none`, `liquidGlass`, `glassSheen`, `dissolve`, `glitch`, `refraction`, `holo`, `ripple`.
 Physics presets: `fluid`, `snappy`, `bouncy`, `swoop`, `heavy`, `whip`, `debugSlow`.
 

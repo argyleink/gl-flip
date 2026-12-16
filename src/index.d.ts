@@ -32,6 +32,8 @@ export const FRAGMENT_PRESETS: Record<string, string>;
 interface Effects {
   vertexEffect?: string;
   fragmentEffect?: string;
+  /** Edge gap in CSS pixels at which the goo vertex effect connects. Default 24. */
+  gooDistance?: number;
 }
 
 export interface GlFlipOptions extends Effects {
@@ -98,7 +100,9 @@ export interface DriveOptions extends Effects {
   upgrade?: boolean;
 }
 
-export interface DrivenTrack extends Required<Effects> {
+export interface DrivenTrack extends Effects {
+  vertexEffect: string;
+  fragmentEffect: string;
   readonly el: HTMLElement;
   readonly spring: DrivenBody;
   params: Float32Array | null;

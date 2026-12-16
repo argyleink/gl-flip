@@ -8,13 +8,25 @@
  * - KHR_parallel_shader_compile + idle pre-warming
  */
 
+import { Goo, gooSources } from "./Goo.js";
+
+// The rounded-box mask takes one CSS-pixel radius. Resolve percentages
+// against the shorter side so 50% circles stay round at any size.
+export function radiusPx(value, w, h) {
+  const n = parseFloat(value) || 0;
+  return value.endsWith("%") ? n * Math.min(w, h) / 100 : n;
+}
+
+const flat = `
+  vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
+    normal = vec3(0.0, 0.0, 1.0);
+    return vec3(local, 0.0);
+  }
+`;
+
 export const VERTEX_PRESETS = {
-  none: `
-    vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
-      normal = vec3(0.0, 0.0, 1.0);
-      return vec3(local, 0.0);
-    }
-  `,
+  none: flat,
+  goo: flat, // The join is drawn between pairs, not by deforming either snapshot.
   jelly: `
     vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
       float bendY = sin(aPos.y * 3.14159265);
@@ -187,6 +199,7 @@ export const FRAGMENT_PRESETS = {
 export class ShaderPipeline {
   constructor(gl) {
     this.gl = gl;
+    this.goo = new Goo(this);
     this.cache = new Map();
     this.parallelExt = gl.getExtension("KHR_parallel_shader_compile");
     this._fallbackEntry = this._createProgramSync("none", "none");
@@ -420,10 +433,24 @@ export class ShaderPipeline {
     return { vsSource, fsSource };
   }
 
+  getGooProgram() {
+    let entry = this.cache.get("goo");
+    if (!entry) {
+      entry = this._link("goo", gooSources);
+      this._finalizeEntry(entry);
+      for (const name of ["uBoxA", "uBoxB", "uRadii", "uDistance"]) {
+        entry.loc[name] = this.gl.getUniformLocation(entry.program, name);
+      }
+    }
+    return entry;
+  }
+
   _startAsyncCompile(vertexPreset, fragmentPreset) {
+    return this._link(`${vertexPreset}::${fragmentPreset}`, this._buildSources(vertexPreset, fragmentPreset));
+  }
+
+  _link(key, { vsSource, fsSource }) {
     const gl = this.gl;
-    const key = `${vertexPreset}::${fragmentPreset}`;
-    const { vsSource, fsSource } = this._buildSources(vertexPreset, fragmentPreset);
 
     const vs = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vs, vsSource);
