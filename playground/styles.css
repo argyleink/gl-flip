@@ -1,5 +1,16 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Mobile: no tap flash anywhere (the property inherits), and no double-tap
+   zoom delay. Ancestors intersect touch-action, so elements that opt into
+   pan-y or none stay stricter. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+* { -webkit-tap-highlight-color: transparent; }
+
 :root {
   --bg: #f1f1f1;
   --surface: #ffffff;
@@ -19,7 +30,7 @@ body {
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   overflow-x: hidden;
-  padding-bottom: 140px;
+  padding-bottom: calc(140px + env(safe-area-inset-bottom));
 }
 
 /* Minimalist Sticky Top Bar */
@@ -32,6 +43,9 @@ body {
   align-items: center;
   gap: 14px;
   padding: 14px 32px;
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-left: max(32px, env(safe-area-inset-left));
+  padding-right: max(32px, env(safe-area-inset-right));
   background: rgba(241, 241, 241, 0.94);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
