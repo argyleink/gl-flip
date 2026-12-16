@@ -50,6 +50,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 15 | The Opera Game | Morphy's 1858 game, one element per piece: step, jump to any move (each piece takes one flight), captures fly to the captor's tray and back out when you scrub back, turning the board sends all 32 across at once; `data-gl-transparent` keeps glyph pieces unbacked in the raster tier |
 | 16 | Zoom Calendar | semantic zoom month ⇄ week ⇄ day with one element per plan and per weekday label (bars, time blocks, dots, rows are places, not copies), a shared tab underline, drag a week block to another day/time (quarter-hour snap, live time while held, overlaps slide into lanes); every tab/day/plan click retargets what is in the air |
 | 17 | [Director’s Cut](./playground/#directors-cut) | Switch four looping videos mid-flight with `DrawableSurface`. Drag a feed onto the program for picture in picture or select it from the menu. Each video keeps its own timecode. |
+| 19 | [Live Island](./playground/#live-island) | a status island that morphs between live activities (music, timer, incoming call); album art, timer and caller are each one element across the pill chip, the open player and the side bubble, boxes written as inline px so parked pieces keep their size; two activities split into a bubble you tap to swap, Esc folds, every click retargets mid-morph |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

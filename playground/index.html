@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="./opera.css" />
   <link rel="stylesheet" href="./director.css" />
   <link rel="stylesheet" href="./zoom.css" />
+  <link rel="stylesheet" href="./island.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -787,6 +788,45 @@
       </div>
       <output class="surface-readout" id="zc-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 19: Live Island: one element per piece of content across every activity state -->
+    <section id="live-island" aria-labelledby="li-heading">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">19 &middot; Morphing Island &amp; Shared Content</div>
+          <h2 id="li-heading">Live Island</h2>
+          <p class="subtitle">
+            A status island that changes shape for whatever is live. The album art, the timer and the caller are each one
+            element the whole time: a chip in the pill, a cover in the open player, a dot in the side bubble. Start two
+            activities and the second splits off into a bubble; tap the bubble and they trade places. Click anything
+            mid-morph and every piece turns around.
+          </p>
+        </div>
+      </div>
+
+      <div class="li-stage">
+        <div class="li-phone">
+          <div class="li-screen" id="li-screen">
+            <div class="li-lock" aria-hidden="true">
+              <div class="li-date">Wednesday, December 16</div>
+              <div class="li-time" id="li-clock">9:41</div>
+            </div>
+          </div>
+        </div>
+        <div class="li-panel" id="li-panel">
+          <div class="li-acts" role="group" aria-label="Live activities">
+            <button type="button" class="pill" data-li-act="music" aria-pressed="false">Music</button>
+            <button type="button" class="pill" data-li-act="timer" aria-pressed="false">Timer</button>
+            <button type="button" class="pill" data-li-act="call" aria-pressed="false">Incoming call</button>
+          </div>
+          <div class="li-notes">
+            <p><b>Tap the island</b> to open the activity it holds; tap again or press <span class="kbd">Esc</span> to fold it.</p>
+            <p><b>Two at once:</b> the newest takes the pill and the other shrinks into the bubble beside it. Tap the bubble to swap.</p>
+            <p><b>Calls</b> take the whole island until you answer or decline, then join the others.</p>
+          </div>
+        </div>
+      </div>
+      <output class="surface-readout" id="li-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -799,5 +839,6 @@
   <script type="module" src="./opera.js"></script>
   <script type="module" src="./director.js"></script>
   <script type="module" src="./zoom.js"></script>
+  <script type="module" src="./island.js"></script>
 </body>
 </html>
