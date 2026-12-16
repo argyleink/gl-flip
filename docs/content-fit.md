@@ -43,4 +43,6 @@ Start with one layer per direct child. Only descend through a transparent wrappe
 
 Keep unchanged layers on the GPU. For a field that changes width, reserve enough texture space for either endpoint. Each new paint updates the used rectangle. A rounded clip can also require fresh pixels: `canvasClip` accepts a rectangle, so a control crossing a curved corner uses a CSS clip too.
 
+Test that curve in both directions. Chrome also applies the parked root's overflow clip to native hits. Scaling that destination curve can reject a click several pixels inside the visible button on the way back. For clipped controls, let the shader clip the pixels and the individual control clip the hits. Restore the root's overflow when it goes home.
+
 Keep a flat snapshot for explicit effects, content replacement, unsupported paint or missing layout boxes. A nested animation can preserve only the event path inside the parked root. The lab could keep an enclosing form by moving an exclusive canvas inside it. Moving the shared glass canvas would move every other flight too, so the library doesn't do that.

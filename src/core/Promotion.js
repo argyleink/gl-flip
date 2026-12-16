@@ -105,6 +105,10 @@ export class Promotion {
       p.item = quad(track, entry, { radius: 0 });
       this.items.push(p.item);
     }
+    // A parked root still clips native hits to its scaled destination radius.
+    // The controls already clip to the live curve. Avoid intersecting both
+    // masks on reversal. Parking restores the original inline style at home.
+    if (plan.last.clip && this.liveLayout) this.root.style.setProperty("overflow", "visible", "important");
   }
 
   // An interruption starts from the visible layers, not their parked layout.

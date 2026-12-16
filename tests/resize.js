@@ -100,6 +100,32 @@ async function resize(root) {
   compare([root, ...parts], [end, ...last]);
 }
 
+async function reverseClip(root) {
+  stage.replaceChildren(root);
+  const original = root.style.cssText;
+  try {
+    flip.transition(root, () => root.classList.remove("wide"));
+    // At 25% progress the old, stretched destination clip would reject a
+    // point four pixels inside the current curve, even on the front button.
+    for (let i = 0; i < 60; i++) {
+      await frame();
+      const track = flip.active.get(root);
+      check(track?.preserve, "reverse clip did not promote");
+      const { x, y, w, radius } = track.spring.current;
+      if (w > 350) continue;
+      await new Promise(resolve => flip.glass.canvas.addEventListener("paint", resolve, { once: true }));
+      const inset = radius - (radius - 5 - 4) * Math.SQRT1_2;
+      check(document.elementFromPoint(x + inset, y + inset) === root.firstElementChild,
+        "destination radius clipped the moving button");
+      return;
+    }
+    throw Error("no reverse clip sample");
+  } finally {
+    flip.release(root);
+    check(root.style.cssText === original && getComputedStyle(root).overflow === "hidden", "root clip leaked");
+  }
+}
+
 async function lifecycle(root) {
   // Reverse a moving field without replacing the node or losing selection.
   root.classList.remove("wide");
@@ -168,6 +194,7 @@ async function run(roots) {
   }
   if (preserve && roots === cases) {
     try {
+      await reverseClip(cases.find(root => root.matches(".clip")));
       await lifecycle(cases.find(root => root.matches(".search")));
       output.textContent = "Lifecycle PASS";
     } catch (error) {
