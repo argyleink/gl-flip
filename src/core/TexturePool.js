@@ -15,17 +15,20 @@ const FO_HTML_PROPS = [
   "overflow", "overflow-x", "overflow-y",
   "flex-direction", "flex-wrap", "justify-content", "justify-items", "justify-self", "align-items", "align-content", "align-self",
   "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap",
-  "grid-template-columns", "grid-template-rows", "grid-auto-rows", "grid-auto-columns",
-  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end",
-  "background-color", "background-image", "color", "opacity", "visibility",
+  "grid-template-columns", "grid-template-rows", "grid-auto-rows", "grid-auto-columns", "grid-auto-flow",
+  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end", "order", "z-index",
+  "background-color", "background-image", "background-position", "background-size", "background-repeat",
+  "color", "opacity", "visibility",
   "border-top-width", "border-top-style", "border-top-color",
   "border-right-width", "border-right-style", "border-right-color",
   "border-bottom-width", "border-bottom-style", "border-bottom-color",
   "border-left-width", "border-left-style", "border-left-color",
   "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
-  "font-family", "font-size", "font-weight", "font-style", "font-variant",
+  "box-shadow", "transform", "rotate", "scale", "translate", "filter", "clip-path",
+  "font-family", "font-size", "font-weight", "font-style", "font-variant", "font-variant-numeric",
   "line-height", "letter-spacing", "word-spacing",
-  "text-align", "text-transform", "text-decoration-line", "white-space", "vertical-align",
+  "text-align", "text-transform", "text-decoration-line", "text-overflow", "text-shadow",
+  "white-space", "overflow-wrap", "word-break", "vertical-align", "list-style-type",
   "-webkit-font-smoothing", "font-optical-sizing",
 ];
 
@@ -36,33 +39,147 @@ const FO_LEAF_PROPS = [
   "margin-top", "margin-right", "margin-bottom", "margin-left",
   "padding-top", "padding-right", "padding-bottom", "padding-left",
   "align-self", "justify-self", "flex-grow", "flex-shrink", "flex-basis",
-  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end",
-  "background-color", "background-image", "opacity", "visibility",
+  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end", "order", "z-index",
+  "background-color", "background-image", "background-position", "background-size", "background-repeat",
+  "opacity", "visibility",
   "border-top-width", "border-top-style", "border-top-color",
   "border-right-width", "border-right-style", "border-right-color",
   "border-bottom-width", "border-bottom-style", "border-bottom-color",
   "border-left-width", "border-left-style", "border-left-color",
   "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+  "box-shadow", "transform", "rotate", "scale", "translate", "filter", "clip-path",
 ];
 
-const FO_SVG_PROPS = [
-  "display", "width", "height", "opacity", "color", "flex-shrink",
+// Outer <svg> participates in CSS box/flex/grid layout; inner SVG shapes only need paint/transform
+const FO_SVG_ROOT_PROPS = [
+  "display", "position", "top", "right", "bottom", "left",
+  "width", "height", "min-width", "min-height", "max-width", "max-height",
+  "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "align-self", "justify-self", "flex-grow", "flex-shrink", "flex-basis",
+  "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end", "order",
+  "opacity", "visibility", "color", "overflow",
+  "transform", "rotate", "scale", "translate", "filter",
   "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
 ];
 
-const FO_SKIP_VALS = new Set([
-  "", "none", "normal", "auto", "static", "visible", "0px", "rgba(0, 0, 0, 0)", "start", "baseline",
-]);
-// Form controls get UA borders, backgrounds and padding back inside the
-// foreignObject unless the author's reset (border: 0, transparent, padding: 0)
-// is written out too, so these are kept even when they hold a skipped value.
-const FO_CONTROL_TAGS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
+const FO_SVG_PROPS = [
+  "display", "width", "height", "opacity", "visibility", "color",
+  "transform", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+];
+
+// Per-property non-inherited initial values inside <foreignObject> (where the
+// injected `*{box-sizing:border-box;margin:0;padding:0}` reset applies).
+// Skipping per property instead of via a global value set prevents stripping
+// non-initial values that happen to be initial elsewhere (e.g. `align-items:
+// baseline|start`, `top: 0px`, `min-width: 0px`, `overflow: auto`, `fill: none`).
+const FO_DEFAULTS = {
+  position: "static",
+  top: "auto", right: "auto", bottom: "auto", left: "auto",
+  width: "auto", height: "auto",
+  "min-width": "auto", "min-height": "auto",
+  "max-width": "none", "max-height": "none",
+  "margin-top": "0px", "margin-right": "0px", "margin-bottom": "0px", "margin-left": "0px",
+  "padding-top": "0px", "padding-right": "0px", "padding-bottom": "0px", "padding-left": "0px",
+  overflow: "visible", "overflow-x": "visible", "overflow-y": "visible",
+  "flex-direction": "row", "flex-wrap": "nowrap",
+  "justify-content": "normal", "justify-items": "normal", "justify-self": "auto",
+  "align-items": "normal", "align-content": "normal", "align-self": "auto",
+  "flex-grow": "0", "flex-shrink": "1", "flex-basis": "auto",
+  "row-gap": "normal", "column-gap": "normal",
+  "grid-template-columns": "none", "grid-template-rows": "none",
+  "grid-auto-rows": "auto", "grid-auto-columns": "auto", "grid-auto-flow": "row",
+  "grid-column-start": "auto", "grid-column-end": "auto",
+  "grid-row-start": "auto", "grid-row-end": "auto",
+  order: "0", "z-index": "auto",
+  "background-color": "rgba(0, 0, 0, 0)",
+  "background-image": "none",
+  "background-position": "0% 0%",
+  "background-size": "auto",
+  "background-repeat": "repeat",
+  opacity: "1",
+  "border-top-width": "0px", "border-right-width": "0px", "border-bottom-width": "0px", "border-left-width": "0px",
+  "border-top-style": "none", "border-right-style": "none", "border-bottom-style": "none", "border-left-style": "none",
+  "border-top-left-radius": "0px", "border-top-right-radius": "0px",
+  "border-bottom-right-radius": "0px", "border-bottom-left-radius": "0px",
+  "box-shadow": "none",
+  "text-overflow": "clip",
+  "text-decoration-line": "none",
+  "vertical-align": "baseline",
+  transform: "none", rotate: "none", scale: "none", translate: "none",
+  filter: "none", "clip-path": "none",
+};
+
+// Inherited CSS properties: skipped on plain descendants when equal to parent's
+// computed value, and skipped on plain roots only when equal to their initial value.
+const FO_INHERITED = {
+  color: "",
+  visibility: "visible",
+  "font-family": "",
+  "font-size": "",
+  "font-weight": "",
+  "font-style": "normal",
+  "font-variant": "normal",
+  "font-variant-numeric": "normal",
+  "line-height": "normal",
+  "letter-spacing": "normal",
+  "word-spacing": "0px",
+  "text-align": "start",
+  "text-transform": "none",
+  "text-shadow": "none",
+  "white-space": "normal",
+  "overflow-wrap": "normal",
+  "word-break": "normal",
+  "list-style-type": "disc",
+  "-webkit-font-smoothing": "",
+  "font-optical-sizing": "auto",
+};
+
+const FO_BORDER_COLOR_STYLE = {
+  "border-top-color": "border-top-style",
+  "border-right-color": "border-right-style",
+  "border-bottom-color": "border-bottom-style",
+  "border-left-color": "border-left-style",
+};
+
+const FO_BG_EXTRA = new Set(["background-position", "background-size", "background-repeat"]);
+const FO_SVG_STROKE_EXTRA = new Set(["stroke-width", "stroke-linecap", "stroke-linejoin"]);
+
+// Form controls & fieldsets get UA borders, backgrounds and padding back inside
+// the foreignObject unless the author's reset (border: 0, transparent, padding: 0)
+// is written out too, so these are kept even when they hold a default value.
+const FO_CONTROL_TAGS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "FIELDSET"]);
 const FO_CONTROL_KEEP = new Set([
   "background-color",
   "border-top-width", "border-top-style", "border-right-width", "border-right-style",
   "border-bottom-width", "border-bottom-style", "border-left-width", "border-left-style",
   "padding-top", "padding-right", "padding-bottom", "padding-left",
 ]);
+// Tags with UA typography, color, alignment, or list-style rules: always emit
+// inherited properties instead of relying on inheritance from parent.
+const FO_UA_TAGS = new Set([
+  "A", "B", "STRONG", "I", "EM", "CITE", "DFN", "VAR", "ADDRESS",
+  "SMALL", "BIG", "SUB", "SUP", "CODE", "KBD", "PRE", "SAMP", "TT",
+  "H1", "H2", "H3", "H4", "H5", "H6", "TH", "UL", "OL", "LI",
+  "BUTTON", "INPUT", "SELECT", "TEXTAREA", "FIELDSET", "LEGEND", "OPTION",
+]);
+
+function insetBoxShadow(str) {
+  if (!str || str === "none" || !/\binset\b/i.test(str)) return "none";
+  const kept = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i <= str.length; i++) {
+    const ch = str[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if ((ch === "," && depth === 0) || i === str.length) {
+      const part = str.slice(start, i).trim();
+      if (part && /\binset\b/i.test(part)) kept.push(part);
+      start = i + 1;
+    }
+  }
+  return kept.length ? kept.join(", ") : "none";
+}
 
 function applyTextTransform(str, transform) {
   if (!transform || transform === "none") return str;
@@ -456,46 +573,87 @@ export class TexturePool {
           ? rootCs.backgroundColor
           : clear ? "transparent" : "#ffffff");
 
-    const cloneNodeWithStyles = (orig, isRoot, inSvg) => {
+    const cloneNodeWithStyles = (orig, isRoot, inSvg, parentCs) => {
       if (orig.nodeType === Node.TEXT_NODE) return document.createTextNode(orig.textContent);
       if (orig.nodeType !== Node.ELEMENT_NODE) return null;
 
-      const isSvgEl = inSvg || orig.tagName === "svg" || orig.tagName === "SVG";
+      const isSvgRoot = !inSvg && (orig.tagName === "svg" || orig.tagName === "SVG");
+      const isSvgEl = inSvg || isSvgRoot;
       const clone = orig.cloneNode(false);
       const cs = isRoot ? rootCs : getComputedStyle(orig);
       if (cs.display === "none") return null;
 
-      const isLeaf = !isRoot && !isSvgEl && orig.childNodes.length === 0;
-      const props = isSvgEl ? FO_SVG_PROPS : (isLeaf ? FO_LEAF_PROPS : FO_HTML_PROPS);
       const isControl = !isSvgEl && FO_CONTROL_TAGS.has(orig.tagName);
+      const isUaTag = !isSvgEl && FO_UA_TAGS.has(orig.tagName);
+      const isLeaf = !isRoot && !isSvgEl && !isControl && orig.childNodes.length === 0;
+      const props = isSvgRoot
+        ? FO_SVG_ROOT_PROPS
+        : (isSvgEl ? FO_SVG_PROPS : (isLeaf ? FO_LEAF_PROPS : FO_HTML_PROPS));
+      const hasBgImg = !isSvgEl && cs.getPropertyValue("background-image") !== "none";
+      const svgStroke = isSvgEl ? cs.getPropertyValue("stroke") : "";
+      let hasTransform = false;
       let css = "";
       for (let i = 0; i < props.length; i++) {
         const p = props[i];
+        if (!isSvgEl && FO_BG_EXTRA.has(p) && !hasBgImg) continue;
+        if (isSvgEl && svgStroke === "none") {
+          if (FO_SVG_STROKE_EXTRA.has(p)) continue;
+          if (p === "stroke" && (isSvgRoot || !parentCs || parentCs.getPropertyValue("stroke") === "none")) continue;
+        }
+        const borderStyleProp = !isSvgEl ? FO_BORDER_COLOR_STYLE[p] : undefined;
+        if (borderStyleProp && cs.getPropertyValue(borderStyleProp) === "none") continue;
         const v = cs.getPropertyValue(p);
         if (!v) continue;
-        if (FO_SKIP_VALS.has(v) && !(isControl && FO_CONTROL_KEEP.has(p))) {
-          if (p !== "white-space" && p !== "letter-spacing" && p !== "line-height" && p !== "text-transform") continue;
+        if (!isSvgEl && Object.prototype.hasOwnProperty.call(FO_INHERITED, p)) {
+          if (!isUaTag) {
+            if (isRoot) {
+              if (FO_INHERITED[p] && v === FO_INHERITED[p]) continue;
+            } else if (parentCs && v === parentCs.getPropertyValue(p)) {
+              continue;
+            }
+          }
+        } else if (
+          Object.prototype.hasOwnProperty.call(FO_DEFAULTS, p) &&
+          v === FO_DEFAULTS[p] &&
+          !(isControl && FO_CONTROL_KEEP.has(p))
+        ) {
+          continue;
         }
-        if (!isSvgEl && p === "flex-shrink" && v === "1") continue;
-        if (!isSvgEl && p === "flex-grow" && v === "0") continue;
-        if (!isSvgEl && p === "opacity" && v === "1") continue;
+        if (p === "transform" || p === "rotate" || p === "scale" || p === "translate") hasTransform = true;
         css += `${p}:${v};`;
+      }
+      if (hasTransform && !isRoot) {
+        const origin = cs.getPropertyValue("transform-origin");
+        if (origin) css += `transform-origin:${origin};`;
       }
 
       if (isRoot) {
+        const rootPos = rootCs.position === "static" ? "static" : "relative";
         css +=
-          `position:static;margin:0;transform:none;opacity:1;visibility:visible;box-shadow:none;` +
+          `position:${rootPos};top:auto;right:auto;bottom:auto;left:auto;margin:0;` +
+          `transform:none;translate:none;rotate:none;scale:none;` +
+          `opacity:1;visibility:visible;box-shadow:${insetBoxShadow(rootCs.boxShadow)};` +
           `width:${cssW}px;height:${cssH}px;min-width:0;max-width:none;min-height:0;max-height:none;`;
         if (gradAttr) css += `background:${fullBleedBg};`;
       }
       if (css) clone.setAttribute("style", css);
-      if (orig.tagName === "svg" || orig.tagName === "SVG") {
+      if (isSvgRoot) {
         clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
       }
+      if (orig.tagName === "INPUT") {
+        if (orig.type === "checkbox" || orig.type === "radio") {
+          if (orig.checked) clone.setAttribute("checked", "");
+          else clone.removeAttribute("checked");
+        } else {
+          clone.setAttribute("value", orig.value);
+        }
+      } else if (orig.tagName === "TEXTAREA") {
+        clone.textContent = orig.value;
+      }
 
-      if (!isLeaf) {
+      if (!isLeaf && orig.tagName !== "TEXTAREA") {
         for (const ch of orig.childNodes) {
-          const c = cloneNodeWithStyles(ch, false, isSvgEl);
+          const c = cloneNodeWithStyles(ch, false, isSvgEl, cs);
           if (c) clone.appendChild(c);
         }
       }
@@ -504,7 +662,7 @@ export class TexturePool {
 
     let xhtml;
     try {
-      const cloned = cloneNodeWithStyles(el, true, false);
+      const cloned = cloneNodeWithStyles(el, true, false, null);
       if (!cloned) return;
       cloned.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
       xhtml = new XMLSerializer().serializeToString(cloned);

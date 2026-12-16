@@ -25,6 +25,7 @@ const frames = FRAMES.map((f, i) => {
   const el = document.createElement("article");
   el.className = "cs-frame";
   el.dataset.index = String(i);
+  el.dataset.glTransparent = "";
   el.setAttribute("aria-labelledby", `cs-title-${f.id}`);
   const stars = [1, 2, 3, 4, 5].map((n) =>
     `<label><input type="radio" name="cs-rate-${f.id}" value="${n}" /><span aria-hidden="true">★</span><span class="cs-sr">${n} of 5</span></label>`).join("");
