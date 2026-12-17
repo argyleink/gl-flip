@@ -49,6 +49,8 @@
 
 .cs-frame {
   position: absolute;
+  /* The slot owns the hit target. A returning print must not intercept it. */
+  pointer-events: none;
   inset: 0;
   display: flex;
   flex-direction: column;
@@ -160,6 +162,7 @@
   position: fixed;
   inset: 0;
   z-index: 700;
+  pointer-events: none;
   background: rgba(10, 10, 10, 0.62);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -167,12 +170,13 @@
   visibility: hidden;
   transition: opacity 0.28s ease, visibility 0s linear 0.28s;
 }
-.cs-backdrop.open { opacity: 1; visibility: visible; transition: opacity 0.28s ease; }
+.cs-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.28s ease; }
 
 .cs-loupe {
   position: fixed;
   inset: 0;
-  z-index: 800;
+  /* A settled print stays above frames still returning on the glass layer (900). */
+  z-index: 901;
   display: grid;
   place-items: center;
   /* Clears the sticky toolbar (it sits above the loupe) */
@@ -184,6 +188,8 @@
 
 .cs-frame.is-open {
   position: relative;
+  /* GlFlip reads the destination z-index on every reversal. */
+  z-index: 2;
   inset: auto;
   width: min(760px, 100%, (100dvh - var(--cs-top, 0px) - 230px) * 1.5);
   max-height: calc(100dvh - var(--cs-top, 0px) - 32px);
@@ -198,7 +204,6 @@
   /* Only used without WebGL, where the print is dragged with a CSS transform */
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.cs-frame.is-open .cs-hit { display: none; }
 .cs-frame.is-open .cs-photo { border-radius: 10px; cursor: grab; touch-action: none; }
 .cs-frame.is-open .cs-photo:active { cursor: grabbing; }
 .cs-frame.is-open .cs-num { font-size: 12px; left: 12px; bottom: 10px; }
