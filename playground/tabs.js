@@ -154,7 +154,7 @@ function render() {
   btnNew.style.order = "998";
   btnNew.disabled = tabs.length >= MAX_TABS;
   btnNew.setAttribute("aria-label", tabs.length >= MAX_TABS ? `New tab (limit of ${MAX_TABS} reached)` : "New tab");
-  for (const t of tabs) if (t.el.querySelector(".ts-close")) t.el.querySelector(".ts-close").disabled = tabs.length === 1;
+  for (const t of tabs) t.el.querySelector(".ts-close").disabled = tabs.length === 1;
   placeInk();
 }
 
@@ -201,9 +201,11 @@ function addTab() {
   if (tabs.length >= MAX_TABS) { say("Six tabs is the limit", " · close one first"); return; }
   const kind = NEXT[spawned++ % NEXT.length];
   // Built before the capture so it exists, but placed only by render()
+  // Built hidden so it takes no room until the capture is done
   const t = makeTab(kind);
-  t.el.style.order = "997";
+  t.el.hidden = true;
   commit(() => {
+    t.el.hidden = false;
     const i = tabs.indexOf(active) + 1;
     tabs = [...tabs.slice(0, i), t, ...tabs.slice(i)];
     active = t;
@@ -216,10 +218,12 @@ function closeTab(t) {
   if (!tabs.includes(t) || tabs.length === 1) return;
   const i = tabs.indexOf(t);
   const hadFocus = t.el.contains(document.activeElement);
-  t.el.classList.add("is-closing");
-  t.el.setAttribute("aria-hidden", "true");
-  t.el.inert = true;
   commit(() => {
+    // Inside the mutation: a zero-width box can't be captured, so it collapses
+    // only after its full-size rect is in the snapshot
+    t.el.classList.add("is-closing");
+    t.el.setAttribute("aria-hidden", "true");
+    t.el.inert = true;
     tabs = tabs.filter((x) => x !== t);
     if (active === t) active = tabs[Math.min(i, tabs.length - 1)];
   }, { closing: [t] });
@@ -243,6 +247,8 @@ function moveTab(t, to) {
   render();
   flip.play(sTabs, REFLOW);
   if (sInk) flip.play(sInk, { physics: "swoop", zIndex: 20 });
+  // Parking the focused tab can blur it; the next Shift+arrow needs it focused
+  if (!drag && document.activeElement !== t.el) t.el.focus({ preventScroll: true });
   return true;
 }
 
@@ -271,7 +277,6 @@ window.addEventListener("pointermove", (e) => {
     drag.t.el.classList.add("is-held");
     getSelection()?.removeAllRanges();
   }
-  e.preventDefault();
   const i = tabs.indexOf(drag.t);
   // Clamp to the strip so the tab can't be dragged off either end
   const lo = slotX(0) - drag.slot0;
@@ -289,6 +294,7 @@ function endDrag(e) {
   const { t, live } = drag;
   drag = null;
   if (!live) return;
+  if (resizedMidDrag) { resizedMidDrag = false; render(); }
   // Drop: measure where it is drawn, clear the offset, spring into the slot
   const s = flip.capture([t.el, ink]);
   t.el.style.translate = "";
@@ -306,7 +312,8 @@ window.addEventListener("click", (e) => {
   const close = e.target.closest(".ts-close");
   if (close) { const t = byEl.get(close.closest(".ts-tab")); if (t) closeTab(t); return; }
   const btn = e.target.closest("[data-ts]");
-  if (!btn || btn.disabled || !stage.contains(btn)) return;
+  // No stage.contains check: the + may be parked in the glass while it slides
+  if (!btn || btn.disabled) return;
   if (btn.dataset.ts === "new") addTab();
   else if (btn.dataset.ts === "rerun") { const t = tabs.find((x) => x.page.contains(btn)); if (t) rerun(t); }
 });
@@ -417,7 +424,9 @@ new IntersectionObserver((entries) => {
   if (entries[entries.length - 1].isIntersecting) timer = setInterval(tick, 250);
 }).observe(stage);
 
-new ResizeObserver(() => { if (!drag) render(); }).observe(strip);
+// A drag owns the layout until it drops; a resize meanwhile is applied then
+let resizedMidDrag = false;
+new ResizeObserver(() => { if (drag) resizedMidDrag = true; else render(); }).observe(strip);
 
 // --- Start -------------------------------------------------------------------------
 for (const kind of ["radio", "build", "notes"]) tabs.push(makeTab(kind));
