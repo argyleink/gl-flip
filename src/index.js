@@ -120,6 +120,11 @@ export class GlFlip {
     this._toDelete = [];
     this._ready = [];
     this._drawnSet = new Set();
+    // True from queuing a tick until the next task. See _coverNow().
+    this._afterTick = false;
+    this._coverQueued = false;
+    this._tickPort = new MessageChannel();
+    this._tickPort.port1.onmessage = () => { this._afterTick = false; };
 
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
@@ -344,7 +349,7 @@ export class GlFlip {
     track.parked = false;
     this._unhide(track);
     this.active.delete(el);
-    this._renderNow();
+    this._coverNow();
   }
 
   /** Homes settled (idle) parked tracks that match. Returns true if any moved. */
@@ -378,6 +383,25 @@ export class GlFlip {
   _hasMoving() {
     for (const t of this.active.values()) if (!t.idle) return true;
     return false;
+  }
+
+  /**
+   * Covers a change (newly hidden or homed elements) before the next paint.
+   * A tick that is already queued and has not run in this frame draws before
+   * that paint anyway, so drawing here too would only render the frame twice
+   * (once per staggered play() at 30ms apart, both landing in the same frame).
+   * Otherwise (loop asleep, or the same task that queued the tick, which may
+   * sit in a rAF callback so the tick is a frame away) draw once at the end of
+   * this task: still before its paint, but one draw for a batch of plays or
+   * for every element an author takes out of the canvas at once, not one each.
+   */
+  _coverNow() {
+    if ((this._rafId !== null && !this._afterTick) || this._coverQueued) return;
+    this._coverQueued = true;
+    queueMicrotask(() => {
+      this._coverQueued = false;
+      this._renderNow();
+    });
   }
 
   /** Redraws the glass layer right away (same task as a home, so no doubled frame). */
@@ -612,7 +636,7 @@ export class GlFlip {
         this._homeTrack(track, { keepFlying: true });
       }
     }
-    if (homedIdle) this._renderNow();
+    if (homedIdle) this._coverNow();
 
     for (const el of list) {
       const existing = this.active.get(el);
@@ -848,7 +872,7 @@ export class GlFlip {
     if (this.active.size > 0) {
       // Paint frame 0 synchronously so WebGL covers newly hidden DOM elements on the very same commit
       this._sleeping = false;
-      this._renderNow();
+      this._coverNow();
       this._wake();
     } else if (toCleanup.length > 0 && this.glass.isWebGL2) {
       this.glass.clear();
@@ -1188,6 +1212,15 @@ export class GlFlip {
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
     this._rafId = requestAnimationFrame((now) => this._tick(now));
+    this._markTickQueued();
+  }
+
+  // Until the next task, a queued tick may belong to the next frame: wake()
+  // or a tick can run inside a rAF callback, so _coverNow() keeps drawing.
+  _markTickQueued() {
+    if (this._afterTick) return;
+    this._afterTick = true;
+    this._tickPort.port2.postMessage(0);
   }
 
   /** Where a track's element really sits now: its slot when parked, else its own box. */
@@ -1409,6 +1442,7 @@ export class GlFlip {
     toDelete.length = 0;
     if (moving || scrolled || pendingUpload) {
       this._rafId = requestAnimationFrame((t) => this._tick(t));
+      this._markTickQueued();
     } else {
       this._rafId = null;
       this._sleeping = true;
@@ -1440,6 +1474,7 @@ export class GlFlip {
       window.visualViewport.removeEventListener("resize", this._onResizeHome);
     }
     clearTimeout(this._idleTimer);
+    this._tickPort.port1.close();
     this._mql.removeEventListener("change", this._onMqlChange);
     for (const track of [...this.active.values()]) this._finishTrack(track);
     this.active.clear();
