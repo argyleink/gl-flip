@@ -1,0 +1,129 @@
+/* Demo 19: Darkroom Notes. Each step is one card that changes height. The
+   card is styled by its own classes (dr-item / is-open), never by its list:
+   a resizing card is parked in the glass canvas and leaves the list mid-flight.
+   To let the engine keep the content at its own size while the frame resizes,
+   the card stays a plain solid box: opaque fill and border, one pixel radius,
+   no ::before / ::after or transforms on the card or its direct children. */
+
+/* On :root, not the stage: a parked card must still resolve them */
+:root {
+  --dr-head: 64px;
+  --dr-pad: clamp(14px, 3vw, 22px);
+}
+
+.dr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dr-actions .pill[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+
+.dr-stage {
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: clamp(16px, 4vw, 36px) clamp(12px, 4vw, 36px);
+}
+
+.dr-list {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 640px);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.dr-item {
+  display: block;
+  height: var(--dr-head);
+  overflow: clip;
+  border: 1px solid #dcdcdc;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  color: var(--ink);
+}
+.dr-item.is-open { height: auto; }
+
+.dr-h { margin: 0; font: inherit; }
+
+.dr-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: calc(var(--dr-head) - 2px);
+  padding: 0 var(--dr-pad);
+  border: 0;
+  border-radius: 17px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dr-head:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+
+.dr-num {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.dr-title { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+.dr-time {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plus that folds into a minus. Nested inside the header, so its pseudo
+   elements don't stop the card from keeping its content size */
+.dr-mark { position: relative; width: 14px; height: 14px; }
+.dr-mark::before, .dr-mark::after {
+  content: "";
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 2px;
+  background: currentColor;
+}
+.dr-mark::after { rotate: 90deg; }
+.dr-item.is-open .dr-mark::after { rotate: 0deg; }
+
+.dr-body {
+  display: grid;
+  gap: 16px;
+  padding: 0 var(--dr-pad) var(--dr-pad);
+  /* Indent to the title column */
+  padding-inline-start: calc(var(--dr-pad) + 32px);
+}
+.dr-body p { margin: 0; max-width: 52ch; color: var(--ink-muted); font-size: 14px; line-height: 1.55; }
+
+.dr-spec {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.dr-spec div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.dr-spec dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-subtle);
+}
+.dr-spec dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
+
+@media (max-width: 480px) {
+  .dr-body { padding-inline-start: var(--dr-pad); }
+  .dr-head { gap: 10px; }
+}

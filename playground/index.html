@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./director.css" />
   <link rel="stylesheet" href="./zoom.css" />
   <link rel="stylesheet" href="./rack.css" />
+  <link rel="stylesheet" href="./darkroom.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -832,6 +833,30 @@
       </div>
       <output class="surface-readout" id="wr-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 19: Accordion, one resizing card per step -->
+    <section aria-labelledby="dr-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">19 &middot; Accordion &amp; Content-Fit Resize</div>
+          <h2 id="dr-title">Darkroom Notes</h2>
+          <p class="subtitle">
+            Five steps, one card each. Open a step and its card grows in place while the cards below slide down; with One at
+            a time on, the open step folds away in the same flight. On the HTML-in-Canvas tier the text keeps its size while
+            the frame resizes around it. Click again mid-flight, or Walk through, and every card turns around where it is.
+          </p>
+        </div>
+        <div class="dr-actions">
+          <button type="button" class="pill" id="dr-one" aria-pressed="true">One at a time</button>
+          <button type="button" class="pill" id="dr-all">Expand all</button>
+          <button type="button" class="pill" id="dr-walk" aria-pressed="false">Walk through</button>
+        </div>
+      </div>
+
+      <div class="dr-stage">
+        <ol class="dr-list" id="dr-list" aria-label="Film development steps"></ol>
+      </div>
+      <output class="surface-readout" id="dr-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -845,5 +870,6 @@
   <script type="module" src="./director.js"></script>
   <script type="module" src="./zoom.js"></script>
   <script type="module" src="./rack.js"></script>
+  <script type="module" src="./darkroom.js"></script>
 </body>
 </html>
