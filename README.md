@@ -39,7 +39,6 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 03 | Dual-Pane Studio Showcase | elements flying between panes |
 | 04 | Swoop Trajectories & 3D Dialog Morph | `swoop` physics, content-changing morph |
 | 05 | Momentum Kanban & Corner-Snap PiP | `makeDraggable()` with grip handles |
-| 06 | Fixed Glass Scroll Casting | the fixed glass layer staying in sync with scroll |
 | 07 | Form Studies in Real 3D | 3D carousel on a native scroll container, custom shaders through `drive()` |
 | 08 | Form in Flight | `DrawableSurface`: a working form while it moves |
 | 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
