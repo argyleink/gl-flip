@@ -31,6 +31,45 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+// Springs with the same config share the costly part of the analytical step.
+// Keep only the last exact timestep. Positions and velocities stay per spring.
+const coefficients = new WeakMap();
+const MIX = { stiffness: 185, damping: 23, mass: 1 };
+const MAGNET = { stiffness: 210, damping: 18, mass: 1 };
+
+function coefficientsFor(config, k, c, m) {
+  const cached = coefficients.get(config);
+  // setConfig accepts partial changes and callers can mutate a config in place.
+  if (cached && cached.k === k && cached.c === c && cached.m === m) return cached;
+
+  const s = { k, c, m, dt: NaN, mode: 0, decay: 0, cos: 0, sin: 0 };
+  if (k === 0) {
+    s.cm = c / m;
+    s.mc = c > 0 ? m / c : 0;
+  } else {
+    const w0 = Math.sqrt(k / m);
+    const zeta = c / (2 * Math.sqrt(k * m));
+    if (zeta < 1 - 1e-5) {
+      s.mode = 1; // underdamped
+      s.zw = zeta * w0;
+      s.wd = w0 * Math.sqrt(1 - zeta * zeta);
+      s.invWd = 1 / s.wd;
+    } else if (zeta > 1 + 1e-5) {
+      const sqrtTerm = Math.sqrt(zeta * zeta - 1);
+      s.mode = 2; // overdamped
+      s.r1 = -w0 * (zeta - sqrtTerm);
+      s.r2 = -w0 * (zeta + sqrtTerm);
+      s.invDr = 1 / (s.r1 - s.r2);
+      s.e1 = s.e2 = 0;
+    } else {
+      s.mode = 3; // critically damped
+      s.w0 = w0;
+    }
+  }
+  if (typeof config === "object") coefficients.set(config, s);
+  return s;
+}
+
 export class Spring {
   constructor(initial = 0, config = PHYSICS_PRESETS.fluid) {
     this.value = initial;
@@ -39,39 +78,11 @@ export class Spring {
     this.stiffness = config.stiffness ?? 155;
     this.damping = config.damping ?? 17;
     this.mass = Math.max(0.05, config.mass ?? 1.0);
-    this._updateCoeffs();
+    this._updateCoeffs(config);
   }
 
-  _updateCoeffs() {
-    const k = Math.max(0, this.stiffness);
-    const c = Math.max(0, this.damping);
-    const m = this.mass;
-    this._k = k;
-    this._c = c;
-    if (k === 0) {
-      this._mode = 0; // pure damping
-      this._cm = c / m;
-      this._mc = c > 0 ? m / c : 0;
-      return;
-    }
-    const w0 = Math.sqrt(k / m);
-    const zeta = c / (2 * Math.sqrt(k * m));
-    this._w0 = w0;
-    this._zeta = zeta;
-    this._zw = zeta * w0;
-    if (zeta < 1 - 1e-5) {
-      this._mode = 1; // underdamped
-      this._wd = w0 * Math.sqrt(1 - zeta * zeta);
-      this._invWd = 1 / this._wd;
-    } else if (zeta > 1 + 1e-5) {
-      this._mode = 2; // overdamped
-      const sqrtTerm = Math.sqrt(zeta * zeta - 1);
-      this._r1 = -w0 * (zeta - sqrtTerm);
-      this._r2 = -w0 * (zeta + sqrtTerm);
-      this._invDr = 1 / (this._r1 - this._r2);
-    } else {
-      this._mode = 3; // critically damped
-    }
+  _updateCoeffs(config) {
+    this._coeffs = coefficientsFor(config, Math.max(0, this.stiffness), Math.max(0, this.damping), this.mass);
   }
 
   setConfig(config) {
@@ -92,7 +103,7 @@ export class Spring {
         changed = true;
       }
     }
-    if (changed) this._updateCoeffs();
+    if (changed) this._updateCoeffs(config);
   }
 
   retarget(newTarget, impulseVelocity = 0) {
@@ -117,45 +128,53 @@ export class Spring {
     const v0 = this.velocity;
     if (u0 === 0 && v0 === 0) return this.value;
 
-    const mode = this._mode;
-    if (mode === 0) {
-      if (this._c === 0) {
-        this.value += v0 * dt;
-      } else {
-        const decay = Math.exp(-this._cm * dt);
-        this.value += v0 * this._mc * (1 - decay);
-        this.velocity = v0 * decay;
-      }
-      return this.value;
-    }
-
+    const s = this._coeffs;
     let u;
     let v;
-    if (mode === 1) {
-      const wd = this._wd;
-      const zw = this._zw;
-      const decay = Math.exp(-zw * dt);
-      const angle = wd * dt;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      const b = (v0 + zw * u0) * this._invWd;
+    if (s.mode === 1) {
+      const { wd, zw } = s;
+      if (s.dt !== dt) {
+        s.dt = dt;
+        s.decay = Math.exp(-zw * dt);
+        s.cos = Math.cos(wd * dt);
+        s.sin = Math.sin(wd * dt);
+      }
+      const { decay, cos, sin } = s;
+      const b = (v0 + zw * u0) * s.invWd;
       u = decay * (u0 * cos + b * sin);
       v = decay * ((b * wd - u0 * zw) * cos - (u0 * wd + b * zw) * sin);
-    } else if (mode === 2) {
-      const r1 = this._r1;
-      const r2 = this._r2;
-      const c1 = (v0 - r2 * u0) * this._invDr;
+    } else if (s.mode === 2) {
+      const { r1, r2 } = s;
+      if (s.dt !== dt) {
+        s.dt = dt;
+        s.e1 = Math.exp(r1 * dt);
+        s.e2 = Math.exp(r2 * dt);
+      }
+      const c1 = (v0 - r2 * u0) * s.invDr;
       const c2 = u0 - c1;
-      const e1 = Math.exp(r1 * dt);
-      const e2 = Math.exp(r2 * dt);
-      u = c1 * e1 + c2 * e2;
-      v = c1 * r1 * e1 + c2 * r2 * e2;
-    } else {
-      const w0 = this._w0;
-      const decay = Math.exp(-w0 * dt);
+      u = c1 * s.e1 + c2 * s.e2;
+      v = c1 * r1 * s.e1 + c2 * r2 * s.e2;
+    } else if (s.mode === 3) {
+      const w0 = s.w0;
+      if (s.dt !== dt) {
+        s.dt = dt;
+        s.decay = Math.exp(-w0 * dt);
+      }
       const b = v0 + w0 * u0;
-      u = decay * (u0 + b * dt);
-      v = decay * (v0 - b * w0 * dt);
+      u = s.decay * (u0 + b * dt);
+      v = s.decay * (v0 - b * w0 * dt);
+    } else {
+      if (s.c === 0) {
+        this.value += v0 * dt;
+      } else {
+        if (s.dt !== dt) {
+          s.dt = dt;
+          s.decay = Math.exp(-s.cm * dt);
+        }
+        this.value += v0 * s.mc * (1 - s.decay);
+        this.velocity = v0 * s.decay;
+      }
+      return this.value;
     }
 
     this.value = this.target + u;
@@ -179,9 +198,9 @@ export class SpringRect {
     this.w = new Spring(rect.w, config.w || config);
     this.h = new Spring(rect.h, config.h || config);
     this.radius = new Spring(rect.radius ?? 0, config.w || config);
-    this.mix = new Spring(1, { stiffness: 185, damping: 23, mass: 1 });
-    this.magX = new Spring(0, { stiffness: 210, damping: 18, mass: 1 });
-    this.magY = new Spring(0, { stiffness: 210, damping: 18, mass: 1 });
+    this.mix = new Spring(1, MIX);
+    this.magX = new Spring(0, MAGNET);
+    this.magY = new Spring(0, MAGNET);
     // Smooth [0..1] shader effect envelope: starts at 0 for snap-free entry and decays to 0 before rest
     this.effect = 0;
     this._cur = { x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: Math.max(1, rect.h), radius: Math.max(0, rect.radius ?? 0) };
