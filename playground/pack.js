@@ -1,4 +1,4 @@
-// Demo 14: Pick & Pack. Each product's thumbnail is ONE element (an <li>) that
+// Demo 12: Pick & Pack. Each product's thumbnail is ONE element (an <li>) that
 // lives either in its shelf slot or in the bag. Adding, removing, opening the
 // bag and emptying it all move those same elements, so every click retargets
 // whatever is already in the air instead of spawning a copy.

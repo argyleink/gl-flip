@@ -1,4 +1,4 @@
-// Demo 10: drag-to-reorder setlist. While a row is dragged its neighbours make
+// Demo 9: drag-to-reorder setlist. While a row is dragged its neighbours make
 // room live: every slot change re-plays them with flip.transition(), so a row
 // already sliding one way gets retargeted mid-flight and keeps its velocity.
 // The sort underline is one shared element that flies between the sort buttons.

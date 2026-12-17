@@ -1,5 +1,5 @@
 /* ============================================================================
-   DEMO 7: Full-Bleed 3D Carousel
+   DEMO 6: Full-Bleed 3D Carousel
    Cards are real DOM (focus, a11y, raster source). While WebGL2 drives them they
    sit at opacity 0 under the glass layer; with reduced motion or no WebGL2 they
    render flat and translate-only.

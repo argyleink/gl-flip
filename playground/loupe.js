@@ -1,4 +1,4 @@
-// Demo 13: contact sheet -> loupe. One element per frame flies between its slot
+// Demo 11: contact sheet -> loupe. One element per frame flies between its slot
 // on the sheet and a fixed lightbox (a shared element, no clone), cross-fading
 // thumb -> print. In the loupe it is real HTML: rate it, write on it, then drag
 // it down (or flick it) to put it back. The rating rides home onto the thumb.

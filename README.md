@@ -39,18 +39,17 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 03 | Dual-Pane Studio Showcase | elements flying between panes |
 | 04 | Swoop Trajectories & 3D Dialog Morph | `swoop` physics, content-changing morph |
 | 05 | Momentum Kanban & Corner-Snap PiP | `makeDraggable()` with grip handles |
-| 06 | Fixed Glass Scroll Casting | the fixed glass layer staying in sync with scroll |
-| 07 | Form Studies in Real 3D | 3D carousel on a native scroll container, custom shaders through `drive()` |
-| 08 | Form in Flight | `DrawableSurface`: a working form while it moves |
-| 09 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
-| 10 | Setlist Shuffle | live drag-to-reorder (neighbours retargeted mid-flight), shared-element sort underline |
-| 11 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
-| 13 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
-| 14 | Pick & Pack | fly-to-bag: one element per product travels shelf ⇄ bag (no clones), the bag morphs from a packed chip stack to a list, every click retargets what is in the air; per-place classes keep parked elements looking right |
-| 15 | The Opera Game | Morphy's 1858 game, one element per piece: step, jump to any move (each piece takes one flight), captures fly to the captor's tray and back out when you scrub back, turning the board sends all 32 across at once; `data-gl-transparent` keeps glyph pieces unbacked in the raster tier |
-| 16 | Zoom Calendar | semantic zoom month ⇄ week ⇄ day with one element per plan and per weekday label (bars, time blocks, dots, rows are places, not copies), a shared tab underline, drag a week block to another day/time (quarter-hour snap, live time while held, overlaps slide into lanes); every tab/day/plan click retargets what is in the air |
-| 17 | [Director’s Cut](./playground/#directors-cut) | Switch four looping videos mid-flight with `DrawableSurface`. Drag a feed onto the program for picture in picture or select it from the menu. Each video keeps its own timecode. |
-| 18 | Word Rack | type to spell: one element per letter tile travels rack ⇄ word row, every keystroke (letters, Backspace, Shuffle) retargets tiles still in the air; a found word is filed as a chip that grows out of the word row's rect; keyboard first, works in both tiers |
+| 06 | Form Studies in Real 3D | 3D carousel on a native scroll container, custom shaders through `drive()` |
+| 07 | Form in Flight | `DrawableSurface`: a working form while it moves |
+| 08 | Keystroke Jelly | `DrawableSurface.kick()` on every keypress |
+| 09 | Setlist Shuffle | live drag-to-reorder (neighbours retargeted mid-flight), shared-element sort underline |
+| 10 | Notification Stack | collapsed deck to list and back mid-flight, new cards pushed in, swipe or fling to dismiss (released with your velocity), tap to expand, snooze to the bottom |
+| 11 | Contact Sheet | shared-element lightbox: a thumb flies into a live, editable print; drag or flick down to drop it back, arrows swap prints mid-flight |
+| 12 | Pick & Pack | fly-to-bag: one element per product travels shelf ⇄ bag (no clones), the bag morphs from a packed chip stack to a list, every click retargets what is in the air; per-place classes keep parked elements looking right |
+| 13 | The Opera Game | Morphy's 1858 game, one element per piece: step, jump to any move (each piece takes one flight), captures fly to the captor's tray and back out when you scrub back, turning the board sends all 32 across at once; `data-gl-transparent` keeps glyph pieces unbacked in the raster tier |
+| 14 | Zoom Calendar | semantic zoom month ⇄ week ⇄ day with one element per plan and per weekday label (bars, time blocks, dots, rows are places, not copies), a shared tab underline, drag a week block to another day/time (quarter-hour snap, live time while held, overlaps slide into lanes); every tab/day/plan click retargets what is in the air |
+| 15 | [Director’s Cut](./playground/#directors-cut) | Switch four looping videos mid-flight with `DrawableSurface`. Drag a feed onto the program for picture in picture or select it from the menu. Each video keeps its own timecode. |
+| 16 | Word Rack | type to spell: one element per letter tile travels rack ⇄ word row, every keystroke (letters, Backspace, Shuffle) retargets tiles still in the air; a found word is filed as a chip that grows out of the word row's rect; keyboard first, works in both tiers |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

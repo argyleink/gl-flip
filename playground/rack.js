@@ -1,4 +1,4 @@
-// Demo 18: Word Rack. Six letter tiles, each ONE <button> that lives either in
+// Demo 16: Word Rack. Six letter tiles, each ONE <button> that lives either in
 // its rack slot or in the word row. Typing, clicking, Backspace, Shuffle and
 // Enter all move those same elements, so a fast typist retargets tiles that
 // are still in the air. A found word is filed as a chip that grows out of the

@@ -676,28 +676,9 @@ main {
   .drag-handle { width: 44px; height: 44px; margin-right: -12px; }
 }
 
-/* ============================================================================
-   DEMO 6: Scroll-Synced Fixed Glass Casting
-   ============================================================================ */
-.scroll-arena {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  min-height: 460px;
-  align-items: start;
-}
-.scroll-slot {
-  background: #e9e9e9;
-  border-radius: var(--radius);
-  padding: 20px;
-  min-height: 190px;
-}
-.scroll-slot.offset-down { margin-top: 230px; }
-
 @media (max-width: 900px) {
   .bento-grid, .catalog-stage { grid-template-columns: repeat(2, 1fr); }
-  .air-split, .argyle-row, .kanban, .scroll-arena { grid-template-columns: 1fr; }
-  .scroll-slot.offset-down { margin-top: 0; }
+  .air-split, .argyle-row, .kanban { grid-template-columns: 1fr; }
 }
 
 /* Motion Blur Range Slider */

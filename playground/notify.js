@@ -1,4 +1,4 @@
-// Demo 11: notification stack. One list, two layouts: a collapsed deck (every
+// Demo 10: notification stack. One list, two layouts: a collapsed deck (every
 // card in the same grid cell, peeking out by depth) and an open list. Every
 // change is a plain DOM/class change wrapped in flip.transition(), so tapping
 // the deck mid-flight, pinging while it opens or throwing a card while the
