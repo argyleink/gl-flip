@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PHYSICS_PRESETS, Spring, SpringRect } from "../src/core/Physics.js";
+
+const start = { x: 20, y: 60, w: 50, h: 70, radius: 10 };
+const end = { x: -40, y: 200, w: 110, h: 40, radius: 999 };
+const axes = ["x", "y", "w", "h", "radius", "mix", "magX", "magY"];
+
+function close(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} vs ${expected}`);
+}
+
+test("one full step matches two half steps across presets and interruptions", () => {
+  for (const config of Object.values(PHYSICS_PRESETS)) {
+    const full = new SpringRect(start, config);
+    const half = new SpringRect(start, config);
+    for (const rect of [full, half]) {
+      rect.retarget(end, 20, -30);
+      rect.mix.snap(0);
+      rect.mix.retarget(1);
+      rect.magX.retarget(7);
+      rect.magY.retarget(-8);
+    }
+    for (const dt of [1 / 60, 1 / 120, 0.019, 0.033, 1 / 60]) {
+      full.step(dt);
+      half.step(dt / 2);
+      half.step(dt / 2);
+      for (const key of axes) {
+        close(full[key].value, half[key].value);
+        close(full[key].velocity, half[key].velocity);
+      }
+      if (dt === 0.019) {
+        full.retarget(start, -60, 10);
+        half.retarget(start, -60, 10);
+      }
+    }
+  }
+});
+
+test("a shared partial update preserves each spring's stiffness and mass", () => {
+  const configs = [{ stiffness: 4 }, { stiffness: 0 }, { stiffness: 12, mass: 2 }];
+  const springs = configs.map(config => new Spring(0, config));
+  const update = { damping: 4 };
+  for (const damping of [4, 12, 0]) {
+    update.damping = damping;
+    for (const spring of springs) spring.setConfig(update);
+    for (const [i, spring] of springs.entries()) {
+      const reference = new Spring(0, { ...configs[i], damping });
+      for (const s of [reference, spring]) {
+        s.snap(0);
+        s.retarget(30, 20);
+        s.step(1 / 60);
+      }
+      assert.equal(spring.value, reference.value);
+      assert.equal(spring.velocity, reference.velocity);
+    }
+  }
+});
+
+test("identical axes share phase calculations until the timestep changes", t => {
+  const config = { ...PHYSICS_PRESETS.fluid };
+  const cards = Array.from({ length: 12 }, () => new SpringRect(start, config));
+  const cos = t.mock.method(Math, "cos");
+  for (const card of cards) {
+    card.retarget(end);
+    card.step(1 / 60);
+  }
+  assert.equal(cos.mock.callCount(), 1);
+  for (const card of cards) card.step(1 / 120);
+  assert.equal(cos.mock.callCount(), 2);
+});
