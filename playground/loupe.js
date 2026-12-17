@@ -22,6 +22,10 @@ const frames = FRAMES.map((f, i) => {
   const slot = document.createElement("li");
   slot.className = "cs-slot";
   slot.dataset.id = f.id;
+  // Keep the focus target on the sheet. Moving a focused button out of the
+  // canvas can scroll its slot into view even after focus({ preventScroll: true }).
+  slot.innerHTML = `
+    <button type="button" class="cs-hit" aria-label="Open frame ${f.id}, ${f.title}"></button>`;
   const el = document.createElement("article");
   el.className = "cs-frame";
   el.dataset.index = String(i);
@@ -30,7 +34,6 @@ const frames = FRAMES.map((f, i) => {
   const stars = [1, 2, 3, 4, 5].map((n) =>
     `<label><input type="radio" name="cs-rate-${f.id}" value="${n}" /><span aria-hidden="true">★</span><span class="cs-sr">${n} of 5</span></label>`).join("");
   el.innerHTML = `
-    <button type="button" class="cs-hit" aria-label="Open frame ${f.id}, ${f.title}"></button>
     <div class="cs-photo plate-${i}" aria-hidden="true"><span class="cs-num">${f.id}</span><span class="cs-scrawl"></span></div>
     <div class="cs-cap">
       <strong id="cs-title-${f.id}">${f.title}</strong>
@@ -56,7 +59,7 @@ const frames = FRAMES.map((f, i) => {
 const slots = frames.map((el) => el.parentElement);
 
 let open = null; // the frame in the loupe
-const FX = { vertexEffect: "cloth", fragmentEffect: "glassSheen", contentChanged: true, zIndex: 850 };
+const FX = { vertexEffect: "cloth", fragmentEffect: "glassSheen", contentChanged: true };
 
 const say = (el, verb) => {
   const f = FRAMES[+el.dataset.index];
@@ -91,6 +94,7 @@ const toolbar = document.querySelector(".toolbar");
 function setBackdrop(on) {
   // The sticky toolbar stays on top: open the print below it
   if (on) loupe.style.setProperty("--cs-top", `${toolbar ? Math.max(0, Math.round(toolbar.getBoundingClientRect().bottom)) : 0}px`);
+  sheet.inert = on;
   backdrop.classList.toggle("open", on);
   loupe.classList.toggle("open", on);
   backdrop.style.opacity = "";
@@ -115,10 +119,14 @@ function closeFrame({ velocity = null } = {}) {
   if (!el) return;
   open = null;
   // Dropped by a drag: makeDraggable re-measures and flies it home with the flick
-  if (velocity) { toSheet(el); setBackdrop(false); }
-  else flip.transition(el, () => { toSheet(el); setBackdrop(false); }, FX);
+  if (velocity) {
+    // makeDraggable reads the print's z-index before calling onDrop.
+    flip.active.get(el).zIndex = 1;
+    toSheet(el);
+    setBackdrop(false);
+  } else flip.transition(el, () => { toSheet(el); setBackdrop(false); }, FX);
   // Focus lands on the frame you just put back (after stepping, not the first one)
-  el.querySelector(".cs-hit").focus({ preventScroll: true });
+  slots[+el.dataset.index].querySelector(".cs-hit").focus({ preventScroll: true });
   say(el, "Back on the sheet:");
 }
 
@@ -128,10 +136,9 @@ function step(dir) {
   openFrame(frames[i]);
 }
 
-// Listeners sit on each frame (not the sheet or loupe): a frame still settling
-// is parked inside the glass canvas, so its events never bubble through them.
-frames.forEach((el) => {
-  el.querySelector(".cs-hit").addEventListener("click", (e) => openFrame(el));
+// Keep print controls on the frame so they still work inside the glass canvas.
+frames.forEach((el, i) => {
+  slots[i].querySelector(".cs-hit").addEventListener("click", () => openFrame(el));
   el.querySelector(".cs-close").addEventListener("click", () => closeFrame());
   el.querySelectorAll(".cs-step").forEach((b) => b.addEventListener("click", () => step(+b.dataset.step)));
   el.querySelector(".cs-rate").addEventListener("change", () => { syncThumb(el); say(el, "Rated"); });
