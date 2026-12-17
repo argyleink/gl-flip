@@ -63,7 +63,7 @@ export class VelocityTracker {
   windowMs: number;
   reset(): void;
   add(x: number, y: number, time?: number): void;
-  getVelocity(): Velocity;
+  getVelocity(time?: number): Velocity;
 }
 
 type Elements = HTMLElement | readonly HTMLElement[];

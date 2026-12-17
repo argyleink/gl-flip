@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PHYSICS_PRESETS, Spring, SpringRect } from "../src/core/Physics.js";
+import { PHYSICS_PRESETS, Spring, SpringRect, VelocityTracker } from "../src/core/Physics.js";
 
 const start = { x: 20, y: 60, w: 50, h: 70, radius: 10 };
 const end = { x: -40, y: 200, w: 110, h: 40, radius: 999 };
@@ -9,6 +9,16 @@ const axes = ["x", "y", "w", "h", "radius", "mix", "magX", "magY"];
 function close(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} vs ${expected}`);
 }
+
+test("a pause before release cancels momentum without slowing a fresh flick", () => {
+  const tracker = new VelocityTracker(50);
+  tracker.add(0, 0, 100);
+  tracker.add(40, -20, 120);
+  const flick = { vx: 2000, vy: -1000 };
+  assert.deepEqual(tracker.getVelocity(), flick);
+  assert.deepEqual(tracker.getVelocity(130), flick);
+  assert.deepEqual(tracker.getVelocity(171), { vx: 0, vy: 0 });
+});
 
 test("one full step matches two half steps across presets and interruptions", () => {
   for (const config of Object.values(PHYSICS_PRESETS)) {

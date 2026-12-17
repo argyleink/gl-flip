@@ -319,10 +319,13 @@ export class VelocityTracker {
     }
   }
 
-  getVelocity() {
+  // A held pointer sends no moves. Check the release time without adding a
+  // stationary sample that would slow down a fresh flick.
+  getVelocity(time) {
     if (this.samples.length < 2) return { vx: 0, vy: 0 };
     const first = this.samples[0];
     const last = this.samples[this.samples.length - 1];
+    if (time !== undefined && time - last.time > this.windowMs) return { vx: 0, vy: 0 };
     const dt = (last.time - first.time) / 1000;
     if (dt < 0.001) return { vx: 0, vy: 0 };
     return {
