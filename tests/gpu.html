@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>GlFlip submission benchmark</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #959aa4 transparent }
+  ::-webkit-scrollbar { inline-size: 8px; block-size: 8px }
+  ::-webkit-scrollbar-track { background: transparent }
+  ::-webkit-scrollbar-thumb { background: #959aa4 }
+  body { margin: 0; font: 1rem system-ui; background: #ddd }
+  canvas { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none }
+  .card {
+    position: absolute; inline-size: 72px; block-size: 40px; padding: 0;
+    font: 600 1rem system-ui; color: white; border: 0; border-radius: 8px;
+  }
+  footer {
+    position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 901;
+    display: grid; gap: .5rem; background: white; padding: .75rem;
+    & :is(select, button) { font: inherit }
+  }
+</style>
+<footer>
+  <form>
+    <select name="mode" aria-label="Renderer">
+      <option value="stock">GlFlip WebGL2</option>
+      <option value="atlas">WebGL2 atlas</option>
+      <option value="gpu">WebGPU array</option>
+    </select>
+    <select name="n" aria-label="Cards">
+      <option>1</option><option selected>12</option><option>48</option><option>128</option><option>256</option>
+    </select>
+    <label><input type="checkbox" name="live">Refresh one texture per frame</label>
+    <button>Load</button>
+    <button id="run" type="button" disabled>Run 60 frames</button>
+  </form>
+  <output>Loading renderer…</output>
+</footer>
+<script type="module" src="./gpu.js"></script>
+</html>

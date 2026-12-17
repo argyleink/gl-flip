@@ -255,6 +255,8 @@ For `transition`, `attachMagnetic` and `makeDraggable`, GlFlip picks the best ti
   While parked and asleep it costs nothing. Going home costs about 0.04 ms per element.
 - **Fidelity check.** Parking moves an element out of its parent, so ancestor selectors, `:nth-child`, inherited custom properties, container queries and grid/flex sizing can change. Inherited text properties are copied, and the size is pinned. The first time an element parks, a single read compares key computed styles (background, color, font, `grid-template-columns`, offsets) against home. On any mismatch it falls back to Tier 2, and the verdict is cached.
 
+The [GPU submission experiment](./docs/gpu.md) compares the current renderer with a WebGL2 atlas and WebGPU instancing. The prototypes run only on the [benchmark page](./tests/gpu.html).
+
 ### Measured with flat snapshots (Chrome 158, 1440×900, 12 cards, real visible Chrome)
 
 | | HTML-in-Canvas | Rasterizer |
