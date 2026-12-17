@@ -2,7 +2,7 @@
    card is styled by its own classes (dr-item / is-open), never by its list:
    a resizing card is parked in the glass canvas and leaves the list mid-flight.
    To let the engine keep the content at its own size while the frame resizes,
-   the card stays a plain solid box: opaque fill and border, one pixel radius,
+   the card stays a plain solid box: opaque fill and border, one uniform px radius,
    no ::before / ::after or transforms on the card or its direct children. */
 
 /* On :root, not the stage: a parked card must still resolve them */
@@ -12,7 +12,9 @@
 }
 
 .dr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.dr-actions .pill[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+/* No background tween: these pills launch flights, and a colour transition
+   repaints the page under every flight frame */
+.dr-actions .pill { transition: border-color 0.15s; }
 
 .dr-stage {
   border-radius: var(--radius);
@@ -68,7 +70,7 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: var(--ink-subtle);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 .dr-title { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
@@ -119,7 +121,7 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--ink-subtle);
+  color: var(--ink-muted);
 }
 .dr-spec dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
 

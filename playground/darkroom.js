@@ -78,8 +78,10 @@ function render() {
     it.body.inert = !isOpen;
   }
   btnOne.setAttribute("aria-pressed", String(exclusive));
+  btnOne.classList.toggle("active", exclusive);
   btnAll.textContent = open.size === items.length ? "Collapse all" : "Expand all";
   btnWalk.setAttribute("aria-pressed", String(Boolean(walkTimer)));
+  btnWalk.classList.toggle("active", Boolean(walkTimer));
   btnWalk.textContent = walkTimer ? "Stop" : "Walk through";
 }
 
@@ -115,7 +117,7 @@ function total() {
 
 function report() {
   if (!open.size) return say("All steps closed");
-  const names = [...items].filter((it) => open.has(it)).map((it) => it.title);
+  const names = items.filter((it) => open.has(it)).map((it) => it.title);
   say(names.length === 1 ? `${names[0]} open` : `${names.length} steps open`, ` · ${total()} on the clock`);
 }
 
@@ -143,12 +145,12 @@ function walk() {
     if (i >= items.length) { stopWalk(); say("Walkthrough done", " · every flight retargeted the last"); return; }
     const it = items[i++];
     commit(() => { open = new Set([it]); });
-    report();
   };
   exclusive = true;
   walkTimer = setInterval(step, flip.reducedMotion ? 900 : 320);
   step();
   render();
+  say("Walking through", " · five steps"); // one announcement, not one per step
 }
 
 // Listeners live on each header, not the list: a card in flight is parked in
