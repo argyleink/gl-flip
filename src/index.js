@@ -399,6 +399,7 @@ export class GlFlip {
     if ((this._rafId !== null && !this._afterTick) || this._coverQueued) return;
     this._coverQueued = true;
     queueMicrotask(() => {
+      if (!this._coverQueued) return; // disposed meanwhile
       this._coverQueued = false;
       this._renderNow();
     });
@@ -1475,6 +1476,7 @@ export class GlFlip {
     }
     clearTimeout(this._idleTimer);
     this._tickPort.port1.close();
+    this._coverQueued = false;
     this._mql.removeEventListener("change", this._onMqlChange);
     for (const track of [...this.active.values()]) this._finishTrack(track);
     this.active.clear();
