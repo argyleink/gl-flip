@@ -185,7 +185,13 @@ window.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
   const tileEl = e.target.closest(".wr-tile");
   const t = tileEl && byEl.get(tileEl);
-  if (t) { word.includes(t) ? takeBack(t) : place(t); return; }
+  if (t) {
+    // Pointer picks leave Enter free to file the word. Keyboard users can
+    // still Tab to a tile and activate it with Enter or Space.
+    if (e.detail > 0) stage.focus({ preventScroll: true });
+    word.includes(t) ? takeBack(t) : place(t);
+    return;
+  }
   const btn = e.target.closest("[data-wr]");
   if (!btn || btn.disabled) return;
   if (btn.dataset.wr === "submit") submit();
@@ -201,7 +207,10 @@ window.addEventListener("keydown", (e) => {
   if (!stage.contains(t) && !byEl.has(t)) return;
   const k = e.key;
   let handled = true;
-  if (/^[a-z]$/i.test(k)) typeLetter(k.toUpperCase());
+  if (/^[a-z]$/i.test(k)) {
+    if (byEl.has(t)) stage.focus({ preventScroll: true });
+    typeLetter(k.toUpperCase());
+  }
   else if (k === "Backspace") word.length ? takeBack(word[word.length - 1]) : say("Nothing to take back");
   // Enter and Space on a focused tile keep their native click. Enter on the
   // Enter button lands here too: submit() runs once and preventDefault below

@@ -118,7 +118,7 @@ document.getElementById("btn-bento-shuffle").addEventListener("click", shuffleBe
 const isTypingTarget = (t) => t instanceof Element && Boolean(t.closest("input, textarea, select, button, [contenteditable]"));
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && !isTypingTarget(e.target)) {
+  if (!e.defaultPrevented && e.code === "Space" && !isTypingTarget(e.target)) {
     e.preventDefault();
     shuffleBento();
   }
@@ -254,7 +254,7 @@ sortBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (!focusedProd || isTypingTarget(e.target)) return;
+  if (e.defaultPrevented || !focusedProd || isTypingTarget(e.target)) return;
   const visible = prodEls.filter((p) => !p.classList.contains("hidden-item"));
   const idx = visible.indexOf(focusedProd);
   if (idx === -1) return;
@@ -409,11 +409,18 @@ const dragCards = [...document.querySelectorAll(".drag-card")];
 // Drags start on the handle only; the card body selects text and, on touch,
 // scrolls the page.
 dragCards.forEach((card) => {
+  const handle = card.querySelector(".drag-handle");
+  let startX, startY;
+  handle.addEventListener("pointerdown", (e) => {
+    startX = e.clientX;
+    startY = e.clientY;
+  });
   flip.makeDraggable(card, {
-    handle: ".drag-handle",
+    handle,
     vertexEffect: "cloth",
     fragmentEffect: "glassSheen",
     onDrop(el, { x, y, vx, vy }) {
+      if (Math.hypot(x - startX, y - startY) < 5) return; // a tap on the grip
       const px = x + vx * 0.14;
       const py = y + vy * 0.14;
       let targetCol = columns[0];

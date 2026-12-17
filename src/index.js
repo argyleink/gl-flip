@@ -1038,7 +1038,7 @@ export class GlFlip {
       offsetX = e.clientX - rect.x;
       offsetY = e.clientY - rect.y;
       tracker.reset();
-      tracker.add(e.clientX, e.clientY);
+      tracker.add(e.clientX, e.clientY, e.timeStamp);
       this._sleeping = false;
       this._renderNow();
       this._wake();
@@ -1047,7 +1047,7 @@ export class GlFlip {
     const onMove = (e) => {
       const track = this.active.get(el);
       if (!track || !track.dragging) return;
-      tracker.add(e.clientX, e.clientY);
+      tracker.add(e.clientX, e.clientY, e.timeStamp);
       track.spring.retarget({
         x: e.clientX - offsetX,
         y: e.clientY - offsetY,
@@ -1066,7 +1066,7 @@ export class GlFlip {
 
       const prevW = track.spring.w.target;
       const prevH = track.spring.h.target;
-      const { vx, vy } = tracker.getVelocity();
+      const { vx, vy } = tracker.getVelocity(e.timeStamp);
       // onDrop moves the element in the DOM: it has to be home for that
       const wasParked = track.parked;
       this._homeTrack(track, { keepFlying: true });
