@@ -1,0 +1,240 @@
+/* Demo 20: Tab Strip. Each tab is styled by its own classes (is-active,
+   is-compact, is-held), never by ancestor selectors: a tab parked in the
+   glass canvas mid-flight loses the strip's context. The tab width lives on
+   :root for the same reason. */
+
+:root { --ts-tab-w: 196px; }
+
+.ts-stage {
+  display: grid;
+  gap: 0;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 28px clamp(10px, 3vw, 32px) 24px;
+}
+
+.ts-window {
+  width: min(100%, 860px);
+  margin-inline: auto;
+  border-radius: 18px;
+  background: rgb(255, 255, 255);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06), 0 14px 40px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+.ts-chrome { background: rgb(222, 222, 222); padding-top: 8px; }
+
+.ts-strip {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 46px;
+  padding: 0 6px;
+}
+
+/* The tab: one look in every place, so a move never needs a fresh texture.
+   Solid rgb fill, opaque rgb border and a uniform px radius let a resize keep
+   its favicon and title crisp instead of stretching them. */
+.ts-tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: var(--ts-tab-w);
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border: 1px solid rgb(206, 206, 206);
+  border-radius: 10px;
+  background: rgb(236, 236, 236);
+  color: rgb(70, 70, 70);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+  touch-action: pan-y;
+  outline: none;
+}
+.ts-tab:hover { background: rgb(244, 244, 244); }
+.ts-tab.is-active { background: rgb(255, 255, 255); border-color: rgb(255, 255, 255); color: rgb(17, 17, 17); }
+.ts-tab:focus-visible { border-color: rgb(17, 17, 17); }
+.ts-tab.is-held { z-index: 5; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18); cursor: grabbing; }
+.ts-tab.is-closing { width: 0; padding: 0; border-width: 0; margin-right: -4px; }
+.ts-tab.is-compact { justify-content: center; padding: 0 4px; gap: 2px; }
+.ts-tab.is-compact .ts-title { display: none; }
+.ts-tab.is-compact:not(.is-active) .ts-close { display: none; }
+
+.ts-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.ts-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.ts-close svg { width: 12px; height: 12px; }
+.ts-close:hover { background: rgb(214, 214, 214); }
+.ts-close:disabled { opacity: 0.3; cursor: default; }
+
+/* Live favicons. All motion is on nested children, never on the tab's direct
+   children, so a resizing tab can still keep them as separate layers. */
+.ts-ico { flex: none; position: relative; display: block; width: 16px; height: 16px; }
+.ts-ico-eq { display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+.ts-ico-eq i { width: 3px; height: 14px; border-radius: 1px; background: rgb(17, 17, 17); transform-origin: bottom; animation: ts-eq 0.9s ease-in-out infinite alternate; }
+.ts-ico-eq i:nth-child(2) { animation-delay: -0.3s; animation-duration: 0.7s; }
+.ts-ico-eq i:nth-child(3) { animation-delay: -0.6s; animation-duration: 1.1s; }
+@keyframes ts-eq { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+
+.ts-ico-spin i { position: absolute; inset: 1px; border-radius: 50%; border: 2px solid rgb(200, 200, 200); border-top-color: rgb(17, 17, 17); animation: ts-spin 0.8s linear infinite; }
+@keyframes ts-spin { to { transform: rotate(1turn); } }
+.ts-tab.is-done .ts-ico-spin i { animation: none; border-color: rgb(17, 17, 17); background: rgb(17, 17, 17); }
+.ts-tab.is-done .ts-ico-spin i::after { content: ""; position: absolute; left: 3px; top: 1px; width: 3px; height: 6px; border: solid rgb(255, 255, 255); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+.ts-ico-doc i { position: absolute; left: 2px; right: 2px; height: 2px; border-radius: 1px; background: rgb(17, 17, 17); }
+.ts-ico-doc i:nth-child(1) { top: 3px; }
+.ts-ico-doc i:nth-child(2) { top: 7px; }
+.ts-ico-doc i:nth-child(3) { top: 11px; right: 6px; }
+
+.ts-ico-clock { border-radius: 50%; border: 2px solid rgb(17, 17, 17); }
+.ts-ico-clock i { position: absolute; left: 5px; bottom: 6px; width: 2px; border-radius: 1px; background: rgb(17, 17, 17); transform-origin: 50% 100%; }
+.ts-ico-clock i:nth-child(1) { height: 4px; transform: rotate(60deg); }
+.ts-ico-clock i:nth-child(2) { height: 5px; animation: ts-spin 6s steps(60) infinite; }
+
+.ts-ico-mail i { position: absolute; left: 1px; right: 1px; top: 3px; bottom: 3px; border: 2px solid rgb(17, 17, 17); border-radius: 2px; }
+.ts-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: -4px;
+  border-radius: 9px;
+  background: rgb(17, 17, 17);
+  color: rgb(255, 255, 255);
+  font-size: 11px;
+  font-weight: 700;
+}
+.ts-badge[hidden] { display: none; }
+
+/* The ink: one element, positioned by state, that flies between tabs */
+.ts-ink {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: rgb(17, 17, 17);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.ts-new {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 1px;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(222, 222, 222);
+  color: rgb(17, 17, 17);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ts-new:hover { background: rgb(208, 208, 208); }
+.ts-new:disabled { color: rgb(160, 160, 160); cursor: default; }
+.ts-new:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+.ts-addr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid rgb(232, 232, 232);
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.ts-addr i { flex: 1; height: 26px; border-radius: 13px; background: rgb(241, 241, 241); }
+
+/* Pages switch instantly, like a real browser: they never reload, so the radio
+   keeps playing and the build keeps building wherever its tab goes. */
+.ts-view { min-height: 236px; padding: 22px clamp(16px, 4vw, 34px) 26px; }
+.ts-page { display: grid; gap: 12px; align-content: start; }
+.ts-page[hidden] { display: none; }
+.ts-kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.ts-h { display: block; font-size: clamp(20px, 3vw, 26px); font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+.ts-h span { font-size: 13px; font-weight: 600; letter-spacing: 0; padding: 3px 8px; border-radius: 999px; background: var(--surface-alt); vertical-align: middle; }
+.ts-meta { font-size: 13px; color: var(--ink-muted); }
+.ts-meta b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.ts-live { display: inline-block; padding: 2px 7px; margin-right: 6px; border-radius: 4px; background: var(--ink); color: var(--surface); }
+
+.ts-eq { display: flex; align-items: flex-end; gap: 4px; height: 72px; }
+.ts-eq i { flex: 1; max-width: 14px; height: 100%; border-radius: 2px; background: var(--ink); transform-origin: bottom; animation: ts-eq 0.8s ease-in-out infinite alternate; }
+.ts-eq i:nth-child(3n) { animation-duration: 0.6s; animation-delay: -0.2s; }
+.ts-eq i:nth-child(3n + 1) { animation-duration: 1.05s; animation-delay: -0.5s; }
+.ts-eq i:nth-child(5n + 2) { animation-duration: 1.3s; animation-delay: -0.9s; }
+.ts-eq i:nth-child(4n) { animation-duration: 0.75s; animation-delay: -0.4s; }
+
+.ts-bar { height: 8px; border-radius: 4px; background: var(--surface-alt); overflow: hidden; }
+.ts-bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width 0.25s linear; }
+.ts-log { list-style: none; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-muted); min-height: 82px; }
+.ts-page .pill { justify-self: start; }
+
+.ts-text {
+  width: 100%;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.ts-text:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.ts-clocks { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.ts-clocks li { display: grid; gap: 4px; padding: 14px; border-radius: 14px; background: var(--bg); }
+.ts-clocks b { font-size: clamp(18px, 3.4vw, 30px); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.ts-clocks span { font-size: 12px; color: var(--ink-muted); }
+
+.ts-mail { list-style: none; display: grid; gap: 6px; min-height: 120px; align-content: start; }
+.ts-mail li { display: flex; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg); font-size: 14px; animation: ts-in 0.4s ease-out; }
+.ts-mail li b { min-width: 64px; }
+.ts-mail li span { color: var(--ink-muted); }
+@keyframes ts-in { from { opacity: 0; translate: 0 -6px; } }
+
+.ts-keys { margin-top: 14px; font-size: 12px; color: var(--ink-muted); text-align: center; }
+
+@media (max-width: 600px) {
+  .ts-stage { padding: 18px 8px; }
+  .ts-clocks { grid-template-columns: 1fr; gap: 6px; }
+  .ts-clocks li { grid-auto-flow: column; justify-content: space-between; align-items: baseline; padding: 10px 14px; }
+  .ts-addr span { display: none; }
+}
+@media (pointer: coarse) {
+  .ts-keys { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ts-ico-eq i, .ts-eq i, .ts-ico-spin i, .ts-ico-clock i { animation: none; }
+  .ts-eq i:nth-child(odd) { transform: scaleY(0.6); }
+  .ts-mail li { animation: none; }
+  .ts-bar i { transition: none; }
+}

@@ -51,6 +51,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 16 | Zoom Calendar | semantic zoom month ⇄ week ⇄ day with one element per plan and per weekday label (bars, time blocks, dots, rows are places, not copies), a shared tab underline, drag a week block to another day/time (quarter-hour snap, live time while held, overlaps slide into lanes); every tab/day/plan click retargets what is in the air |
 | 17 | [Director’s Cut](./playground/#directors-cut) | Switch four looping videos mid-flight with `DrawableSurface`. Drag a feed onto the program for picture in picture or select it from the menu. Each video keeps its own timecode. |
 | 18 | Word Rack | type to spell: one element per letter tile travels rack ⇄ word row, every keystroke (letters, Backspace, Shuffle) retargets tiles still in the air; a found word is filed as a chip that grows out of the word row's rect; keyboard first, works in both tiers |
+| 20 | Tab Strip | browser tabs with one element per tab and one shared ink bar: drag to reorder (neighbours spring aside and retarget mid-flight), open from the + button, close and the strip resizes around it; live favicons and pages (radio, build, clock, inbox badge) keep running through every move; full roving-tabindex keyboard with Shift+arrows to move |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

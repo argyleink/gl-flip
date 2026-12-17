@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./director.css" />
   <link rel="stylesheet" href="./zoom.css" />
   <link rel="stylesheet" href="./rack.css" />
+  <link rel="stylesheet" href="./tabs.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -832,6 +833,35 @@
       </div>
       <output class="surface-readout" id="wr-status" aria-live="polite"></output>
     </section>
+    <section aria-labelledby="ts-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">20 &middot; Shared Ink &amp; Reorderable Tabs</div>
+          <h2 id="ts-title">Tab Strip</h2>
+          <p class="subtitle">
+            A browser tab strip where every tab is one element and the active underline is one more. Drag a tab and its
+            neighbours spring out of the way, mid-flight if you keep going; open and close tabs and the rest resize around
+            them. The favicons and pages are live HTML the whole time: the radio keeps playing, the build keeps building and
+            mail keeps landing in a background tab while you rearrange the strip.
+          </p>
+        </div>
+      </div>
+
+      <div class="ts-stage" id="ts-stage">
+        <div class="ts-window">
+          <div class="ts-chrome">
+            <div class="ts-strip" id="ts-strip" role="tablist" aria-label="Open tabs">
+              <span class="ts-ink" id="ts-ink" aria-hidden="true"></span>
+              <button type="button" class="ts-new" id="ts-new" data-ts="new" aria-label="New tab">+</button>
+            </div>
+          </div>
+          <div class="ts-addr" aria-hidden="true"><i></i><span>gl-flip.netlify.app</span></div>
+          <div class="ts-view" id="ts-view"></div>
+        </div>
+        <p class="ts-keys">With a tab focused: &larr; &rarr; switch, Shift + &larr; &rarr; move it, Delete closes, N opens a new tab. Middle click closes too.</p>
+      </div>
+      <output class="surface-readout" id="ts-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -845,5 +875,6 @@
   <script type="module" src="./director.js"></script>
   <script type="module" src="./zoom.js"></script>
   <script type="module" src="./rack.js"></script>
+  <script type="module" src="./tabs.js"></script>
 </body>
 </html>
