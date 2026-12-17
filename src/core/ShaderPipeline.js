@@ -224,8 +224,9 @@ const preserve = `
 `;
 
 export class ShaderPipeline {
-  constructor(gl) {
+  constructor(gl, { singleTexture = false } = {}) {
     this.gl = gl;
+    this.singleTexture = singleTexture;
     this.goo = new Goo(this);
     this.cache = new Map();
     this.parallelExt = gl.getExtension("KHR_parallel_shader_compile");
@@ -463,7 +464,8 @@ export class ShaderPipeline {
     let entry = this.cache.get("goo");
     if (!entry) {
       entry = this._link("goo", gooSources);
-      this._finalizeEntry(entry);
+      // Goo always joins two different snapshots, even on a live surface.
+      this._finalizeEntry(entry, false);
       for (const name of ["uBoxA", "uBoxB", "uRadii", "uDistance"]) {
         entry.loc[name] = this.gl.getUniformLocation(entry.program, name);
       }
@@ -496,7 +498,7 @@ export class ShaderPipeline {
     return entry;
   }
 
-  _finalizeEntry(entry) {
+  _finalizeEntry(entry, singleTexture = this.singleTexture) {
     const gl = this.gl;
     if (!gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
       throw new Error(`GlFlip Shader Link Error:\n${gl.getProgramInfoLog(entry.program)}`);
@@ -525,7 +527,7 @@ export class ShaderPipeline {
     };
     // Bind immutable sampler units once on program link (avoids 2 uniform1i calls per draw)
     gl.useProgram(entry.program);
-    if (entry.loc.uTexFrom !== null) gl.uniform1i(entry.loc.uTexFrom, 0);
+    if (entry.loc.uTexFrom !== null) gl.uniform1i(entry.loc.uTexFrom, singleTexture ? 1 : 0);
     if (entry.loc.uTexTo !== null) gl.uniform1i(entry.loc.uTexTo, 1);
     // Per-program uniform shadow state for skipping redundant GL uniform writes
     entry.state = {
@@ -537,7 +539,7 @@ export class ShaderPipeline {
       radius: NaN,
       effect: NaN,
       opacity: NaN,
-      shadowOn: true, // initialize zero-shadow on first draw
+      shadow: null,
     };
     entry.ready = true;
   }

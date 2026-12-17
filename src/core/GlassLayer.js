@@ -10,6 +10,7 @@ import { Parking, supportsHtmlInCanvas } from "./Parking.js";
 
 let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
+const NO_SHADOW = { pad: 0, ox: 0, oy: 0, blur: 0, spread: 0, r: 0, g: 0, b: 0, a: 0 };
 // CSS px a parked element's hit box may trail its drawn quad (see _syncGeometryXYWH)
 const HIT_SLACK = 0.5;
 // While it moves, the hit box may trail the drawn quad by up to HIT_TRAIL px,
@@ -244,6 +245,8 @@ export class GlassLayer {
 
     let lastProg = null;
     let lastVao = null;
+    // Uploads and Goo can change the active unit between passes.
+    let activeUnit = null;
     let lastTex0 = null;
     let lastTex1 = null;
     let draws = 0;
@@ -296,7 +299,10 @@ export class GlassLayer {
         const fromSlot = item.texEntry.texFrom;
         const texFrom = fromSlot && fromSlot.w > 1 ? fromSlot.texture : item.texEntry.texTo.texture;
         if (texFrom !== lastTex0) {
-          gl.activeTexture(gl.TEXTURE0);
+          if (activeUnit !== 0) {
+            gl.activeTexture(gl.TEXTURE0);
+            activeUnit = 0;
+          }
           gl.bindTexture(gl.TEXTURE_2D, texFrom);
           lastTex0 = texFrom;
         }
@@ -304,7 +310,10 @@ export class GlassLayer {
 
       const texTo = item.texEntry.texTo.texture;
       if (texTo !== lastTex1) {
-        gl.activeTexture(gl.TEXTURE1);
+        if (activeUnit !== 1) {
+          gl.activeTexture(gl.TEXTURE1);
+          activeUnit = 1;
+        }
         gl.bindTexture(gl.TEXTURE_2D, texTo);
         lastTex1 = texTo;
       }
@@ -349,16 +358,19 @@ export class GlassLayer {
         st.opacity = opacity;
       }
 
-      if (sh && sh.a > 0.001) {
-        gl.uniform1f(loc.uShadowPad, sh.pad);
-        gl.uniform4f(loc.uShadowGeom, sh.ox, sh.oy, sh.blur, sh.spread);
-        gl.uniform4f(loc.uShadowColor, sh.r, sh.g, sh.b, sh.a);
-        st.shadowOn = true;
-      } else if (st.shadowOn) {
-        gl.uniform1f(loc.uShadowPad, 0);
-        gl.uniform4f(loc.uShadowGeom, 0, 0, 0, 0);
-        gl.uniform4f(loc.uShadowColor, 0, 0, 0, 0);
-        st.shadowOn = false;
+      // Neighboring cards often share the same computed shadow.
+      const shadow = sh && sh.a > 0.001 ? sh : NO_SHADOW;
+      const prev = st.shadow;
+      if (prev !== shadow) {
+        if (!prev || prev.pad !== shadow.pad) gl.uniform1f(loc.uShadowPad, shadow.pad);
+        if (!prev || prev.ox !== shadow.ox || prev.oy !== shadow.oy ||
+            prev.blur !== shadow.blur || prev.spread !== shadow.spread) {
+          gl.uniform4f(loc.uShadowGeom, shadow.ox, shadow.oy, shadow.blur, shadow.spread);
+        }
+        if (!prev || prev.r !== shadow.r || prev.g !== shadow.g || prev.b !== shadow.b || prev.a !== shadow.a) {
+          gl.uniform4f(loc.uShadowColor, shadow.r, shadow.g, shadow.b, shadow.a);
+        }
+        st.shadow = shadow;
       }
 
       gl.drawElements(gl.TRIANGLES, useQuad ? this.quadIndexCount : this.indexCount, gl.UNSIGNED_SHORT, 0);

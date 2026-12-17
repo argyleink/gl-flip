@@ -101,7 +101,8 @@ export class DrawableSurface {
 
   _initGl() {
     const gl = this.gl;
-    this.pipeline = new ShaderPipeline(gl);
+    // A live surface has no previous snapshot. Both samplers read unit 1.
+    this.pipeline = new ShaderPipeline(gl, { singleTexture: true });
     const verts = [];
     const idx = [];
     for (let y = 0; y <= SEGMENTS; y++) for (let x = 0; x <= SEGMENTS; x++) verts.push(x / SEGMENTS, y / SEGMENTS);
@@ -326,12 +327,8 @@ export class DrawableSurface {
     if (st.mix !== 1) { gl.uniform1f(loc.uMix, 1); st.mix = 1; }
     if (st.effect !== 1) { gl.uniform1f(loc.uEffect, 1); st.effect = 1; }
     if (st.opacity !== 1) { gl.uniform1f(loc.uOpacity, 1); st.opacity = 1; }
-    if (st.shadowOn) {
-      gl.uniform1f(loc.uShadowPad, 0);
-      gl.uniform4f(loc.uShadowGeom, 0, 0, 0, 0);
-      gl.uniform4f(loc.uShadowColor, 0, 0, 0, 0);
-      st.shadowOn = false;
-    }
+
+    gl.activeTexture(gl.TEXTURE1);
 
     for (const item of this.items.values()) {
       const { el, spring: s, tex } = item;
@@ -339,13 +336,7 @@ export class DrawableSurface {
         tex.valid = false;
         continue;
       }
-      gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tex.texture);
-      if (this.fragmentEffect === "dissolve" || this.fragmentEffect === "refraction") {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, tex.texture);
-        gl.activeTexture(gl.TEXTURE1);
-      }
       // requestPaint() advances the spring even when the HTML pixels haven't changed.
       // Without a change list, refresh every item as before.
       if (!tex.valid || !Array.isArray(changedElements) || changedElements.includes(el)) {
@@ -411,11 +402,12 @@ export class DrawableSurface {
     this._ro.disconnect();
     this._mql.removeEventListener("change", this._onMql);
     for (const item of this.items.values()) {
+      // The canvas can only clear geometry while it still owns the drawable.
+      if (this.canvas && item.el.parentElement === this.canvas) this.canvas.clearElementGeometry?.(item.el);
       item.el.classList.remove("gl-surface-item");
       item.el.removeAttribute("drawable");
       item.el.style.transform = "";
       if (this.canvas) this.stage.append(item.el);
-      if (this.canvas) this.canvas.clearElementGeometry?.(item.el);
       if (item.tex) this.gl.deleteTexture(item.tex.texture);
     }
     if (this.pipeline) this.pipeline.dispose();
