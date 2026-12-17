@@ -274,9 +274,9 @@ export class TexturePool {
       if (!upgrade) existing.noUpgrade = true;
       return existing;
     }
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver((records) => {
       this.markDirty(el);
-      this.onMutate?.(el);
+      this.onMutate?.(el, records);
     });
     mo.observe(el, {
       attributes: true,
@@ -366,7 +366,7 @@ export class TexturePool {
    * Only valid once the browser recorded one (the first canvas `paint` event
    * after the element was parked). Returns false if there is no snapshot yet.
    */
-  uploadParked(el) {
+  uploadParked(el, capacity = null) {
     const entry = this.register(el);
     entry.hic = true;
     entry.lastUsed = performance.now();
@@ -382,10 +382,12 @@ export class TexturePool {
     const h = Math.max(1, Math.ceil(size.height));
     // A resize uploads into a fresh texture and swaps only on success, so a
     // failed upload (no snapshot recorded yet) never blanks the cached one.
-    const resize = slot.w !== w || slot.h !== h;
+    const allocW = capacity ? Math.max(w, capacity.maxW) : w;
+    const allocH = capacity ? Math.max(h, capacity.maxH) : h;
+    const resize = slot.w !== allocW || slot.h !== allocH;
     const target = resize ? this._createSlot().texture : slot.texture;
     gl.bindTexture(gl.TEXTURE_2D, target);
-    if (resize) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (resize) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, allocW, allocH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     try {
       gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, el, { width: w, height: h });
     } catch {
@@ -395,7 +397,11 @@ export class TexturePool {
     if (resize) {
       gl.deleteTexture(slot.texture);
       slot.texture = target;
-      this._updateSlotBytes(slot, w, h);
+      this._updateSlotBytes(slot, allocW, allocH);
+    }
+    if (capacity) {
+      capacity.usedW = w;
+      capacity.usedH = h;
     }
     this.stats.hicUploads++;
     // A live paint snapshot supersedes any pending foreignObject upgrade of an older raster

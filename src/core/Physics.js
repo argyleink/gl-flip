@@ -268,7 +268,9 @@ export class SpringRect {
     c.y = this.y.value + this.magY.value;
     c.w = this.w.value > 1 ? this.w.value : 1;
     c.h = this.h.value > 1 ? this.h.value : 1;
-    c.radius = this.radius.value > 0 ? this.radius.value : 0;
+    // Resolve oversized CSS radii (e.g. 999px pills) against the current
+    // bounds. Clamping each endpoint first loses the radius at mid-flight.
+    c.radius = Math.max(0, Math.min(this.radius.value, c.w * 0.5, c.h * 0.5));
     return c;
   }
 

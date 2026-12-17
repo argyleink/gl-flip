@@ -1,13 +1,8 @@
 import { createGlFlip } from "../src/index.js";
 
-const flip = createGlFlip({
-  vertexEffect: "cloth",
-  fragmentEffect: "liquidGlass",
-  physics: "fluid",
-  motionBlur: 0.65,
-  debug: false,
-});
-// Shared with carousel.js: one controller per page keeps every demo on a single render loop
+// Leave the effects implicit until the toolbar changes them: cards can resize
+// without warping their contents, while translations still use cloth and glass.
+const flip = createGlFlip();
 export { flip };
 
 // --- Top Toolbar ---
@@ -104,7 +99,7 @@ bentoCards.forEach((card) => {
         card.classList.add("featured");
         featuredBento = card;
       }
-    });
+    }, { stagger: 0.12 });
   });
 });
 
@@ -230,7 +225,7 @@ document.querySelectorAll("#catalog-filters [data-filter]").forEach((btn) => {
         if (show) { el.style.left = ""; el.style.top = ""; }
         el.classList.toggle("hidden-item", !show);
       });
-    });
+    }, { contentFit: "stretch" });
     leaving.forEach((el) => settleThenHide(el));
   });
 });
@@ -429,9 +424,10 @@ dragCards.forEach((card) => {
         if (d < bestDist) { bestDist = d; targetCol = col; }
       }
       const siblings = dragCards.filter((c) => c !== el);
-      const snap = flip.capture(siblings);
+      const options = { physics: "snappy", vertexEffect: "jelly", fragmentEffect: "none" };
+      const snap = flip.capture(siblings, options);
       targetCol.appendChild(el);
-      flip.play(snap, { physics: "snappy", vertexEffect: "jelly", fragmentEffect: "none" });
+      flip.play(snap, options);
     },
   });
 });

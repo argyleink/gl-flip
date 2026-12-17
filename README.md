@@ -64,8 +64,8 @@ If your app resolves package imports, run `npm install /path/to/gl-flip` in your
 import { createGlFlip } from "./src/index.js";
 
 const flip = createGlFlip({
-  vertexEffect: "cloth",        // "cloth" | "jelly" | "goo" | "perspective3d" | "pageCurl" | "shatter" | "rubberBand" | "none"
-  fragmentEffect: "liquidGlass",// "liquidGlass" | "glassSheen" | "dissolve" | "refraction" | "holo" | "ripple" | "glitch" | "none"
+  // Leave effects unset for automatic resize preservation. Other moves
+  // still use the default cloth vertex and liquidGlass fragment effects.
   physics: "fluid",             // "fluid" | "snappy" | "bouncy" | "swoop" | "heavy" | "whip" | "debugSlow"
   motionBlur: 0.65,             // 0.0 to 2.5 directional velocity blur
   gooDistance: 24,              // edge gap in CSS px for vertexEffect: "goo"
@@ -131,7 +131,9 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `setDebug(bool)`, `setReducedMotionOverride(bool)` | HUD; force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
 
-Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`. Pass `contentChanged` to `capture()` too if you call the halves yourself.
+Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive` and the resize options below. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
+
+For vertex effects choose `cloth`, `jelly`, `goo`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand` or `none`. For fragment effects choose `liquidGlass`, `glassSheen`, `dissolve`, `refraction`, `holo`, `ripple`, `glitch` or `none`.
 
 `attachMagnetic` and `makeDraggable` default to `cloth` + `liquidGlass`, not the instance's effects, and do nothing without WebGL2 (a draggable element does not drag there).
 
@@ -140,6 +142,35 @@ Per-call `opts` for `transition()` / `play()`: `contentChanged`, `vertexEffect`,
 Named exports: `createGlFlip`, `GlFlip`, `DrawableSurface`, `supportsHtmlInCanvas`, `Parking`, `PHYSICS_PRESETS`, `VERTEX_PRESETS`, `FRAGMENT_PRESETS`, `VelocityTracker`.
 
 The rasterizer reads an optional `data-gl-grad="#111, #333"` attribute and paints that gradient as the element's background. An element with no background of its own is backed with white in the raster tier unless it carries `data-gl-transparent` (for glyphs or labels that sit on a patterned surface).
+
+### Resizing a card
+
+When a card widens, its text and icons can keep their proportions. On supported HTML-in-Canvas resizes, GlFlip draws the frame and children separately. The children stay inside the card while it parks in the shared canvas.
+
+```js
+const flip = createGlFlip();
+flip.transition(card, () => card.classList.toggle("expanded"), {
+  axisLead: 0.25, // move horizontally first
+  stagger: 0.1,   // spread child starts over 10% of the motion
+});
+```
+
+`createGlFlip()`, `transition()`, `capture()` and `play()` accept these resize options:
+
+- `contentFit: "preserve"` (default) tries separate layers for plain, solid cards with a uniform circular radius in CSS px. `"stretch"` scales the whole snapshot.
+- `radiusMode: "auto"` (default) keeps the authored uniform pixel radius and clamps it to half the current short side at draw time. `"endpoints"` interpolates the two already-clamped radii.
+
+`transition()`, `capture()` and `play()` also accept:
+
+- `children: true` (default) selects automatically. Pass a CSS selector like `".icon, .label"` to match direct children, or `false` to skip preservation.
+- `axisLead` ranges from `-0.6` (y first) to `0.6` (x first). Default `0` moves both axes together.
+- `stagger` spreads child start times over a fraction of the motion, from `0` (default) to `0.6`.
+
+Leave `vertexEffect` and `fragmentEffect` unset or set them to `"none"` for preservation. Explicitly requesting either effect, even a default like `"cloth"`, applies it to the whole card as one layer. `contentChanged`, `forceUpload`, `keepAlive`, unsupported layouts and the rasterizer also use one layer. A flat snapshot can still contain prepainted corners. The separate frame avoids that second mask on eligible cards.
+
+GlFlip inspects up to 96 descendant elements and promotes at most 32 layers per card. Transparent layout rows can split into smaller layers. A native field that changes aspect ratio needs new pixels while it resizes. A control crossing a rounded clip can also trigger an upload. Promoted cards return home at rest without waiting for `parkIdleMs`.
+
+[Why nested layers, and what to test](./docs/content-fit.md). Serve the repo root and open [the nine resize tests](./tests/resize.html) in a browser with nested HTML-in-Canvas support. Use `?stretch` to test the opt-out.
 
 ### Goo
 
@@ -215,7 +246,7 @@ For `transition`, `attachMagnetic` and `makeDraggable`, GlFlip picks the best ti
 - **Nothing is eager.** The canvas, GL context, shaders and mesh are created on first use. An element is parked only when a `transition`, `attachMagnetic` or `makeDraggable` actually moves it.
 - **Reused, not redone:** the GL context, shaders, mesh, textures, placeholder and measured geometry. The fidelity verdict is cached per element and class name. A texture is re-uploaded only when the snapshot changed (the canvas `paint` event lists changed elements, plus a MutationObserver/ResizeObserver mark). A warm re-upload of 12 cards costs about 0.5 ms in total.
 - **The element goes home only for a measured reason:**
-  - It has been settled for `parkIdleMs`.
+  - A promoted resize settled, or a flat snapshot stayed settled for `parkIdleMs`.
   - The page scrolls or resizes. A parked element is fixed in the canvas, so it would need a redraw every scroll frame.
   - The author mutates it, or the pointer or focus lands on page content it covers.
   - The WebGL context is lost.
@@ -224,7 +255,7 @@ For `transition`, `attachMagnetic` and `makeDraggable`, GlFlip picks the best ti
   While parked and asleep it costs nothing. Going home costs about 0.04 ms per element.
 - **Fidelity check.** Parking moves an element out of its parent, so ancestor selectors, `:nth-child`, inherited custom properties, container queries and grid/flex sizing can change. Inherited text properties are copied, and the size is pinned. The first time an element parks, a single read compares key computed styles (background, color, font, `grid-template-columns`, offsets) against home. On any mismatch it falls back to Tier 2, and the verdict is cached.
 
-### Measured (Chrome 158, 1440×900, 12 cards, real visible Chrome)
+### Measured with flat snapshots (Chrome 158, 1440×900, 12 cards, real visible Chrome)
 
 | | HTML-in-Canvas | Rasterizer |
 | :--- | :--- | :--- |
@@ -267,11 +298,12 @@ Preserved (via `moveBefore`, verified):
 - running CSS animations
 - media and iframe state
 - pointer capture during a drag
-- ResizeObserver: no notifications, because the size is pinned
+- ResizeObserver: no size change for the pinned root
 
 Not faithful while parked:
 - `element.parentElement`, `querySelectorAll` on the old parent, and `:has()`/descendant selectors from former ancestors. For example, a parent's `:focus-within` outline turns off while parked.
 - Author MutationObservers on the parent see the `childList` move and the move home.
+- A field that resizes inside a preserved card can trigger its own ResizeObserver.
 - Ghosts are siblings for one frame (inert and unfocusable, but visible to `childList` observers).
 - `display: contents` and table-part elements are not parked; they use Tier 2.
 
@@ -285,6 +317,8 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 | :--- | :--- |
 | `src/index.js` | Public `GlFlip` controller (`capture`, `play`, `transition`, `attachMagnetic`, `makeDraggable`, `drive`), offscreen/stationary culling, scroll-delta sync, and `prefers-reduced-motion` handling. |
 | `src/core/GlassLayer.js` | Strict singleton fixed full-screen WebGL2 `<canvas>` (`z-index: 900`), premultiplied alpha blending, shared 28×28 subdivided mesh, z-index draw sorting, and `webglcontextlost` recovery. |
+| `src/core/ContentFit.js` | Match child geometry across layouts, choose layers and resolve axis timing. |
+| `src/core/Promotion.js` | Manage nested drawables, texture updates, clipping, hit testing and restoration. |
 | `src/core/TexturePool.js` | LRU VRAM cache (128 MB budget), persistent scratch `<canvas>`, reusable copy FBO, `texSubImage2D` storage reuse, `Range`-accurate text layout, and per-element observer cleanup. |
 | `src/core/Goo.js` | Rounded edge distance checks and WebGL bridges between goo tracks. |
 | `src/core/ShaderPipeline.js` | Composable GLSL ES 3.00 shader builder with analytical SDF rounded-box masking, 9-tap directional motion blur, `KHR_parallel_shader_compile` async linking, and idle pre-warming. |
