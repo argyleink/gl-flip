@@ -1,4 +1,4 @@
-/* Demo 18: Word Rack. Letter tiles travel between a rack and a word row. The
+/* Demo 16: Word Rack. Letter tiles travel between a rack and a word row. The
    same <button> is styled by its own per-place class (at-rack / at-word),
    never by ancestor selectors: a parked tile sits in the glass canvas and
    loses its container's context mid-flight. */

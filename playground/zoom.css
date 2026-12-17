@@ -1,4 +1,4 @@
-/* Demo 16: Zoom Calendar. One element per plan and per weekday label, styled by
+/* Demo 14: Zoom Calendar. One element per plan and per weekday label, styled by
    the place it currently lives (at-month / at-week / at-dot / at-row), never by
    an ancestor: mid-flight an element is drawn on the glass layer, outside its
    container. */

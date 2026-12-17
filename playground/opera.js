@@ -1,4 +1,4 @@
-// Demo 15: The Opera Game. Every piece is ONE element for the whole game. A
+// Demo 13: The Opera Game. Every piece is ONE element for the whole game. A
 // step, a jump of twenty plies or turning the board round moves those same
 // elements, so a piece already in the air retargets from where it is drawn.
 // Captured pieces leave the board for their captor's tray and come back out of

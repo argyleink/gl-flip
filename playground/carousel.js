@@ -1,5 +1,5 @@
 /**
- * DEMO 7: Full-bleed 3D carousel.
+ * DEMO 6: Full-bleed 3D carousel.
  *
  * Every card is real DOM (focus, a11y, hit-testing, raster source). With WebGL2 each card is
  * handed to the glass layer through `flip.drive()` and bent per-vertex by the custom `c3d`

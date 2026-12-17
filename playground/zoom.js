@@ -1,4 +1,4 @@
-// Demo 16: Zoom Calendar. One week of plans seen at three zoom levels. Every
+// Demo 14: Zoom Calendar. One week of plans seen at three zoom levels. Every
 // plan is ONE <button> and every weekday label is ONE element for the whole
 // demo: month, week and day only change which container they sit in, so a
 // zoom is a single FLIP of the same elements and a click mid-flight turns

@@ -483,7 +483,7 @@ pipHandle.addEventListener("keydown", (e) => {
   pipHandle.focus({ preventScroll: true });
 });
 
-// Demos 07–09: load ahead of scrolling or on a direct jump by link or keyboard.
+// Demos 06–08: load ahead of scrolling or on a direct jump by link or keyboard.
 function loadNearViewport(selector, load) {
   const sections = document.querySelectorAll(selector);
   // Buttons have no value to read back if pressed before their handlers load.
