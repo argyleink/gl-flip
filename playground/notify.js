@@ -189,6 +189,7 @@ function ping() {
     if (oldest) throwOut(oldest, 1);
     el.classList.remove("is-entering");
     cards.unshift(el);
+    if (!open) expanded = null;
     layout();
   }, { ...(oldest ? THROW : MOVE), physics: "bouncy" });
   say(oldest ? `new · ${oldest.dataset.title} made room` : "new", data.title);

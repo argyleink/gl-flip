@@ -411,7 +411,11 @@ window.addEventListener("pointermove", (e) => {
   ghost.textContent = `${DAYS[to]} ${fmt(start)}`;
   ghost.hidden = false;
 });
-const hideGhost = (e) => { if (e.pointerId === press.id) ghost.hidden = true; };
+const hideGhost = (e) => {
+  if (e.pointerId !== press.id) return;
+  press.id = null; // Keep el and moved to suppress the click after a drag.
+  ghost.hidden = true;
+};
 window.addEventListener("pointerup", hideGhost);
 window.addEventListener("pointercancel", hideGhost);
 

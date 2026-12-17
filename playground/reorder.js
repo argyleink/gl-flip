@@ -43,8 +43,10 @@ const rows = SONGS.map((song, i) => {
 let seq = [...rows]; // current visual order
 let custom = [...rows]; // the order you arranged by hand
 let sortKey = "custom";
+let lastMoved = null;
 
 const announce = (row) => {
+  lastMoved = row;
   const b = document.createElement("b");
   b.textContent = row.dataset.title;
   status.replaceChildren(b, ` · ${seq.indexOf(row) + 1} of ${seq.length}`);
@@ -80,6 +82,7 @@ sortBtns.forEach((btn) => {
     setSort(btn.dataset.sort);
     // Toolbar physics: click sorts in quick succession to bend rows mid-flight
     applySeq(SORTS[sortKey]());
+    if (lastMoved) announce(lastMoved);
   });
 });
 
