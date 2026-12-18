@@ -89,11 +89,13 @@ function render({ hold = null } = {}) {
     t.root.classList.toggle("is-hover", gap !== -1);
     t.count.textContent = `${list.length}/${CAP}`;
     t.root.classList.toggle("is-full", list.length >= CAP);
-    t.top.setAttribute("aria-label", `Table ${t.i + 1}, ${list.length} of ${CAP} seated${picked ? `, seat ${picked.name} here` : ""}`);
+    const full = list.length >= CAP;
+    t.top.setAttribute("aria-label", `Table ${t.i + 1}, ${list.length} of ${CAP} seated${
+      picked && picked.at !== t.i ? (full ? `, swap ${picked.name} in` : `, seat ${picked.name} here`) : ""}`);
   }
   lobbyEmpty.hidden = guests.some((g) => g.at === -1);
   for (const g of guests) {
-    g.el.className = `sp-guest p-${g.party.id}${g === picked ? " is-picked" : ""}`;
+    g.el.className = `sp-guest p-${g.party.id}${g === picked ? " is-picked" : ""}${g.el === held ? " is-held" : ""}`;
     g.el.setAttribute("aria-pressed", String(g === picked));
     g.el.setAttribute("aria-label", `${g.name} ${g.party.name}, ${where(g.at)}`);
   }
@@ -162,9 +164,9 @@ function move(g, t, near = null, { skip = null } = {}) {
 function swap(a, b, { skip = null } = {}) {
   if (a === b) return;
   if (a.at === b.at) {
-    // Same table: trade places round the ring
+    // Same table (or both in the lobby): trade places
     commit(() => { [a.order, b.order] = [b.order, a.order]; picked = null; }, { skip });
-    say(`${a.name} and ${b.name} trade seats`);
+    say(`${a.name} and ${b.name} trade ${a.at === -1 ? "places in the lobby" : "seats"}`);
     return;
   }
   commit(() => {
@@ -208,11 +210,20 @@ function seatByParty() {
   say("Seated by party", " · nobody sits apart from their own");
 }
 
+function shuffled(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 function shuffle() {
-  const seats = [...tables.flatMap((t) => Array(CAP).fill(t.i))].sort(() => Math.random() - 0.5);
+  const seats = shuffled(tables.flatMap((t) => Array(CAP).fill(t.i)));
   commit(() => {
     picked = null;
-    [...guests].sort(() => Math.random() - 0.5).forEach((g, k) => { g.at = seats[k]; g.order = nextOrder(); });
+    shuffled(guests).forEach((g, k) => { g.at = seats[k]; g.order = nextOrder(); });
   });
   say("Shuffled", ` · ${guests.length} guests, ${tables.length * CAP} seats`);
 }
@@ -223,21 +234,22 @@ function allUp() {
   say("Everyone up", " · the room is empty");
 }
 
-// Taps with WebGL2 arrive through makeDraggable's onDrop (a grabbed guest is
-// parked in the glass canvas, so its click never reaches the page). Keyboard
-// clicks (detail 0) and the no-WebGL tier come through here. Bound on the
-// window: a parked guest's events bubble canvas -> body, not through a table.
+// Taps with WebGL2 arrive through makeDraggable's onDrop: a grabbed guest is
+// parked in the glass canvas, so a click on it does not come from the seat
+// it was in. Keyboard clicks (detail 0) and the no-WebGL tier come through
+// here. Bound on the window: a parked guest's events bubble canvas -> body,
+// never through a table.
 const dragOn = () => flip.glass.isWebGL2;
 window.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
   const gEl = e.target.closest(".sp-guest");
   const g = gEl && byEl.get(gEl);
   if (g) {
-    if (e.detail === 0 || (!dragOn() && performance.now() > quietUntil)) pick(g);
+    if (e.detail === 0 || (!dragOn() && !(g.el === quiet.el && performance.now() < quiet.until))) pick(g);
     return;
   }
   const top = e.target.closest(".sp-top");
-  if (top && stage.contains(top)) {
+  if (top) {
     const t = tables.find((x) => x.top === top);
     if (picked) move(picked, t.i);
     else say(`Table ${t.i + 1}`, ` · ${seated(t.i).map((x) => x.name).join(", ") || "nobody yet"}`);
@@ -245,6 +257,7 @@ window.addEventListener("click", (e) => {
   }
   if (e.target.closest("#sp-lobby-zone")) {
     if (picked) move(picked, -1);
+    else if (e.target.closest(".sp-lobby-btn")) say("Lobby", ` · ${seated(-1).map((x) => x.name).join(", ") || "nobody waiting"}`);
     return;
   }
   const btn = e.target.closest("[data-sp]");
@@ -254,24 +267,16 @@ window.addEventListener("click", (e) => {
   else if (btn.dataset.sp === "up") allUp();
 });
 
-// Nearest drop zone to where the guest was thrown (a little ahead along the flick)
-function zoneAt(x, y, strict = false) {
+// The drop zone (table ring or lobby) under a point, or null
+function zoneAt(x, y) {
   const zones = [
     ...tables.map((t) => ({ t: t.i, r: t.ring.getBoundingClientRect() })),
     { t: -1, r: document.getElementById("sp-lobby-zone").getBoundingClientRect() },
   ];
-  const hit = zones.find(({ r }) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
-  if (hit) return hit.t;
-  if (strict) return null;
-  let best = null, dist = Infinity;
-  for (const z of zones) {
-    const d = Math.hypot(x - (z.r.left + z.r.width / 2), y - (z.r.top + z.r.height / 2));
-    if (d < dist) { dist = d; best = z.t; }
-  }
-  return best;
+  return zones.find(({ r }) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)?.t ?? null;
 }
 
-let quietUntil = 0; // swallow the click a no-WebGL drag ends with
+const quiet = { el: null, until: 0 }; // swallow the click a no-WebGL drag ends with
 let held = null; // the guest a no-WebGL drag is moving with CSS translate
 
 // While a guest is dragged over a table with room, that table opens a seat at
@@ -279,7 +284,7 @@ let held = null; // the guest a no-WebGL drag is moving with CSS translate
 // guests move (snappy); the held guest stays with the pointer.
 function hover(g, x, y) {
   let next = null;
-  const t = zoneAt(x, y, true);
+  const t = zoneAt(x, y);
   if (t != null && t !== -1 && t !== g.at && seated(t).length < CAP) {
     const r = tables[t].ring.getBoundingClientRect();
     const n = seated(t).length + 1;
@@ -305,7 +310,7 @@ function endHover() {
   flip.play(snap, SLIDE);
 }
 
-function dropAt(g, el, x, y, vx, vy, skip) {
+function dropAt(g, x, y, vx, vy, skip) {
   const px = x + vx * 0.12, py = y + vy * 0.12;
   // Dropped onto another guest: swap with them
   const onto = guests.find((o) => {
@@ -314,14 +319,22 @@ function dropAt(g, el, x, y, vx, vy, skip) {
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   });
   if (onto) { swap(g, onto, { skip }); return; }
-  const t = zoneAt(px, py);
-  if (t === g.at) { commit(() => { picked = null; }, { skip }); return; }
+  // The table that opened a seat wins; else wherever the flick points; else
+  // wherever it was let go. Let go over nothing and the guest goes back.
+  const t = preview && preview.g === g ? preview.t : zoneAt(px, py) ?? zoneAt(x, y);
+  if (t == null || t === g.at) { commit(() => { picked = null; }, { skip }); return; }
   move(g, t, { x, y }, { skip });
 }
 
 for (const g of guests) {
   let down = null;
-  g.el.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+  let cancelled = false;
+  g.el.addEventListener("pointerdown", (e) => {
+    cancelled = false;
+    down = e.pointerType === "mouse" && e.button !== 0 ? null : { x: e.clientX, y: e.clientY };
+  });
+  // The engine ends a drag on pointercancel with the same onDrop: undo instead
+  g.el.addEventListener("pointercancel", () => { if (down) cancelled = true; });
   // Pointer capture keeps moves on the guest even while it is parked
   g.el.addEventListener("pointermove", (e) => {
     if (!down || !dragOn() || Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return;
@@ -334,7 +347,8 @@ for (const g of guests) {
       const start = down;
       down = null;
       if (!start || Math.hypot(x - start.x, y - start.y) < 6) { endHover(); pick(g); return; }
-      dropAt(g, el, x, y, vx, vy, el);
+      if (cancelled) { cancelled = false; commit(() => { picked = null; }, { skip: el }); return; }
+      dropAt(g, x, y, vx, vy, el);
     },
   });
   // No WebGL: makeDraggable is off, so the guest follows the finger in CSS
@@ -358,9 +372,10 @@ for (const g of guests) {
       g.el.removeEventListener("pointercancel", onUp);
       if (!moved) return;
       // The click that follows a drag must not also pick the guest
-      quietUntil = performance.now() + 400;
+      quiet.el = g.el;
+      quiet.until = performance.now() + 400;
       if (u.type === "pointercancel") { commit(() => {}); return; }
-      dropAt(g, g.el, u.clientX, u.clientY, 0, 0, null);
+      dropAt(g, u.clientX, u.clientY, 0, 0, null);
     };
     g.el.addEventListener("pointermove", onMove);
     g.el.addEventListener("pointerup", onUp);
@@ -371,13 +386,13 @@ for (const g of guests) {
 // Capture phase, so the playground's page shortcuts (Space shuffles the bento)
 // never act behind the plan while a guest has focus.
 window.addEventListener("keydown", (e) => {
+  if (!(e.target instanceof Element) || e.ctrlKey || e.metaKey || e.altKey) return;
   const g = byEl.get(e.target);
-  if (!g || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   let handled = true;
-  if (/^[1-3]$/.test(k)) move(g, Number(k) - 1);
-  else if (k === "0" || k === "l" || k === "L") move(g, -1);
-  else if (k === "Escape" && picked) { picked = null; render(); say("Pick cleared"); }
+  if (k === "Escape" && picked && (g || stage.contains(e.target))) { picked = null; render(); say("Pick cleared"); }
+  else if (g && /^[1-3]$/.test(k)) move(g, Number(k) - 1);
+  else if (g && k === "0") move(g, -1);
   else handled = false;
   if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);

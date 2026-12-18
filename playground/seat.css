@@ -48,7 +48,7 @@
 }
 .sp-top b { font-size: clamp(11px, 2.6vw, 15px); font-weight: 600; letter-spacing: -0.02em; }
 .sp-top .sp-count { font: 11px/1 ui-monospace, monospace; color: var(--ink-muted); }
-.sp-stage.has-pick .sp-table:not(.is-full) .sp-top { box-shadow: var(--shadow), inset 0 0 0 2px var(--ink); }
+.sp-stage.has-pick .sp-top { box-shadow: var(--shadow), inset 0 0 0 2px var(--ink); }
 .sp-table.is-full .sp-count { color: var(--ink); font-weight: 700; }
 .sp-top:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
@@ -97,6 +97,17 @@
 }
 .sp-stage.has-pick .sp-lobby-zone { border-color: var(--ink); cursor: pointer; }
 .sp-lobby-head { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+.sp-lobby-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: inherit;
+}
+.sp-lobby-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
 .sp-lobby-head span { font-size: 11px; color: var(--ink-muted); }
 .sp-lobby { display: flex; flex-wrap: wrap; gap: 8px; min-height: var(--sp-guest); }
 /* Over the empty guest row, so the zone keeps its height when everyone sits */
@@ -139,7 +150,18 @@
   .sp-top b { font-size: 17px; }
   .sp-word { display: none; }
   .sp-tables { gap: 6px; }
-  .sp-lobby-head span { display: none; }
+  .sp-lobby-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: inherit;
+}
+.sp-lobby-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+.sp-lobby-head span { display: none; }
 }
 @media (pointer: coarse) {
   .sp-keys { display: none; }

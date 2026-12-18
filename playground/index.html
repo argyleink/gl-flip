@@ -825,7 +825,7 @@
         </div>
       </div>
 
-      <div class="sp-stage" id="sp-stage">
+      <div class="sp-stage" id="sp-stage" role="group" aria-label="Seating plan: three tables and a lobby" aria-describedby="sp-keys">
         <div class="sp-tables">
           <div class="sp-table">
             <div class="sp-ring">
@@ -844,14 +844,14 @@
           </div>
         </div>
         <div class="sp-lobby-zone" id="sp-lobby-zone">
-          <div class="sp-lobby-head"><b>Lobby</b><span>tap here to send a picked guest back</span></div>
+          <div class="sp-lobby-head"><button type="button" class="sp-lobby-btn" id="sp-lobby-btn">Lobby</button><span>tap here to send a picked guest back</span></div>
           <div class="sp-lobby" id="sp-lobby" role="group" aria-label="Lobby"></div>
           <p class="sp-lobby-empty" id="sp-lobby-empty" hidden>Everyone has a seat</p>
         </div>
         <ul class="sp-legend" aria-label="Parties">
           <li><i class="p-hale"></i>Hale</li><li><i class="p-moreno"></i>Moreno</li><li><i class="p-quist"></i>Quist</li><li><i class="p-lund"></i>Lund</li><li><i class="p-abara"></i>Abara</li>
         </ul>
-        <p class="sp-keys">With a guest focused: Enter picks, 1-3 seats them at a table, 0 sends them to the lobby, Esc clears the pick.</p>
+        <p class="sp-keys" id="sp-keys">With a guest focused: Enter picks, 1-3 seats them at a table, 0 sends them to the lobby, Esc clears the pick. Or Enter on one guest, then on a table, the lobby or another guest.</p>
       </div>
       <output class="surface-readout" id="sp-status" aria-live="polite"></output>
     </section>
