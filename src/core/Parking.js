@@ -489,6 +489,9 @@ export class Parking {
   _forget(el, rec, notify) {
     this.records.delete(el);
     try { this.canvas.clearElementGeometry(el); } catch { /* ignore */ }
+    // A one-frame ghost still covering the slot would otherwise stay in the
+    // author's DOM for good: an inert duplicate of the element.
+    rec.ghost?.remove();
     rec.ph.remove();
     this._restoreStyle(el, rec);
     this.stats.lost++;
