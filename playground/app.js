@@ -33,6 +33,51 @@ blurSlider.addEventListener("input", () => {
   flip.setMotionBlur(v);
 });
 
+// --- Hamburger sidenav: the panel itself is carried by gl-flip between a
+// parked (off-screen) and docked layout. ---
+const menuBtn = document.getElementById("btn-menu");
+const menuClose = document.getElementById("btn-menu-close");
+const sidenav = document.getElementById("sidenav");
+const scrim = document.getElementById("sidenav-scrim");
+let menuOpen = false;
+
+function setMenu(open) {
+  if (open === menuOpen) return;
+  menuOpen = open;
+  flip.transition(sidenav, () => {
+    sidenav.classList.toggle("open", open);
+    sidenav.inert = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    document.querySelector("main").inert = open;
+    if (open) {
+      scrim.hidden = false;
+      scrim.getBoundingClientRect(); // commit so the fade runs
+    }
+    scrim.classList.toggle("open", open);
+  });
+  if (!open) setTimeout(() => { if (!menuOpen) scrim.hidden = true; }, 260);
+  (open ? sidenav.querySelector("a") : menuBtn).focus({ preventScroll: true });
+}
+
+menuBtn.addEventListener("click", () => setMenu(true));
+menuClose.addEventListener("click", () => setMenu(false));
+scrim.addEventListener("click", () => setMenu(false));
+sidenav.addEventListener("click", (e) => {
+  const link = e.target.closest('a[href^="#"]');
+  if (!link) return;
+  setMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (!menuOpen) return;
+  if (e.key === "Escape") { e.preventDefault(); setMenu(false); return; }
+  if (e.key !== "Tab") return;
+  // Keep focus inside the open panel.
+  const f = [...sidenav.querySelectorAll("a[href], button")];
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
 let hudOn = false;
 btnHud.addEventListener("click", () => {
   hudOn = !hudOn;

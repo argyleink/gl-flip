@@ -714,3 +714,89 @@ input[type="range"].blur-slider::-webkit-slider-thumb {
   background: var(--ink);
   cursor: pointer;
 }
+
+/* ---- Hamburger + demo sidenav (moves with gl-flip) ---- */
+.menu-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.menu-btn:hover { border-color: var(--ink); }
+.menu-bars { display: grid; gap: 3.5px; width: 14px; }
+.menu-bars i { display: block; height: 1.5px; border-radius: 1px; background: currentColor; }
+.menu-btn[aria-expanded="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.gh-link {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--ink);
+  border: 1px solid transparent;
+  transition: border-color 0.15s;
+}
+.gh-link:hover { border-color: var(--ink); }
+
+.sidenav-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1090;
+  background: rgba(17, 17, 17, 0.32);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.sidenav-scrim.open { opacity: 1; }
+
+/* Closed = parked fully off-screen; open = docked. gl-flip carries the panel
+   between the two layouts, so no keyframes or transforms are authored here. */
+.sidenav {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: -340px;
+  z-index: 1100;
+  width: min(320px, 86vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sidenav.open { left: 0; }
+
+.sidenav-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
+.sidenav-title { font-weight: 700; font-size: 16px; letter-spacing: -0.03em; }
+.sidenav-list { list-style: none; display: grid; gap: 2px; flex: 1; align-content: start; }
+.sidenav-list a, .sidenav-gh {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.sidenav-list a:hover, .sidenav-gh:hover { background: var(--surface-alt); }
+.sidenav a:focus-visible, .menu-btn:focus-visible, .gh-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sidenav-num { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink-subtle); min-width: 18px; }
+.sidenav-gh { align-items: center; margin-top: 8px; border-top: 1px solid var(--border); border-radius: 0 0 12px 12px; padding-top: 14px; color: var(--ink-muted); }
+.sidenav-gh svg { flex: none; }
+
+main > section { scroll-margin-block-start: 5.5rem; }
+@media (prefers-reduced-motion: reduce) { .sidenav-scrim { transition: none; } }
