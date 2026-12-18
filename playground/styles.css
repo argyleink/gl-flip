@@ -749,7 +749,7 @@ input[type="range"].blur-slider::-webkit-slider-thumb {
 .sidenav-scrim {
   position: fixed;
   inset: 0;
-  z-index: 1090;
+  z-index: 800; /* below the glass canvas (900), so the flying panel is never dimmed */
   background: rgba(17, 17, 17, 0.32);
   opacity: 0;
   transition: opacity 0.25s;
@@ -757,46 +757,86 @@ input[type="range"].blur-slider::-webkit-slider-thumb {
 .sidenav-scrim.open { opacity: 1; }
 
 /* Closed = parked fully off-screen; open = docked. gl-flip carries the panel
-   between the two layouts, so no keyframes or transforms are authored here. */
+   between the two layouts, so no keyframes or transforms are authored here.
+   The panel extends --over past the viewport's inline-start edge (as padding),
+   so a spring overshoot slides that bleed into view, never the panel's edge. */
 .sidenav {
+  --nav-w: min(300px, 86vw);
+  --over: 120px;
   position: fixed;
-  top: 0;
-  bottom: 0;
-  left: -340px;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * (var(--nav-w) + var(--over) + 40px));
   z-index: 1100;
-  width: min(320px, 86vw);
+  inline-size: calc(var(--nav-w) + var(--over));
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  box-shadow: 0 0 40px rgba(0, 0, 0, 0.12);
+  gap: 4px;
+  padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+  padding-inline: calc(var(--over) + max(10px, env(safe-area-inset-left))) 10px;
+  background: #fbfbfa;
+  border-inline-end: 1px solid var(--border);
+  box-shadow: 0 0 48px rgba(0, 0, 0, 0.14);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
-.sidenav.open { left: 0; }
+.sidenav.open { inset-inline-start: calc(-1 * var(--over)); }
 
-.sidenav-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
-.sidenav-title { font-weight: 700; font-size: 16px; letter-spacing: -0.03em; }
-.sidenav-list { list-style: none; display: grid; gap: 2px; flex: 1; align-content: start; }
+.sidenav-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 12px 8px; }
+.sidenav-title { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; letter-spacing: -0.02em; }
+.sidenav-title::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--ink); }
+.sidenav .menu-btn { inline-size: 30px; block-size: 30px; border-radius: 8px; background: transparent; border-color: transparent; color: var(--ink-muted); }
+.sidenav .menu-btn:hover { background: rgba(0, 0, 0, 0.06); color: var(--ink); border-color: transparent; }
+.sidenav .menu-bars { gap: 3px; }
+
+.sidenav-label {
+  padding: 6px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-subtle);
+}
+.sidenav-list { list-style: none; display: grid; gap: 1px; flex: 1; align-content: start; }
 .sidenav-list a, .sidenav-gh {
+  position: relative;
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  color: var(--ink);
+  align-items: center;
+  gap: 10px;
+  min-block-size: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #3b3b3b;
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  transition: background 0.12s, color 0.12s;
 }
-.sidenav-list a:hover, .sidenav-gh:hover { background: var(--surface-alt); }
+.sidenav-list a:hover, .sidenav-gh:hover { background: rgba(0, 0, 0, 0.055); color: var(--ink); }
+.sidenav-list a[aria-current="true"] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.05);
+}
 .sidenav a:focus-visible, .menu-btn:focus-visible, .gh-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.sidenav-num { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink-subtle); min-width: 18px; }
-.sidenav-gh { align-items: center; margin-top: 8px; border-top: 1px solid var(--border); border-radius: 0 0 12px 12px; padding-top: 14px; color: var(--ink-muted); }
-.sidenav-gh svg { flex: none; }
+.sidenav-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-inline-size: 22px;
+  block-size: 20px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.05);
+  font: 600 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.sidenav-list a[aria-current="true"] .sidenav-num { background: var(--ink); color: #fff; }
+.sidenav-gh { margin-block-start: 6px; padding-block: 8px; color: var(--ink-muted); border-block-start: 1px solid var(--border); border-radius: 0 0 8px 8px; }
+.sidenav-gh svg { flex: none; inline-size: 18px; block-size: 18px; }
+.sidenav-gh::after { content: "↗"; margin-inline-start: auto; font-size: 12px; color: var(--ink-subtle); }
 
+body.menu-open .toolbar { opacity: 0.45; transition: opacity 0.25s; }
 main > section { scroll-margin-block-start: 5.5rem; }
-@media (prefers-reduced-motion: reduce) { .sidenav-scrim { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sidenav-scrim, .sidenav-list a { transition: none; } }

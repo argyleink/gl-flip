@@ -49,15 +49,30 @@ function setMenu(open) {
     sidenav.inert = !open;
     menuBtn.setAttribute("aria-expanded", String(open));
     document.querySelector("main").inert = open;
+    document.body.classList.toggle("menu-open", open);
     if (open) {
       scrim.hidden = false;
       scrim.getBoundingClientRect(); // commit so the fade runs
     }
     scrim.classList.toggle("open", open);
-  });
+  // An opaque panel: no glass/refraction tint, so it is solid white the whole way
+  // (the spring and vertex warp still carry it). contentFit "stretch" keeps the
+  // snapshot from fading in layers.
+  }, { fragmentEffect: "none" });
   if (!open) setTimeout(() => { if (!menuOpen) scrim.hidden = true; }, 260);
   (open ? sidenav.querySelector("a") : menuBtn).focus({ preventScroll: true });
 }
+
+// Mark the demo currently in view.
+const navLinks = [...sidenav.querySelectorAll(".sidenav-list a")];
+const linkFor = new Map(navLinks.map((a) => [a.getAttribute("href").slice(1), a]));
+const seen = new Set();
+const spy = new IntersectionObserver((entries) => {
+  for (const e of entries) (e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id));
+  const cur = navLinks.find((a) => seen.has(a.getAttribute("href").slice(1)));
+  for (const a of navLinks) a === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
+}, { rootMargin: "-30% 0px -60% 0px" });
+for (const id of linkFor.keys()) { const el = document.getElementById(id); if (el) spy.observe(el); }
 
 menuBtn.addEventListener("click", () => setMenu(true));
 menuClose.addEventListener("click", () => setMenu(false));
