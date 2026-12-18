@@ -4,7 +4,7 @@
  * Guarantees 1 shared drawing space across the entire page.
  */
 
-import { ShaderPipeline, SHADER_FLAGS, BUILTIN_VERTICES, BUILTIN_FRAGMENTS } from "./ShaderPipeline.js";
+import { ShaderPipeline } from "./ShaderPipeline.js";
 import { TexturePool } from "./TexturePool.js";
 import { Parking, supportsHtmlInCanvas } from "./Parking.js";
 
@@ -25,7 +25,7 @@ export class GlassLayer {
     return _singleton;
   }
 
-  constructor({ segments = 28, maxVramMB = 128, specialize = true } = {}) {
+  constructor({ segments = 28, maxVramMB = 128 } = {}) {
     this.canvas = document.createElement("canvas");
     this.canvas.id = "glflip-glass-layer";
     // Use inset: 0 with 100% sizing instead of 100vw/100vh so iOS Safari's dynamic
@@ -57,8 +57,7 @@ export class GlassLayer {
     this.isWebGL2 = Boolean(this.gl);
     if (!this.isWebGL2) return;
 
-    this._specialize = specialize;
-    this.pipeline = new ShaderPipeline(this.gl, { specialize });
+    this.pipeline = new ShaderPipeline(this.gl);
     this.pool = new TexturePool(this.gl, this.canvas, {
       maxBytes: maxVramMB * 1024 * 1024,
     });
@@ -76,7 +75,7 @@ export class GlassLayer {
     };
     this._onContextRestored = () => {
       this.contextLost = false;
-      this.pipeline = new ShaderPipeline(this.gl, { specialize: this._specialize });
+      this.pipeline = new ShaderPipeline(this.gl);
       this.pool = new TexturePool(this.gl, this.canvas, {
         maxBytes: this._maxVramMB * 1024 * 1024,
       });
@@ -98,24 +97,20 @@ export class GlassLayer {
     }
 
     // Compile the common pairs when the page is idle, not during startup
-    const B = SHADER_FLAGS.BLUR;
-    const S = SHADER_FLAGS.SHADOW;
-    const BS = B | S;
     const prewarm = () => this.pipeline?.prewarm([
-      ...(this.pool.supportsHtmlInCanvas ? [["none", "preserveFrame", 0], ["none", "preserveFrame", S], ["none", "preserveChild", 0]] : []),
-      ["cloth", "liquidGlass", BS],
-      ["cloth", "liquidGlass", B],
-      ["cloth", "glassSheen", BS],
-      ["cloth", "dissolve", BS],
-      ["cloth", "refraction", BS],
-      ["cloth", "holo", BS],
-      ["jelly", "none", B],
-      ["perspective3d", "liquidGlass", BS],
-      ["perspective3d", "glassSheen", BS],
-      ["perspective3d", "refraction", BS],
-      ["pageCurl", "liquidGlass", BS],
-      ["rubberBand", "liquidGlass", BS],
-      ["rubberBand", "none", B],
+      ...(this.pool.supportsHtmlInCanvas ? ["preserveFrame", "preserveChild"] : []),
+      ["cloth", "liquidGlass"],
+      ["cloth", "glassSheen"],
+      ["cloth", "dissolve"],
+      ["cloth", "refraction"],
+      ["cloth", "holo"],
+      ["jelly", "none"],
+      ["perspective3d", "liquidGlass"],
+      ["perspective3d", "glassSheen"],
+      ["perspective3d", "refraction"],
+      ["pageCurl", "liquidGlass"],
+      ["rubberBand", "liquidGlass"],
+      ["rubberBand", "none"],
     ]);
     if ("requestIdleCallback" in window) requestIdleCallback(prewarm, { timeout: 2000 });
     else setTimeout(prewarm, 200);
@@ -248,7 +243,11 @@ export class GlassLayer {
     const offY = this._cssRect.top;
     const dpr = this._dpr;
 
+    const pipeline = this.pipeline;
     let lastProg = null;
+    // The preset pair lastProg was looked up for, or null for an internal program
+    let pairVertex = null;
+    let pairFragment = null;
     let lastVao = null;
     // Uploads and Goo can change the active unit between passes.
     let activeUnit = null;
@@ -268,61 +267,62 @@ export class GlassLayer {
       const opacity = rawOp === undefined ? 1 : (rawOp < 0 ? 0 : rawOp > 1 ? 1 : rawOp);
       const rawMix = item.spring.mix.value;
       const mixVal = rawMix < 0 ? 0 : rawMix > 1 ? 1 : rawMix;
-
+      // Neighboring cards often share the same computed shadow.
       const shadow = sh && sh.a > 0.001 ? sh : NO_SHADOW;
-      const hasShadow = shadow !== NO_SHADOW;
-      const hasCrossfade = mixVal < 0.995;
-      // Pass-level blur specialization avoids mid-flight program switching when velocity crosses threshold
-      const hasBlur = motionBlur * eff > 0.01;
 
-      let vPreset = goo ? "none" : item.vertexEffect;
-      let fPreset = item.fragmentEffect;
-      const isCustom = !BUILTIN_VERTICES.has(vPreset) || !BUILTIN_FRAGMENTS.has(fPreset);
-      if (this._specialize && !isCustom) {
-        if (fPreset === "preserve") {
-          fPreset = item.params && item.params[7] > 0 ? "preserveFrame" : "preserveChild";
-        } else if (eff <= 0.001) {
-          vPreset = "none";
-          if (fPreset !== "dissolve" && fPreset !== "refraction") fPreset = "none";
+      // A run of one preset pair keeps its program: no lookup, and a resting
+      // card between two flying ones costs no switch. A preserved card is one
+      // analytical frame, then its nested drawables. Any other draw that
+      // needs nothing but its snapshot takes the plain program.
+      const vertex = goo ? "none" : item.vertexEffect;
+      const fragment = item.fragmentEffect;
+      let prog = lastProg;
+      if (fragment === "preserve") {
+        prog = pipeline.getInternal(item.params?.[7] > 0 ? "preserveFrame" : "preserveChild");
+        pairVertex = null;
+      } else if (vertex !== pairVertex || fragment !== pairFragment) {
+        if (shadow === NO_SHADOW && mixVal >= 0.995 &&
+            pipeline.drawsPlain(item.vertexEffect, fragment, eff, motionBlur)) {
+          prog = pipeline.getInternal("plain");
+          pairVertex = null;
+        } else {
+          prog = pipeline.getProgram(vertex, fragment);
+          pairVertex = vertex;
+          pairFragment = fragment;
         }
       }
-      const flags =
-        (hasBlur ? SHADER_FLAGS.BLUR : 0) |
-        (hasCrossfade ? SHADER_FLAGS.CROSSFADE : 0) |
-        (hasShadow ? SHADER_FLAGS.SHADOW : 0);
-
-      const prog = this.pipeline.getProgram(vPreset, fPreset, flags);
       const loc = prog.loc;
       const st = prog.state;
 
       if (prog !== lastProg) {
         gl.useProgram(prog.program);
         lastProg = prog;
-        if (loc.uResolution !== null && (st.resW !== resW || st.resH !== resH)) {
+        if (st.resW !== resW || st.resH !== resH) {
           gl.uniform2f(loc.uResolution, resW, resH);
           st.resW = resW;
           st.resH = resH;
         }
-        if (loc.uTime !== null && st.time !== nowSec) {
+        if (st.time !== nowSec) {
           gl.uniform1f(loc.uTime, nowSec);
           st.time = nowSec;
         }
-        if (loc.uMotionBlur !== null && st.blur !== motionBlur) {
+        if (st.blur !== motionBlur) {
           gl.uniform1f(loc.uMotionBlur, motionBlur);
           st.blur = motionBlur;
         }
       }
 
       // Flat snapshots and settled tracks only need two triangles.
-      const useQuad = vPreset === "none" || goo || eff === 0;
+      const useQuad = item.vertexEffect === "none" || goo || eff === 0;
       const vao = useQuad ? this.quadVao : this.vao;
       if (vao !== lastVao) {
         gl.bindVertexArray(vao);
         lastVao = vao;
       }
 
-      // Skip binding uTexFrom when the active shader does not sample it
-      if (loc.uTexFrom !== null && (mixVal < 0.995 || item.fragmentEffect === "dissolve" || item.fragmentEffect === "refraction")) {
+      // Skip binding uTexFrom when mixVal >= 0.995 unless a fragment preset samples tFrom directly
+      if (loc.uTexFrom !== null &&
+          (mixVal < 0.995 || item.fragmentEffect === "dissolve" || item.fragmentEffect === "refraction")) {
         const fromSlot = item.texEntry.texFrom;
         const texFrom = fromSlot && fromSlot.w > 1 ? fromSlot.texture : item.texEntry.texTo.texture;
         if (texFrom !== lastTex0) {
@@ -366,39 +366,36 @@ export class GlassLayer {
         st.vx = v.vx;
         st.vy = v.vy;
       }
-      if (loc.uMix !== null && st.mix !== mixVal) {
+      if (st.mix !== mixVal) {
         gl.uniform1f(loc.uMix, mixVal);
         st.mix = mixVal;
       }
-      if (loc.uRadius !== null && st.radius !== r.radius) {
+      if (st.radius !== r.radius) {
         gl.uniform1f(loc.uRadius, r.radius);
         st.radius = r.radius;
       }
       // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets
       if (loc.uParams !== null) gl.uniform4fv(loc.uParams, item.params || ZERO_PARAMS);
-      if (loc.uEffect !== null && st.effect !== eff) {
+      if (st.effect !== eff) {
         gl.uniform1f(loc.uEffect, eff);
         st.effect = eff;
       }
-      if (loc.uOpacity !== null && st.opacity !== opacity) {
+      if (st.opacity !== opacity) {
         gl.uniform1f(loc.uOpacity, opacity);
         st.opacity = opacity;
       }
 
-      // Neighboring cards often share the same computed shadow.
-      if (loc.uShadowColor !== null || loc.uShadowPad !== null) {
-        const prev = st.shadow;
-        if (prev !== shadow) {
-          if (loc.uShadowPad !== null && (!prev || prev.pad !== shadow.pad)) gl.uniform1f(loc.uShadowPad, shadow.pad);
-          if (loc.uShadowGeom !== null && (!prev || prev.ox !== shadow.ox || prev.oy !== shadow.oy ||
-              prev.blur !== shadow.blur || prev.spread !== shadow.spread)) {
-            gl.uniform4f(loc.uShadowGeom, shadow.ox, shadow.oy, shadow.blur, shadow.spread);
-          }
-          if (loc.uShadowColor !== null && (!prev || prev.r !== shadow.r || prev.g !== shadow.g || prev.b !== shadow.b || prev.a !== shadow.a)) {
-            gl.uniform4f(loc.uShadowColor, shadow.r, shadow.g, shadow.b, shadow.a);
-          }
-          st.shadow = shadow;
+      const prev = st.shadow;
+      if (prev !== shadow) {
+        if (!prev || prev.pad !== shadow.pad) gl.uniform1f(loc.uShadowPad, shadow.pad);
+        if (!prev || prev.ox !== shadow.ox || prev.oy !== shadow.oy ||
+            prev.blur !== shadow.blur || prev.spread !== shadow.spread) {
+          gl.uniform4f(loc.uShadowGeom, shadow.ox, shadow.oy, shadow.blur, shadow.spread);
         }
+        if (!prev || prev.r !== shadow.r || prev.g !== shadow.g || prev.b !== shadow.b || prev.a !== shadow.a) {
+          gl.uniform4f(loc.uShadowColor, shadow.r, shadow.g, shadow.b, shadow.a);
+        }
+        st.shadow = shadow;
       }
 
       gl.drawElements(gl.TRIANGLES, useQuad ? this.quadIndexCount : this.indexCount, gl.UNSIGNED_SHORT, 0);
