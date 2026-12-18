@@ -268,7 +268,7 @@ What it costs and what it leaves out:
 
 An opt-in texture-node graph for a WebGL2 context: a scene node, fullscreen shader nodes, a feedback node and three effects built from them (`createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`). A scene connected straight to `output()` draws to the canvas with no target.
 
-GlFlip does not render through it. No option routes `transition()` through a graph. It is a standalone utility for a canvas you draw yourself.
+GlFlip does not render through it. No option routes `transition()` through a graph ([#59](https://github.com/argyleink/gl-flip/issues/59) tracks that hook). It is a standalone utility for a canvas you draw yourself.
 
 ```js
 import { RenderGraph, createBloomEffect } from "./src/graph.js"; // or "gl-flip/graph"

@@ -74,7 +74,7 @@ Each new variant links in the background on first use, and the fallback stands i
 
 `gl-flip/graph` is a small texture-node graph in the manner of [mini-gl](https://github.com/arthurcloche/mini-gl): a scene node, fullscreen shader nodes, a feedback node, and three effects built from them.
 
-GlFlip does not render through it. `transition()` has no option that routes the glass layer through a graph, and the lab only does so by calling the layer's internal `renderItems()` as the scene. Treat the module as a standalone utility until that hook exists.
+GlFlip does not render through it. `transition()` has no option that routes the glass layer through a graph, and the lab only does so by calling the layer's internal `renderItems()` as the scene. Treat the module as a standalone utility until that hook exists. [#59](https://github.com/argyleink/gl-flip/issues/59) lists what the hook has to settle.
 
 ### What a pass costs
 
