@@ -714,3 +714,132 @@ input[type="range"].blur-slider::-webkit-slider-thumb {
   background: var(--ink);
   cursor: pointer;
 }
+
+/* ---- Hamburger + demo sidenav (moves with gl-flip) ---- */
+.menu-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.menu-btn:hover { border-color: var(--ink); }
+.menu-bars { display: grid; gap: 3.5px; width: 14px; }
+.menu-bars i { display: block; height: 1.5px; border-radius: 1px; background: currentColor; }
+.menu-btn[aria-expanded="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.gh-link {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--ink);
+  border: 1px solid transparent;
+  transition: border-color 0.15s;
+}
+.gh-link:hover { border-color: var(--ink); }
+
+.sidenav-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 800; /* below the glass canvas (900), so the flying panel is never dimmed */
+  background: rgba(17, 17, 17, 0.32);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.sidenav-scrim.open { opacity: 1; }
+
+/* Closed = parked fully off-screen; open = docked. gl-flip carries the panel
+   between the two layouts, so no keyframes or transforms are authored here.
+   The panel extends --over past the viewport's inline-start edge (as padding),
+   so a spring overshoot slides that bleed into view, never the panel's edge. */
+.sidenav {
+  --nav-w: min(300px, 86vw);
+  --over: 120px;
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * (var(--nav-w) + var(--over) + 40px));
+  z-index: 1100;
+  inline-size: calc(var(--nav-w) + var(--over));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+  padding-inline: calc(var(--over) + max(10px, env(safe-area-inset-left))) 10px;
+  background: #fbfbfa;
+  border-inline-end: 1px solid var(--border);
+  box-shadow: 0 0 48px rgba(0, 0, 0, 0.14);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.sidenav.open { inset-inline-start: calc(-1 * var(--over)); }
+
+.sidenav-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 12px 8px; }
+.sidenav-title { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; letter-spacing: -0.02em; }
+.sidenav-title::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--ink); }
+.sidenav .menu-btn { inline-size: 30px; block-size: 30px; border-radius: 8px; background: transparent; border-color: transparent; color: var(--ink-muted); }
+.sidenav .menu-btn:hover { background: rgba(0, 0, 0, 0.06); color: var(--ink); border-color: transparent; }
+.sidenav .menu-bars { gap: 3px; }
+
+.sidenav-label {
+  padding: 6px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-subtle);
+}
+.sidenav-list { list-style: none; display: grid; gap: 1px; flex: 1; align-content: start; }
+.sidenav-list a, .sidenav-gh {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #3b3b3b;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  transition: background 0.12s, color 0.12s;
+}
+.sidenav-list a:hover, .sidenav-gh:hover { background: rgba(0, 0, 0, 0.055); color: var(--ink); }
+.sidenav-list a[aria-current="true"] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.sidenav a:focus-visible, .menu-btn:focus-visible, .gh-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sidenav-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-inline-size: 22px;
+  block-size: 20px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.05);
+  font: 600 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.sidenav-list a[aria-current="true"] .sidenav-num { background: var(--ink); color: #fff; }
+.sidenav-gh { margin-block-start: 6px; padding-block: 8px; color: var(--ink-muted); border-block-start: 1px solid var(--border); border-radius: 0 0 8px 8px; }
+.sidenav-gh svg { flex: none; inline-size: 18px; block-size: 18px; }
+.sidenav-gh::after { content: "↗"; margin-inline-start: auto; font-size: 12px; color: var(--ink-subtle); }
+
+/* While the panel flies it is drawn in the glass canvas (z 900); drop the toolbar
+   under it so the panel is always on top of the top nav, in both directions. */
+body.menu-flying .toolbar { z-index: 850; }
+body.menu-open .toolbar { opacity: 0.45; transition: opacity 0.25s; }
+main > section { scroll-margin-block-start: 5.5rem; }
+@media (prefers-reduced-motion: reduce) { .sidenav-scrim, .sidenav-list a { transition: none; } }
