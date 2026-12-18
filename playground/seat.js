@@ -282,15 +282,29 @@ let held = null; // the guest a no-WebGL drag is moving with CSS translate
 // While a guest is dragged over a table with room, that table opens a seat at
 // the pointer's angle and everyone there slides apart for it. Only the seated
 // guests move (snappy); the held guest stays with the pointer.
+// Which of n evenly spaced seats round table t is nearest the point
+function seatIndexAt(t, n, x, y) {
+  const r = tables[t].ring.getBoundingClientRect();
+  const a = Math.atan2(y - (r.top + r.height / 2), x - (r.left + r.width / 2)) + Math.PI / 2;
+  return ((Math.round((a / (Math.PI * 2)) * n) % n) + n) % n;
+}
+
+// Dropped back on its own table: take the seat nearest the drop, and the
+// guests in between shift one seat round to make room
+function turnTo(g, x, y, skip) {
+  const others = seated(g.at).filter((o) => o !== g);
+  const k = seatIndexAt(g.at, others.length + 1, x, y);
+  const order = k >= others.length ? nextOrder() : k === 0 ? others[0].order - 1 : (others[k - 1].order + others[k].order) / 2;
+  const moved = seated(g.at).indexOf(g) !== k;
+  commit(() => { picked = null; g.order = order; }, { skip });
+  if (moved) say(`${g.name} moves round table ${g.at + 1}`);
+}
+
 function hover(g, x, y) {
   let next = null;
   const t = zoneAt(x, y);
   if (t != null && t !== -1 && t !== g.at && seated(t).length < CAP) {
-    const r = tables[t].ring.getBoundingClientRect();
-    const n = seated(t).length + 1;
-    const a = Math.atan2(y - (r.top + r.height / 2), x - (r.left + r.width / 2)) + Math.PI / 2;
-    const k = ((Math.round((a / (Math.PI * 2)) * n) % n) + n) % n;
-    next = { g, t, k };
+    next = { g, t, k: seatIndexAt(t, seated(t).length + 1, x, y) };
   }
   if ((next && preview && next.t === preview.t && next.k === preview.k) || (!next && !preview)) return;
   const affected = new Set([next?.t, preview?.t]);
@@ -322,6 +336,7 @@ function dropAt(g, x, y, vx, vy, skip) {
   // The table that opened a seat wins; else wherever the flick points; else
   // wherever it was let go. Let go over nothing and the guest goes back.
   const t = preview && preview.g === g ? preview.t : zoneAt(px, py) ?? zoneAt(x, y);
+  if (t != null && t !== -1 && t === g.at) { turnTo(g, x, y, skip); return; }
   if (t == null || t === g.at) { commit(() => { picked = null; }, { skip }); return; }
   move(g, t, { x, y }, { skip });
 }
