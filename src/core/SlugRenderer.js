@@ -1,7 +1,7 @@
 /**
  * SlugRenderer.js
  * Pure WebGL2 (GLSL ES 3.00) implementation of Eric Lengyel's Slug font
- * rendering algorithm + instanced analytical SDF card shells.
+ * rendering algorithm, with analytical SDF card shells in the same draw.
  *
  * Credit: Slug algorithm reference shaders Copyright 2017 Eric Lengyel
  * (MIT / Apache-2.0, patent dedicated to the public domain).
@@ -11,25 +11,34 @@
 const TEX_WIDTH = 4096;
 const LOG_TEX_WIDTH = 12;
 const BAND_EPS = 1 / 1024;
+// One band per curve keeps each band's list short, which is what a pixel
+// pays for. Past 32 the lists stop shrinking. Measurements: docs/pipeline-lab.md.
+const MAX_BANDS = 32;
+// Glyph table: three texels per glyph, 64 glyphs per row
+const GLYPH_COLS = 64;
+// Card table: four texels per card, 256 cards per row
+const CARD_COLS = 256;
+const SHELL = 0xffffffff;
+const INSTANCE_BYTES = 24;
 
-const SLUG_VS = `#version 300 es
+const VS = `#version 300 es
   precision highp float;
   precision highp int;
 
-  // Per-instance attributes (divisor = 1, 64 bytes per glyph, static while text is unchanged)
-  layout(location = 0) in vec4 iLocalPosSize; // cardLocalX, cardLocalY, fontSize, 0
-  layout(location = 1) in vec4 iEmBox;        // xMin, yMin, xMax, yMax (em-space)
-  layout(location = 2) in vec4 iBand;         // bandScaleX, bandScaleY, bandOffsetX, bandOffsetY
-  layout(location = 3) in uvec4 iMeta;        // glyphLocPacked, bandMaxPacked, colorRGBA8, cardIndex
+  // One instance per glyph or card shell, in paint order. Static until text changes.
+  layout(location = 0) in vec3 iPos;  // card-local x, baseline y, font size
+  layout(location = 1) in uvec3 iRef; // glyph index or SHELL, RGBA8 colour, card index
 
   uniform vec2 uCssResolution;
   uniform vec2 uPixelResolution;
-  uniform sampler2D uCardXformTex; // 1-row RGBA32F: (cardX, cardY, scaleX, scaleY)
+  uniform sampler2D uCards;  // per card: (x, y, scaleX, scaleY) (w, h, radius, opacity) (fill) (stroke rgb, width)
+  uniform sampler2D uGlyphs; // per glyph: (em box) (band scale, offset) (band data x, y, max band x, y)
 
-  out vec2 vTexcoord;
+  out vec2 vCoord;       // glyph: em space. shell: px from the card's centre
   out vec4 vColor;
-  flat out vec4 vBanding;
-  flat out ivec4 vGlyph;
+  flat out vec4 vParams; // glyph: band scale and offset. shell: half size, radius, stroke width
+  flat out vec4 vStroke; // shell: stroke rgb, card opacity
+  flat out ivec4 vGlyph; // glyph: band data x, y, max band x, y. shell: -1
 
   vec2 slugDilate(vec4 pos, vec2 tex, vec4 jac, vec4 m0, vec4 m1, vec4 m3, vec2 dim, out vec2 vpos) {
     vec2 n = normalize(pos.zw);
@@ -49,59 +58,61 @@ const SLUG_VS = `#version 300 es
   }
 
   void main() {
-    if (iLocalPosSize.z <= 0.0) {
+    int card = int(iRef.z);
+    ivec2 at = ivec2((card & ${CARD_COLS - 1}) * 4, card / ${CARD_COLS});
+    vec4 place = texelFetch(uCards, at, 0);
+    vec4 box = texelFetch(uCards, at + ivec2(1, 0), 0);
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec4 m0 = vec4(2.0 / uCssResolution.x, 0.0, 0.0, -1.0);
+    vec4 m1 = vec4(0.0, -2.0 / uCssResolution.y, 0.0, 1.0);
+
+    if (iRef.x == ${SHELL}u) {
+      vec4 stroke = texelFetch(uCards, at + ivec2(3, 0), 0);
+      vec2 px = place.xy + corner * box.xy;
+      vCoord = (corner - 0.5) * box.xy;
+      vColor = texelFetch(uCards, at + ivec2(2, 0), 0);
+      vParams = vec4(box.xy * 0.5, box.z, stroke.w);
+      vStroke = vec4(stroke.rgb, box.w);
+      vGlyph = ivec4(-1);
+      gl_Position = vec4(px.x * m0.x + m0.w, px.y * m1.y + m1.w, 0.0, 1.0);
+      return;
+    }
+
+    vStroke = vec4(0.0);
+    if (iPos.z <= 0.0) {
+      // An unused slot kept in reserve for longer text
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      vTexcoord = vec2(0.0);
+      vCoord = vec2(0.0);
       vColor = vec4(0.0);
-      vBanding = vec4(0.0);
+      vParams = vec4(0.0);
       vGlyph = ivec4(0);
       return;
     }
-    vec4 card = texelFetch(uCardXformTex, ivec2(int(iMeta.w), 0), 0);
-    float sx = card.z;
-    float sy = card.w;
-    float penX = card.x + iLocalPosSize.x * sx;
-    float baseY = card.y + iLocalPosSize.y * sy;
-    float sizeX = iLocalPosSize.z * sx;
-    float sizeY = iLocalPosSize.z * sy;
 
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    vec2 em = vec2(mix(iEmBox.x, iEmBox.z, corner.x), mix(iEmBox.w, iEmBox.y, corner.y));
-    vec2 posXY = vec2(penX + em.x * sizeX, baseY - em.y * sizeY);
-    vec2 normal = corner * 2.0 - 1.0;
-    vec4 jac = vec4(1.0 / max(sizeX, 1e-4), 0.0, 0.0, -1.0 / max(sizeY, 1e-4));
+    int glyph = int(iRef.x);
+    ivec2 gt = ivec2((glyph & ${GLYPH_COLS - 1}) * 3, glyph / ${GLYPH_COLS});
+    vec4 box2 = texelFetch(uGlyphs, gt, 0);
+    vec2 size = iPos.z * place.zw;
+    vec2 pen = place.xy + iPos.xy * place.zw;
 
-    vec4 m0 = vec4(2.0 / uCssResolution.x, 0.0, 0.0, -1.0);
-    vec4 m1 = vec4(0.0, -2.0 / uCssResolution.y, 0.0, 1.0);
-    vec4 m3 = vec4(0.0, 0.0, 0.0, 1.0);
+    // corner.y = 0 is the top, which is yMax in TrueType's y-up em space
+    vec2 em = vec2(mix(box2.x, box2.z, corner.x), mix(box2.w, box2.y, corner.y));
+    vec2 posXY = vec2(pen.x + em.x * size.x, pen.y - em.y * size.y);
+    vec4 jac = vec4(1.0 / max(size.x, 1e-4), 0.0, 0.0, -1.0 / max(size.y, 1e-4));
 
     vec2 p;
-    vTexcoord = slugDilate(vec4(posXY, normal), em, jac, m0, m1, m3, uPixelResolution, p);
-    gl_Position = vec4(
-      p.x * m0.x + m0.w,
-      p.y * m1.y + m1.w,
-      0.0,
-      1.0
-    );
+    vCoord = slugDilate(vec4(posXY, corner * 2.0 - 1.0), em, jac, m0, m1, vec4(0.0, 0.0, 0.0, 1.0), uPixelResolution, p);
+    gl_Position = vec4(p.x * m0.x + m0.w, p.y * m1.y + m1.w, 0.0, 1.0);
 
-    vBanding = iBand;
-    vGlyph = ivec4(
-      int(iMeta.x & 0xFFFFu),
-      int(iMeta.x >> 16u),
-      int(iMeta.y & 0xFFFFu),
-      int(iMeta.y >> 16u)
-    );
-    uint c = iMeta.z;
-    vColor = vec4(
-      float(c & 0xFFu),
-      float((c >> 8u) & 0xFFu),
-      float((c >> 16u) & 0xFFu),
-      float((c >> 24u) & 0xFFu)
-    ) / 255.0;
+    vParams = texelFetch(uGlyphs, gt + ivec2(1, 0), 0);
+    vGlyph = ivec4(texelFetch(uGlyphs, gt + ivec2(2, 0), 0));
+    uint c = iRef.y;
+    vColor = vec4(float(c & 0xFFu), float((c >> 8u) & 0xFFu), float((c >> 16u) & 0xFFu), float(c >> 24u)) / 255.0;
+    vColor.a *= box.w;
   }
 `;
 
-const SLUG_FS = `#version 300 es
+const FS = `#version 300 es
   precision highp float;
   precision highp int;
   precision highp usampler2D;
@@ -110,9 +121,10 @@ const SLUG_FS = `#version 300 es
   uniform usampler2D uBandTex;
   uniform float uOpticalWeight;
 
-  in vec2 vTexcoord;
+  in vec2 vCoord;
   in vec4 vColor;
-  flat in vec4 vBanding;
+  flat in vec4 vParams;
+  flat in vec4 vStroke;
   flat in ivec4 vGlyph;
 
   out vec4 fragColor;
@@ -230,66 +242,22 @@ const SLUG_FS = `#version 300 es
     return calcCoverage(xcov, ycov, xwgt, ywgt);
   }
 
-  void main() {
-    float coverage = slugRender(vTexcoord, vBanding, vGlyph);
-    float a = vColor.a * coverage;
-    if (a <= 0.001) discard;
-    fragColor = vec4(vColor.rgb * a, a);
-  }
-`;
-
-// Instanced analytical SDF rounded-rect card shells (fill + border in 1 draw call)
-const CARD_VS = `#version 300 es
-  precision highp float;
-  layout(location = 0) in vec4 iRect;   // x, y, w, h (CSS px)
-  layout(location = 1) in vec4 iFill;   // r, g, b, a
-  layout(location = 2) in vec4 iStroke; // r, g, b, borderWidthPx
-  layout(location = 3) in vec4 iMeta;   // radiusPx, opacity, 0, 0
-
-  uniform vec2 uResolution;
-
-  out vec2 vUv;
-  flat out vec2 vSize;
-  flat out vec4 vFill;
-  flat out vec4 vStroke;
-  flat out vec2 vMeta;
-
-  void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    vUv = corner;
-    vSize = iRect.zw;
-    vFill = iFill;
-    vStroke = iStroke;
-    vMeta = iMeta.xy;
-    vec2 px = iRect.xy + corner * iRect.zw;
-    vec2 clip = (px / uResolution) * 2.0 - 1.0;
-    gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-  }
-`;
-
-const CARD_FS = `#version 300 es
-  precision highp float;
-  in vec2 vUv;
-  flat in vec2 vSize;
-  flat in vec4 vFill;
-  flat in vec4 vStroke;
-  flat in vec2 vMeta;
-  out vec4 fragColor;
-
-  void main() {
-    vec2 halfSize = vSize * 0.5;
-    vec2 p = (vUv - 0.5) * vSize;
-    float r = min(vMeta.x, min(halfSize.x, halfSize.y));
-    vec2 q = abs(p) - halfSize + vec2(r);
+  // A rounded rectangle with its border mixed in from the same distance field
+  vec4 shell() {
+    vec2 halfSize = vParams.xy;
+    float r = min(vParams.z, min(halfSize.x, halfSize.y));
+    vec2 q = abs(vCoord) - halfSize + vec2(r);
     float sdf = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
     float aa = max(fwidth(sdf) * 0.65, 0.25);
-    float mask = 1.0 - smoothstep(-aa, aa, sdf);
-    if (mask <= 0.001) discard;
-    float bw = vStroke.w;
-    float edge = bw <= 0.0 ? 0.0 : smoothstep(-aa, aa, sdf + bw);
-    vec3 rgb = mix(vFill.rgb, vStroke.rgb, edge);
-    float a = vFill.a * mask * vMeta.y;
-    fragColor = vec4(rgb * a, a);
+    float edge = vParams.w <= 0.0 ? 0.0 : smoothstep(-aa, aa, sdf + vParams.w);
+    float a = vColor.a * (1.0 - smoothstep(-aa, aa, sdf)) * vStroke.a;
+    return vec4(mix(vColor.rgb, vStroke.rgb, edge) * a, a);
+  }
+
+  void main() {
+    vec4 color = vGlyph.x < 0 ? shell() : vec4(vColor.rgb, 1.0) * (vColor.a * slugRender(vCoord, vParams, vGlyph));
+    if (color.a <= 0.001) discard;
+    fragColor = color;
   }
 `;
 
@@ -359,71 +327,114 @@ export function parseColor(input, fallback = [0, 0, 0, 1]) {
 }
 
 /**
- * Packs parsed TTF glyphs into Slug's two GPU textures:
- * - curveTex (RGBA16F): quadratic Bezier control points with shared contour endpoints
- * - bandTex  (RG16UI):  horizontal & vertical band headers + descending-sorted curve coords
+ * Rows of raw numbers the shaders read with texelFetch(). Grows by doubling
+ * and uploads only the rows written since the last upload, so a new glyph
+ * costs its own rows and not the whole table.
+ */
+class DataTexture {
+  constructor(gl, width, channels, internalFormat, format, type, ArrayType) {
+    this.gl = gl;
+    this.width = width;
+    this.stride = width * channels;
+    this.internalFormat = internalFormat;
+    this.format = format;
+    this.type = type;
+    this.data = new ArrayType(this.stride);
+    this.bytesPerRow = width * channels * (internalFormat === gl.RGBA16F ? 2 : this.data.BYTES_PER_ELEMENT);
+    this.rows = 1;
+    this.allocated = 0;
+    this.lo = 0;
+    this.hi = 0;
+    this.texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  /** Makes rows [0, rows) writable and returns the array to write into. */
+  reserve(rows) {
+    if (rows > this.rows) {
+      if (rows * this.stride > this.data.length) {
+        const next = new this.data.constructor(Math.max(rows, this.rows * 2) * this.stride);
+        next.set(this.data);
+        this.data = next;
+      }
+      this.rows = rows;
+    }
+    return this.data;
+  }
+
+  touch(first, last = first) {
+    if (first < this.lo) this.lo = first;
+    if (last > this.hi) this.hi = last;
+  }
+
+  /** Call with the texture's unit active. */
+  upload() {
+    if (this.lo > this.hi) return;
+    const gl = this.gl;
+    // These are numbers, not colours. A layer sharing the context (the glass
+    // layer does) may have premultiplied unpacking on, which would scale them.
+    const premultiply = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+    if (premultiply) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    if (this.rows > this.allocated) {
+      // Exact the first time, then a quarter spare so growth is not a reallocation per row
+      this.allocated = this.allocated ? this.rows + Math.ceil(this.rows / 4) : this.rows;
+      gl.texImage2D(gl.TEXTURE_2D, 0, this.internalFormat, this.width, this.allocated, 0, this.format, this.type, null);
+      this.lo = 0;
+      this.hi = this.rows - 1;
+    }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.lo, this.width, this.hi - this.lo + 1, this.format, this.type,
+      this.data, this.lo * this.stride);
+    if (premultiply) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    this.lo = Infinity;
+    this.hi = -1;
+  }
+
+  get bytes() {
+    return Math.max(this.allocated, 1) * this.bytesPerRow;
+  }
+
+  dispose() {
+    this.gl.deleteTexture(this.texture);
+  }
+}
+
+/**
+ * Packs parsed TTF glyphs into three GPU tables:
+ * - curves (RGBA16F): quadratic Bezier control points with shared contour endpoints
+ * - bands  (RG16UI):  horizontal and vertical band headers, then each band's curves, sorted
+ * - glyphs (RGBA32F): per glyph, its em box, band transform and where its bands start
  */
 export class SlugFontAtlas {
   constructor(gl, font) {
     this.gl = gl;
     this.font = font;
     this.glyphs = new Map();
-
+    this.curves = new DataTexture(gl, TEX_WIDTH, 4, gl.RGBA16F, gl.RGBA, gl.FLOAT, Float32Array);
+    this.bands = new DataTexture(gl, TEX_WIDTH, 2, gl.RG16UI, gl.RG_INTEGER, gl.UNSIGNED_SHORT, Uint16Array);
+    this.table = new DataTexture(gl, GLYPH_COLS * 3, 4, gl.RGBA32F, gl.RGBA, gl.FLOAT, Float32Array);
     this._curveX = 0;
     this._curveY = 0;
-    this._curveRows = 1;
-    this._curveData = new Float32Array(TEX_WIDTH * 4);
-
     this._bandX = 0;
     this._bandY = 0;
-    this._bandRows = 1;
-    this._bandData = new Uint16Array(TEX_WIDTH * 2);
-
-    this.curveTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-    this.bandTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.bandTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-    this._dirty = true;
     this.stats = { packedGlyphs: 0, totalCurves: 0, curveTexels: 0, bandTexels: 0 };
-  }
-
-  _ensureCurveRows(rows) {
-    if (rows <= this._curveRows) return;
-    const next = new Float32Array(rows * TEX_WIDTH * 4);
-    next.set(this._curveData);
-    this._curveData = next;
-    this._curveRows = rows;
-  }
-
-  _ensureBandRows(rows) {
-    if (rows <= this._bandRows) return;
-    const next = new Uint16Array(rows * TEX_WIDTH * 2);
-    next.set(this._bandData);
-    this._bandData = next;
-    this._bandRows = rows;
   }
 
   _allocBandRun(len) {
     if (this._bandX + len > TEX_WIDTH) {
       this._bandX = 0;
       this._bandY++;
-      this._ensureBandRows(this._bandY + 1);
     }
+    this.bands.reserve(this._bandY + 1);
+    this.bands.touch(this._bandY);
     const x = this._bandX;
-    const y = this._bandY;
     this._bandX += len;
     this.stats.bandTexels += len;
-    return [x, y];
+    return [x, this._bandY];
   }
 
   ensureGlyph(gid) {
@@ -432,7 +443,7 @@ export class SlugFontAtlas {
 
     const g = this.font.getGlyph(gid);
     if (!g || g.empty) {
-      meta = { empty: true };
+      meta = { empty: true, index: 0 };
       this.glyphs.set(gid, meta);
       return meta;
     }
@@ -443,20 +454,20 @@ export class SlugFontAtlas {
       if (this._curveX + texelsNeeded > TEX_WIDTH) {
         this._curveX = 0;
         this._curveY++;
-        this._ensureCurveRows(this._curveY + 1);
       }
+      const data = this.curves.reserve(this._curveY + 1);
+      this.curves.touch(this._curveY);
       const rowOff = this._curveY * TEX_WIDTH;
       for (let i = 0; i < contour.length; i++) {
         const q = contour[i];
         const cx = this._curveX;
-        const cy = this._curveY;
         const idx = (rowOff + cx) * 4;
-        this._curveData[idx] = q.p1x;
-        this._curveData[idx + 1] = q.p1y;
-        this._curveData[idx + 2] = q.p2x;
-        this._curveData[idx + 3] = q.p2y;
+        data[idx] = q.p1x;
+        data[idx + 1] = q.p1y;
+        data[idx + 2] = q.p2x;
+        data[idx + 3] = q.p2y;
         packedCurves.push({
-          cx, cy,
+          cx, cy: this._curveY,
           minX: Math.min(q.p1x, q.p2x, q.p3x),
           maxX: Math.max(q.p1x, q.p2x, q.p3x),
           minY: Math.min(q.p1y, q.p2y, q.p3y),
@@ -468,28 +479,24 @@ export class SlugFontAtlas {
       }
       const last = contour[contour.length - 1];
       const idx = (rowOff + this._curveX) * 4;
-      this._curveData[idx] = last.p3x;
-      this._curveData[idx + 1] = last.p3y;
-      this._curveData[idx + 2] = 0;
-      this._curveData[idx + 3] = 0;
+      data[idx] = last.p3x;
+      data[idx + 1] = last.p3y;
+      data[idx + 2] = 0;
+      data[idx + 3] = 0;
       this._curveX++;
       this.stats.curveTexels += texelsNeeded;
     }
 
     const nCurves = packedCurves.length;
-    const bandCount = Math.max(1, Math.min(16, Math.ceil(Math.sqrt(nCurves))));
-    const numH = bandCount;
-    const numV = bandCount;
+    const numH = Math.max(1, Math.min(MAX_BANDS, nCurves));
+    const numV = numH;
     const spanX = Math.max(g.xMax - g.xMin, 1e-5);
     const spanY = Math.max(g.yMax - g.yMin, 1e-5);
     const bandScaleX = numV / spanX;
     const bandScaleY = numH / spanY;
-    const bandOffsetX = -g.xMin * bandScaleX;
-    const bandOffsetY = -g.yMin * bandScaleY;
 
     const hBands = Array.from({ length: numH }, () => []);
     const vBands = Array.from({ length: numV }, () => []);
-
     for (const c of packedCurves) {
       if (!c.isHoriz) {
         const b0 = Math.max(0, Math.min(numH - 1, Math.floor((c.minY - BAND_EPS - g.yMin) * bandScaleY)));
@@ -505,425 +512,271 @@ export class SlugFontAtlas {
     for (const list of hBands) list.sort((a, b) => b.maxX - a.maxX);
     for (const list of vBands) list.sort((a, b) => b.maxY - a.maxY);
 
+    // Headers for every band on one row, then each band's curve list on one row
     const [gx, gy] = this._allocBandRun(numH + numV);
     const baseLinear = gy * TEX_WIDTH + gx;
-
-    for (let b = 0; b < numH; b++) {
-      const list = hBands[b];
-      let offset = 0;
-      if (list.length) {
-        const [lx, ly] = this._allocBandRun(list.length);
-        offset = ly * TEX_WIDTH + lx - baseLinear;
-        for (let i = 0; i < list.length; i++) {
-          const p = (ly * TEX_WIDTH + lx + i) * 2;
-          this._bandData[p] = list[i].cx;
-          this._bandData[p + 1] = list[i].cy;
+    const writeBands = (lists, first) => {
+      for (let b = 0; b < lists.length; b++) {
+        const list = lists[b];
+        let offset = 0;
+        if (list.length) {
+          const [lx, ly] = this._allocBandRun(list.length);
+          offset = ly * TEX_WIDTH + lx - baseLinear;
+          const data = this.bands.data;
+          for (let i = 0; i < list.length; i++) {
+            const p = (ly * TEX_WIDTH + lx + i) * 2;
+            data[p] = list[i].cx;
+            data[p + 1] = list[i].cy;
+          }
         }
+        const hp = (gy * TEX_WIDTH + gx + first + b) * 2;
+        this.bands.data[hp] = list.length;
+        this.bands.data[hp + 1] = offset;
       }
-      const hp = (gy * TEX_WIDTH + gx + b) * 2;
-      this._bandData[hp] = list.length;
-      this._bandData[hp + 1] = offset;
-    }
-
-    for (let b = 0; b < numV; b++) {
-      const list = vBands[b];
-      let offset = 0;
-      if (list.length) {
-        const [lx, ly] = this._allocBandRun(list.length);
-        offset = ly * TEX_WIDTH + lx - baseLinear;
-        for (let i = 0; i < list.length; i++) {
-          const p = (ly * TEX_WIDTH + lx + i) * 2;
-          this._bandData[p] = list[i].cx;
-          this._bandData[p + 1] = list[i].cy;
-        }
-      }
-      const vp = (gy * TEX_WIDTH + gx + numH + b) * 2;
-      this._bandData[vp] = list.length;
-      this._bandData[vp + 1] = offset;
-    }
-
-    meta = {
-      empty: false,
-      xMin: g.xMin,
-      yMin: g.yMin,
-      xMax: g.xMax,
-      yMax: g.yMax,
-      bandScaleX,
-      bandScaleY,
-      bandOffsetX,
-      bandOffsetY,
-      glyphLocPacked: ((gy << 16) | gx) >>> 0,
-      bandMaxPacked: (((numH - 1) << 16) | (numV - 1)) >>> 0,
     };
+    writeBands(hBands, 0);
+    writeBands(vBands, numH);
+
+    const index = this.stats.packedGlyphs++;
+    const row = Math.floor(index / GLYPH_COLS);
+    const table = this.table.reserve(row + 1);
+    this.table.touch(row);
+    table.set([
+      g.xMin, g.yMin, g.xMax, g.yMax,
+      bandScaleX, bandScaleY, -g.xMin * bandScaleX, -g.yMin * bandScaleY,
+      gx, gy, numV - 1, numH - 1,
+    ], (row * GLYPH_COLS + index % GLYPH_COLS) * 12);
+
+    meta = { empty: false, index };
     this.glyphs.set(gid, meta);
-    this.stats.packedGlyphs++;
     this.stats.totalCurves += nCurves;
-    this._dirty = true;
     return meta;
   }
 
   prepackAscii() {
-    for (let cp = 32; cp <= 126; cp++) {
-      this.ensureGlyph(this.font.glyphIdForCodePoint(cp));
-    }
-    this.upload();
+    for (let cp = 32; cp <= 126; cp++) this.ensureGlyph(this.font.glyphIdForCodePoint(cp));
   }
 
-  upload() {
-    if (!this._dirty) return;
+  /** Binds the three tables to units 0, 1 and 3, uploading whatever changed. */
+  bind() {
     const gl = this.gl;
-    const prevPremul = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
-    if (prevPremul) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, TEX_WIDTH, this._curveRows, 0, gl.RGBA, gl.FLOAT, this._curveData);
-
+    gl.bindTexture(gl.TEXTURE_2D, this.curves.texture);
+    this.curves.upload();
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.bandTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16UI, TEX_WIDTH, this._bandRows, 0, gl.RG_INTEGER, gl.UNSIGNED_SHORT, this._bandData);
-
-    if (prevPremul) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    this._dirty = false;
+    gl.bindTexture(gl.TEXTURE_2D, this.bands.texture);
+    this.bands.upload();
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.table.texture);
+    this.table.upload();
   }
 
   get vramBytes() {
-    return this._curveRows * TEX_WIDTH * 8 + this._bandRows * TEX_WIDTH * 4;
+    return this.curves.bytes + this.bands.bytes + this.table.bytes;
   }
 
   dispose() {
-    this.gl.deleteTexture(this.curveTex);
-    this.gl.deleteTexture(this.bandTex);
+    this.curves.dispose();
+    this.bands.dispose();
+    this.table.dispose();
   }
 }
 
 /**
- * Pure-WebGL2 vector card + Slug text batch renderer:
- * 1 instanced draw for all SDF card shells + 1 instanced draw for all Slug glyphs.
+ * Cards and their text in one instanced draw. The instances are a stream in
+ * paint order (a shell, its glyphs, the next shell, ...), so a card covers
+ * the text of every card under it. What moves per frame is one row of card
+ * state, not the stream.
  */
 export class SlugCardRenderer {
-  constructor(gl, font, { maxCards = 256, maxGlyphs = 4096, opticalWeight = 0 } = {}) {
+  constructor(gl, font, { opticalWeight = 0 } = {}) {
     this.gl = gl;
     this.font = font;
     this.opticalWeight = opticalWeight;
     this.atlas = new SlugFontAtlas(gl, font);
-
-    this.slugProg = compile(gl, SLUG_VS, SLUG_FS);
-    this.uCssRes = gl.getUniformLocation(this.slugProg, "uCssResolution");
-    this.uPxRes = gl.getUniformLocation(this.slugProg, "uPixelResolution");
-    this.uOpticalWeight = gl.getUniformLocation(this.slugProg, "uOpticalWeight");
-    gl.useProgram(this.slugProg);
-    gl.uniform1i(gl.getUniformLocation(this.slugProg, "uCurveTex"), 0);
-    gl.uniform1i(gl.getUniformLocation(this.slugProg, "uBandTex"), 1);
-    gl.uniform1i(gl.getUniformLocation(this.slugProg, "uCardXformTex"), 2);
-
-    this.cardProg = compile(gl, CARD_VS, CARD_FS);
-    this.uCardRes = gl.getUniformLocation(this.cardProg, "uResolution");
-
-    this._maxCards = Math.max(16, maxCards);
-    this._xformData = new Float32Array(this._maxCards * 4);
-    this.xformTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.xformTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this._allocXformTex();
-    this.xformCount = 0;
-
-    this._maxGlyphs = Math.max(64, maxGlyphs);
-    this._glyphBuf = new ArrayBuffer(this._maxGlyphs * 64);
-    this._glyphF32 = new Float32Array(this._glyphBuf);
-    this._glyphU32 = new Uint32Array(this._glyphBuf);
-    this.glyphCount = 0;
-    this._glyphsDirty = true;
-
-    this.slugVao = gl.createVertexArray();
-    this.slugVbo = gl.createBuffer();
-    gl.bindVertexArray(this.slugVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.slugVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this._glyphBuf.byteLength, gl.DYNAMIC_DRAW);
-    for (let i = 0; i < 3; i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 64, i * 16);
-      gl.vertexAttribDivisor(i, 1);
-    }
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_INT, 64, 48);
-    gl.vertexAttribDivisor(3, 1);
-
-    this._cardF32 = new Float32Array(this._maxCards * 16);
+    this.cards = new DataTexture(gl, CARD_COLS * 4, 4, gl.RGBA32F, gl.RGBA, gl.FLOAT, Float32Array);
     this.cardCount = 0;
 
-    this.cardVao = gl.createVertexArray();
-    this.cardVbo = gl.createBuffer();
-    gl.bindVertexArray(this.cardVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cardVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this._cardF32.byteLength, gl.STREAM_DRAW);
-    for (let i = 0; i < 4; i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 64, i * 16);
-      gl.vertexAttribDivisor(i, 1);
-    }
+    this.program = compile(gl, VS, FS);
+    this.uCssRes = gl.getUniformLocation(this.program, "uCssResolution");
+    this.uPxRes = gl.getUniformLocation(this.program, "uPixelResolution");
+    this.uOpticalWeight = gl.getUniformLocation(this.program, "uOpticalWeight");
+    gl.useProgram(this.program);
+    gl.uniform1i(gl.getUniformLocation(this.program, "uCurveTex"), 0);
+    gl.uniform1i(gl.getUniformLocation(this.program, "uBandTex"), 1);
+    gl.uniform1i(gl.getUniformLocation(this.program, "uCards"), 2);
+    gl.uniform1i(gl.getUniformLocation(this.program, "uGlyphs"), 3);
+
+    this._buf = new ArrayBuffer(256 * INSTANCE_BYTES);
+    this._f32 = new Float32Array(this._buf);
+    this._u32 = new Uint32Array(this._buf);
+    this.count = 0;
+    this.glyphCount = 0;
+    // Bytes of the stream the GPU buffer does not have yet
+    this._dirtyFrom = 0;
+    this._allocated = 0;
+
+    this.vao = gl.createVertexArray();
+    this.vbo = gl.createBuffer();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, INSTANCE_BYTES, 0);
+    gl.vertexAttribDivisor(0, 1);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribIPointer(1, 3, gl.UNSIGNED_INT, INSTANCE_BYTES, 12);
+    gl.vertexAttribDivisor(1, 1);
     gl.bindVertexArray(null);
   }
 
-  _allocXformTex() {
-    const gl = this.gl;
-    const prevPremul = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
-    if (prevPremul) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.bindTexture(gl.TEXTURE_2D, this.xformTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this._maxCards, 1, 0, gl.RGBA, gl.FLOAT, this._xformData);
-    if (prevPremul) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  }
-
-  _growCards(needed) {
-    if (needed <= this._maxCards) return;
-    const nextCap = Math.max(needed, this._maxCards * 2);
-    const nextXform = new Float32Array(nextCap * 4);
-    nextXform.set(this._xformData);
-    this._xformData = nextXform;
-
-    const nextCard = new Float32Array(nextCap * 16);
-    nextCard.set(this._cardF32);
-    this._cardF32 = nextCard;
-    this._maxCards = nextCap;
-
-    this._allocXformTex();
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.cardVbo);
-    this.gl.bufferData(this.gl.ARRAY_BUFFER, this._cardF32.byteLength, this.gl.STREAM_DRAW);
-  }
-
-  _growGlyphs(needed) {
-    if (needed <= this._maxGlyphs) return;
-    const nextCap = Math.max(needed, this._maxGlyphs * 2);
-    const nextBuf = new ArrayBuffer(nextCap * 64);
-    new Uint8Array(nextBuf).set(new Uint8Array(this._glyphBuf));
-    this._glyphBuf = nextBuf;
-    this._glyphF32 = new Float32Array(nextBuf);
-    this._glyphU32 = new Uint32Array(nextBuf);
-    this._maxGlyphs = nextCap;
-
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.slugVbo);
-    this.gl.bufferData(this.gl.ARRAY_BUFFER, this._glyphBuf.byteLength, this.gl.DYNAMIC_DRAW);
-    this._glyphsDirty = true;
-  }
-
-  beginCards() {
-    this.cardCount = 0;
-    this.xformCount = 0;
-  }
-
-  beginGlyphs() {
-    this.glyphCount = 0;
-    this._glyphsDirty = true;
-  }
-
+  /** Empties the stream. Card state set with setCard() is kept. */
   begin() {
-    this.beginCards();
-    this.beginGlyphs();
+    this.count = 0;
+    this.glyphCount = 0;
+    this._dirtyFrom = 0;
   }
 
-  setCardTransform(cardIndex, x, y, scaleX = 1, scaleY = 1) {
-    this._growCards(cardIndex + 1);
-    const o = cardIndex * 4;
-    this._xformData[o] = x;
-    this._xformData[o + 1] = y;
-    this._xformData[o + 2] = scaleX;
-    this._xformData[o + 3] = scaleY;
-    if (cardIndex + 1 > this.xformCount) this.xformCount = cardIndex + 1;
-  }
-
-  addCard(x, y, w, h, radius, fill, stroke = [0, 0, 0, 0], opacity = 1, scaleX = 1, scaleY = 1) {
-    const idx = this.cardCount;
-    this._growCards(idx + 1);
-    const o = idx * 16;
-    const f = this._cardF32;
-    f[o] = x; f[o + 1] = y; f[o + 2] = w; f[o + 3] = h;
-    f[o + 4] = fill[0]; f[o + 5] = fill[1]; f[o + 6] = fill[2]; f[o + 7] = fill[3] ?? 1;
-    f[o + 8] = stroke[0]; f[o + 9] = stroke[1]; f[o + 10] = stroke[2]; f[o + 11] = stroke[3] ?? 0;
-    f[o + 12] = radius; f[o + 13] = opacity; f[o + 14] = 0; f[o + 15] = 0;
-    this.cardCount++;
-    this.setCardTransform(idx, x, y, scaleX, scaleY);
-    return idx;
+  _slots(n) {
+    const start = this.count;
+    const need = (start + n) * INSTANCE_BYTES;
+    if (need > this._buf.byteLength) {
+      const next = new ArrayBuffer(Math.max(need, this._buf.byteLength * 2));
+      new Uint8Array(next).set(new Uint8Array(this._buf));
+      this._buf = next;
+      this._f32 = new Float32Array(next);
+      this._u32 = new Uint32Array(next);
+    }
+    this.count += n;
+    if (start < this._dirtyFrom) this._dirtyFrom = start;
+    return start;
   }
 
   /**
-   * Appends pre-laid-out glyphs in card-local coordinates bound to `cardIndex`.
-   * Pass `reserve` to allocate extra slack for in-place `patchLaidText()` edits.
+   * One card's state for this frame: where it is, how its text scales with
+   * it, and what its shell looks like. Colours are [r, g, b, a] in 0..1.
+   */
+  setCard(index, x, y, w, h, radius, fill, stroke, strokeWidth = 0, opacity = 1, scaleX = 1, scaleY = 1) {
+    const row = Math.floor(index / CARD_COLS);
+    const d = this.cards.reserve(row + 1);
+    this.cards.touch(row);
+    const o = index * 16;
+    d[o] = x; d[o + 1] = y; d[o + 2] = scaleX; d[o + 3] = scaleY;
+    d[o + 4] = w; d[o + 5] = h; d[o + 6] = radius; d[o + 7] = opacity;
+    d[o + 8] = fill[0]; d[o + 9] = fill[1]; d[o + 10] = fill[2]; d[o + 11] = fill[3] ?? 1;
+    d[o + 12] = stroke[0]; d[o + 13] = stroke[1]; d[o + 14] = stroke[2]; d[o + 15] = strokeWidth;
+    if (index >= this.cardCount) this.cardCount = index + 1;
+  }
+
+  /** Appends the card's rounded rectangle to the stream. */
+  addShell(cardIndex) {
+    const i = this._slots(1) * 6;
+    this._u32[i + 3] = SHELL;
+    this._u32[i + 5] = cardIndex;
+  }
+
+  _write(slot, laid, localX, localY, packedColor, cardIndex, limit) {
+    const f32 = this._f32;
+    const u32 = this._u32;
+    let written = 0;
+    for (const g of laid.glyphs) {
+      const meta = this.atlas.ensureGlyph(g.gid);
+      if (meta.empty) continue;
+      if (written === limit) return -1;
+      const i = (slot + written++) * 6;
+      f32[i] = localX + g.x;
+      f32[i + 1] = localY + g.y;
+      f32[i + 2] = g.size;
+      u32[i + 3] = meta.index;
+      u32[i + 4] = packedColor;
+      u32[i + 5] = cardIndex;
+    }
+    // Size 0 marks a slot held in reserve
+    for (let k = written; k < limit; k++) {
+      const i = (slot + k) * 6;
+      f32[i + 2] = 0;
+      u32[i + 3] = 0;
+      u32[i + 5] = cardIndex;
+    }
+    return written;
+  }
+
+  /**
+   * Appends laid-out glyphs in card-local coordinates. `reserve` keeps extra
+   * slots so patchLaidText() can fit longer text later without a rebuild.
    */
   addLaidText(laid, localX, localY, packedColor, cardIndex = 0, reserve = 0) {
-    const list = laid.glyphs;
-    const start = this.glyphCount;
-    let nonEmpty = 0;
-    for (let i = 0; i < list.length; i++) {
-      if (!this.atlas.ensureGlyph(list[i].gid).empty) nonEmpty++;
-    }
-    const slots = Math.max(nonEmpty, reserve);
-    this._growGlyphs(start + slots);
-
-    const f32 = this._glyphF32;
-    const u32 = this._glyphU32;
-    let written = 0;
-    for (let i = 0; i < list.length; i++) {
-      const g = list[i];
-      const meta = this.atlas.ensureGlyph(g.gid);
-      if (meta.empty) continue;
-      const o = (start + written) * 16;
-      f32[o] = localX + g.x;
-      f32[o + 1] = localY + g.y;
-      f32[o + 2] = g.size;
-      f32[o + 3] = 0;
-      f32[o + 4] = meta.xMin;
-      f32[o + 5] = meta.yMin;
-      f32[o + 6] = meta.xMax;
-      f32[o + 7] = meta.yMax;
-      f32[o + 8] = meta.bandScaleX;
-      f32[o + 9] = meta.bandScaleY;
-      f32[o + 10] = meta.bandOffsetX;
-      f32[o + 11] = meta.bandOffsetY;
-      u32[o + 12] = meta.glyphLocPacked;
-      u32[o + 13] = meta.bandMaxPacked;
-      u32[o + 14] = packedColor;
-      u32[o + 15] = cardIndex >>> 0;
-      written++;
-    }
-    for (; written < slots; written++) {
-      f32[(start + written) * 16 + 2] = 0;
-    }
-    this.glyphCount = start + slots;
-    this._glyphsDirty = true;
-    return { start, count: slots };
+    let glyphs = 0;
+    for (const g of laid.glyphs) if (!this.atlas.ensureGlyph(g.gid).empty) glyphs++;
+    const count = Math.max(glyphs, reserve);
+    const start = this._slots(count);
+    this._write(start, laid, localX, localY, packedColor, cardIndex, count);
+    this.glyphCount += count;
+    return { start, count };
   }
 
-  /**
-   * Patches a glyph range in place and uploads only that sub-buffer slice.
-   * Returns false if the new text needs more slots than `range.count`.
-   */
+  /** Rewrites a range in place. False when the text needs more slots than the range has. */
   patchLaidText(range, laid, localX, localY, packedColor, cardIndex = 0) {
-    const list = laid.glyphs;
-    let needed = 0;
-    for (let i = 0; i < list.length; i++) {
-      if (!this.atlas.ensureGlyph(list[i].gid).empty) needed++;
-    }
-    if (needed > range.count) return false;
-
-    const f32 = this._glyphF32;
-    const u32 = this._glyphU32;
-    let written = 0;
-    for (let i = 0; i < list.length; i++) {
-      const g = list[i];
-      const meta = this.atlas.ensureGlyph(g.gid);
-      if (meta.empty) continue;
-      const o = (range.start + written) * 16;
-      f32[o] = localX + g.x;
-      f32[o + 1] = localY + g.y;
-      f32[o + 2] = g.size;
-      f32[o + 3] = 0;
-      f32[o + 4] = meta.xMin;
-      f32[o + 5] = meta.yMin;
-      f32[o + 6] = meta.xMax;
-      f32[o + 7] = meta.yMax;
-      f32[o + 8] = meta.bandScaleX;
-      f32[o + 9] = meta.bandScaleY;
-      f32[o + 10] = meta.bandOffsetX;
-      f32[o + 11] = meta.bandOffsetY;
-      u32[o + 12] = meta.glyphLocPacked;
-      u32[o + 13] = meta.bandMaxPacked;
-      u32[o + 14] = packedColor;
-      u32[o + 15] = cardIndex >>> 0;
-      written++;
-    }
-    for (; written < range.count; written++) {
-      f32[(range.start + written) * 16 + 2] = 0;
-    }
-    if (!this._glyphsDirty) {
-      const gl = this.gl;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.slugVbo);
-      gl.bufferSubData(
-        gl.ARRAY_BUFFER,
-        range.start * 64,
-        this._glyphF32.subarray(range.start * 16, (range.start + range.count) * 16)
-      );
-    }
+    if (this._write(range.start, laid, localX, localY, packedColor, cardIndex, range.count) < 0) return false;
+    const gl = this.gl;
+    if (range.start >= this._dirtyFrom) return true;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, range.start * INSTANCE_BYTES, new Uint8Array(this._buf, range.start * INSTANCE_BYTES, range.count * INSTANCE_BYTES));
     return true;
   }
 
   draw(cssW, cssH, pxW, pxH, { clear = true } = {}) {
     const gl = this.gl;
-    this.atlas.upload();
     if (clear) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
+    if (!this.count) return 0;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    let draws = 0;
-    if (this.cardCount > 0) {
-      gl.useProgram(this.cardProg);
-      gl.uniform2f(this.uCardRes, cssW, cssH);
-      gl.bindVertexArray(this.cardVao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.cardVbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this._cardF32.subarray(0, this.cardCount * 16));
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.cardCount);
-      draws++;
-    }
-
-    if (this.glyphCount > 0) {
-      if (this.xformCount > 0) {
-        const prevPremul = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
-        if (prevPremul) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-        gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, this.xformTex);
-        gl.texSubImage2D(
-          gl.TEXTURE_2D, 0, 0, 0, this.xformCount, 1, gl.RGBA, gl.FLOAT,
-          this._xformData.subarray(0, this.xformCount * 4)
-        );
-        if (prevPremul) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.bindVertexArray(this.vao);
+    if (this._dirtyFrom < this.count) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+      if (this._buf.byteLength > this._allocated) {
+        gl.bufferData(gl.ARRAY_BUFFER, this._buf.byteLength, gl.DYNAMIC_DRAW);
+        this._allocated = this._buf.byteLength;
+        this._dirtyFrom = 0;
       }
-
-      gl.useProgram(this.slugProg);
-      gl.uniform2f(this.uCssRes, cssW, cssH);
-      gl.uniform2f(this.uPxRes, pxW, pxH);
-      gl.uniform1f(this.uOpticalWeight, this.opticalWeight);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.atlas.curveTex);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.atlas.bandTex);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, this.xformTex);
-      gl.bindVertexArray(this.slugVao);
-      if (this._glyphsDirty) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.slugVbo);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this._glyphF32.subarray(0, this.glyphCount * 16));
-        this._glyphsDirty = false;
-      }
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.glyphCount);
-      draws++;
+      const from = this._dirtyFrom * INSTANCE_BYTES;
+      gl.bufferSubData(gl.ARRAY_BUFFER, from, new Uint8Array(this._buf, from, this.count * INSTANCE_BYTES - from));
     }
+    this._dirtyFrom = Infinity;
 
+    this.atlas.bind();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.cards.texture);
+    this.cards.upload();
+
+    gl.useProgram(this.program);
+    gl.uniform2f(this.uCssRes, cssW, cssH);
+    gl.uniform2f(this.uPxRes, pxW, pxH);
+    gl.uniform1f(this.uOpticalWeight, this.opticalWeight);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
     gl.bindVertexArray(null);
-    return draws;
+    return 1;
   }
 
+  /** Bytes in use: the atlas, the instance stream and the card rows. */
   get activeVramBytes() {
-    return this.atlas.vramBytes + this.glyphCount * 64 + this.cardCount * 80;
+    return this.atlas.vramBytes + this.count * INSTANCE_BYTES + this.cardCount * 64;
   }
 
+  /** Bytes allocated on the GPU. */
   get vramBytes() {
-    return this.atlas.vramBytes + this._glyphBuf.byteLength + this._cardF32.byteLength + this._xformData.byteLength;
+    return this.atlas.vramBytes + this._allocated + this.cards.bytes;
   }
 
   dispose() {
     const gl = this.gl;
     this.atlas.dispose();
-    gl.deleteTexture(this.xformTex);
-    gl.deleteProgram(this.slugProg);
-    gl.deleteProgram(this.cardProg);
-    gl.deleteVertexArray(this.slugVao);
-    gl.deleteBuffer(this.slugVbo);
-    gl.deleteVertexArray(this.cardVao);
-    gl.deleteBuffer(this.cardVbo);
+    this.cards.dispose();
+    gl.deleteProgram(this.program);
+    gl.deleteVertexArray(this.vao);
+    gl.deleteBuffer(this.vbo);
   }
 }

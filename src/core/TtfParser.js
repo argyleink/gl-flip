@@ -3,8 +3,9 @@
  * Zero-dependency, lazy TrueType (.ttf) parser for WebGL2 Slug rendering.
  *
  * Parses sfnt tables (head, maxp, hhea, OS/2, hmtx, loca, cmap fmt 4/12,
- * kern fmt 0, GPOS PairPos fmt 1/2, plus variable-font fvar/avar/gvar/HVAR)
- * in ~1ms and decodes glyf quadratic Bezier contours lazily per glyph.
+ * kern fmt 0, GPOS PairPos fmt 1/2, plus variable-font fvar/avar/gvar/HVAR
+ * and the GDEF variation store behind GPOS values) in ~1ms and decodes glyf
+ * quadratic Bezier contours lazily per glyph.
  */
 
 function u16(b, p) { return (b[p] << 8) | b[p + 1]; }
@@ -169,17 +170,34 @@ function valueRecordXAdvance(b, off, vf) {
   return i16(b, p);
 }
 
-/** Parses OpenType GPOS LookupType 2 (PairPos Format 1 & 2) xAdvance kerning. */
-function parseGposKerning(b, off) {
+// In a variable font the xAdvance device offset points at a VariationIndex
+// table: where this value's deltas sit in the GDEF variation store.
+// `parent` is the table the offset counts from. Returns -1 when there is none.
+function valueRecordXAdvanceVariation(b, off, vf, parent) {
+  if (!(vf & 0x0040)) return -1;
+  let p = off;
+  for (let bit = 1; bit < 0x40; bit <<= 1) if (vf & bit) p += 2;
+  const device = u16(b, p);
+  if (!device || u16(b, parent + device + 4) !== 0x8000) return -1;
+  return u16(b, parent + device) * 65536 + u16(b, parent + device + 2);
+}
+
+/**
+ * Horizontal kerning from GPOS LookupType 2 (PairPos formats 1 and 2).
+ * `variation(index)` returns the delta for a VariationIndex at the font's
+ * current axis values, or is null for a static font or the default instance.
+ */
+function parseGposKerning(b, off, variation) {
   const lookupListOff = off + u16(b, off + 8);
   const lookupCount = u16(b, lookupListOff);
-  const pairMaps = [];
-  const classTables = [];
+  // Within a lookup the first subtable that covers the pair wins. Lookups add up.
+  const lookups = [];
 
   for (let i = 0; i < lookupCount; i++) {
     const lOff = lookupListOff + u16(b, lookupListOff + 2 + i * 2);
     const type = u16(b, lOff);
     const subCount = u16(b, lOff + 4);
+    const subtables = [];
     for (let s = 0; s < subCount; s++) {
       let sOff = lOff + u16(b, lOff + 6 + s * 2);
       let curType = type;
@@ -189,71 +207,70 @@ function parseGposKerning(b, off) {
       }
       if (curType !== 2) continue;
       const fmt = u16(b, sOff);
-      const covOff = sOff + u16(b, sOff + 2);
+      const cov = parseCoverage(b, sOff + u16(b, sOff + 2));
       const vf1 = u16(b, sOff + 4);
       const vf2 = u16(b, sOff + 6);
       if (!(vf1 & 0x0004)) continue;
       const sz1 = valueRecordSize(vf1);
-      const sz2 = valueRecordSize(vf2);
+      const stride = sz1 + valueRecordSize(vf2);
 
       if (fmt === 1) {
-        const cov = parseCoverage(b, covOff);
         const setCount = u16(b, sOff + 8);
-        const pairs = new Map();
-        const revCov = new Uint16Array(setCount);
-        for (const [gid, idx] of cov) if (idx < setCount) revCov[idx] = gid;
-        for (let ci = 0; ci < setCount; ci++) {
+        const values = new Map();
+        const vars = new Map();
+        for (const [left, ci] of cov) {
+          if (ci >= setCount) continue;
           const psOff = sOff + u16(b, sOff + 10 + ci * 2);
           const pvCount = u16(b, psOff);
-          const left = revCov[ci];
           let p = psOff + 2;
           for (let k = 0; k < pvCount; k++) {
-            const right = u16(b, p); p += 2;
-            const xAdv = valueRecordXAdvance(b, p, vf1);
-            p += sz1 + sz2;
-            if (xAdv) pairs.set((left << 16) | right, xAdv);
+            const key = left * 65536 + u16(b, p);
+            values.set(key, valueRecordXAdvance(b, p + 2, vf1));
+            const index = valueRecordXAdvanceVariation(b, p + 2, vf1, psOff);
+            if (index >= 0) vars.set(key, index);
+            p += 2 + stride;
           }
         }
-        if (pairs.size) pairMaps.push(pairs);
+        subtables.push({ values, vars });
       } else if (fmt === 2) {
-        const cov = parseCoverage(b, covOff);
         const cls1 = parseClassDef(b, sOff + u16(b, sOff + 8));
         const cls2 = parseClassDef(b, sOff + u16(b, sOff + 10));
         const n1 = u16(b, sOff + 12);
         const n2 = u16(b, sOff + 14);
-        const stride = sz1 + sz2;
         const matrix = new Int16Array(n1 * n2);
+        const vars = vf1 & 0x0040 ? new Float64Array(n1 * n2).fill(-1) : null;
         let p = sOff + 16;
-        for (let c1 = 0; c1 < n1; c1++) {
-          for (let c2 = 0; c2 < n2; c2++) {
-            matrix[c1 * n2 + c2] = valueRecordXAdvance(b, p, vf1);
-            p += stride;
-          }
+        for (let c = 0; c < n1 * n2; c++) {
+          matrix[c] = valueRecordXAdvance(b, p, vf1);
+          if (vars) vars[c] = valueRecordXAdvanceVariation(b, p, vf1, sOff);
+          p += stride;
         }
-        classTables.push({ cov, cls1, cls2, n2, matrix });
+        subtables.push({ cov, cls1, cls2, n2, matrix, vars });
       }
     }
+    if (subtables.length) lookups.push(subtables);
   }
 
-  if (!pairMaps.length && !classTables.length) return null;
+  if (!lookups.length) return null;
+  const delta = (index) => (variation && index >= 0 ? variation(index) : 0);
   const cache = new Map();
   return (l, r) => {
-    const key = (l << 16) | r;
+    const key = l * 65536 + r;
     let v = cache.get(key);
     if (v !== undefined) return v;
     v = 0;
-    for (let i = 0; i < pairMaps.length; i++) {
-      const pv = pairMaps[i].get(key);
-      if (pv !== undefined) { v = pv; break; }
-    }
-    if (v === 0) {
-      for (let i = 0; i < classTables.length; i++) {
-        const ct = classTables[i];
-        if (!ct.cov.has(l)) continue;
-        const c1 = ct.cls1.get(l) || 0;
-        const c2 = ct.cls2.get(r) || 0;
-        const mv = ct.matrix[c1 * ct.n2 + c2];
-        if (mv !== 0) { v = mv; break; }
+    for (const subtables of lookups) {
+      for (const t of subtables) {
+        if (t.values) {
+          const value = t.values.get(key);
+          if (value === undefined) continue;
+          v += value + delta(t.vars.get(key) ?? -1);
+        } else {
+          if (!t.cov.has(l)) continue;
+          const c = (t.cls1.get(l) || 0) * t.n2 + (t.cls2.get(r) || 0);
+          v += t.matrix[c] + (t.vars ? delta(t.vars[c]) : 0);
+        }
+        break;
       }
     }
     cache.set(key, v);
@@ -536,10 +553,9 @@ function applyGvarDeltas(b, sb, gvar, gid, normCoords, xs, ys, endPts) {
   }
 }
 
-function parseHvar(b, sb, off) {
-  const ivsOff = off + u32(b, off + 4);
-  const advMapOff = u32(b, off + 8);
-
+// ItemVariationStore: rows of per-region deltas, shared by HVAR (advances)
+// and GDEF (GPOS values). Returns (outer, inner, coords) => delta in font units.
+function parseItemVariationStore(b, sb, ivsOff) {
   const regionListOff = ivsOff + u32(b, ivsOff + 2);
   const axisCount = u16(b, regionListOff);
   const regionCount = u16(b, regionListOff + 2);
@@ -570,37 +586,14 @@ function parseHvar(b, sb, off) {
     const regIndices = new Uint16Array(regIdxCount);
     let dp = dsOff + 6;
     for (let k = 0; k < regIdxCount; k++) { regIndices[k] = u16(b, dp); dp += 2; }
-    dataSets[d] = { itemCount, longWords, wordCount, regIndices, dataStart: dp };
+    const rowBytes = longWords ? wordCount * 4 + (regIdxCount - wordCount) * 2 : wordCount * 2 + (regIdxCount - wordCount);
+    dataSets[d] = { itemCount, longWords, wordCount, regIndices, rowBytes, dataStart: dp };
   }
 
-  let mapFn = (gid) => [0, gid];
-  if (advMapOff) {
-    const mOff = off + advMapOff;
-    const fmt = b[mOff];
-    const entryFmt = b[mOff + 1];
-    const mapCount = fmt === 0 ? u16(b, mOff + 2) : u32(b, mOff + 2);
-    const entriesOff = mOff + (fmt === 0 ? 4 : 6);
-    const innerBits = (entryFmt & 0x0f) + 1;
-    const entrySize = ((entryFmt >> 4) & 0x03) + 1;
-    const innerMask = (1 << innerBits) - 1;
-    mapFn = (gid) => {
-      const idx = Math.min(gid, mapCount - 1);
-      let v = 0;
-      const ep = entriesOff + idx * entrySize;
-      for (let k = 0; k < entrySize; k++) v = (v << 8) | b[ep + k];
-      return [v >>> innerBits, v & innerMask];
-    };
-  }
-
-  return (gid, normCoords) => {
-    if (!normCoords) return 0;
-    const [outer, inner] = mapFn(gid);
+  return (outer, inner, coords) => {
     const ds = dataSets[outer];
     if (!ds || inner >= ds.itemCount) return 0;
-    const rowBytes = ds.longWords
-      ? ds.wordCount * 4 + (ds.regIndices.length - ds.wordCount) * 2
-      : ds.wordCount * 2 + (ds.regIndices.length - ds.wordCount);
-    let p = ds.dataStart + inner * rowBytes;
+    let p = ds.dataStart + inner * ds.rowBytes;
     let acc = 0;
     for (let k = 0; k < ds.regIndices.length; k++) {
       let delta;
@@ -611,10 +604,31 @@ function parseHvar(b, sb, off) {
       }
       if (delta !== 0) {
         const reg = regions[ds.regIndices[k]];
-        acc += tupleScalar(reg[0], reg[1], reg[2], normCoords) * delta;
+        acc += tupleScalar(reg[0], reg[1], reg[2], coords) * delta;
       }
     }
     return acc;
+  };
+}
+
+function parseHvar(b, sb, off) {
+  const store = parseItemVariationStore(b, sb, off + u32(b, off + 4));
+  const advMapOff = u32(b, off + 8);
+  if (!advMapOff) return (gid, coords) => (coords ? store(0, gid, coords) : 0);
+
+  const mOff = off + advMapOff;
+  const fmt = b[mOff];
+  const entryFmt = b[mOff + 1];
+  const mapCount = fmt === 0 ? u16(b, mOff + 2) : u32(b, mOff + 2);
+  const entriesOff = mOff + (fmt === 0 ? 4 : 6);
+  const innerBits = (entryFmt & 0x0f) + 1;
+  const entrySize = ((entryFmt >> 4) & 0x03) + 1;
+  return (gid, coords) => {
+    if (!coords) return 0;
+    let v = 0;
+    const ep = entriesOff + Math.min(gid, mapCount - 1) * entrySize;
+    for (let k = 0; k < entrySize; k++) v = v * 256 + b[ep + k];
+    return store(Math.floor(v / 2 ** innerBits), v % 2 ** innerBits, coords);
   };
 }
 
@@ -781,15 +795,25 @@ export function parseTtf(arrayBuffer, { axes: axisValues = null } = {}) {
 
   const glyfOff = tables.glyf[0];
   const glyphIdForCodePoint = parseCmap(b, tables.cmap[0]);
-  const gposKern = tables.GPOS ? parseGposKerning(b, tables.GPOS[0]) : null;
-  const legacyKern = !gposKern && tables.kern ? parseLegacyKern(b, tables.kern[0]) : null;
-  const kerning = gposKern || legacyKern || (() => 0);
 
   const fvar = tables.fvar ? parseFvar(b, tables.fvar[0]) : null;
   const avar = tables.avar ? parseAvar(b, tables.avar[0]) : null;
   const gvar = fvar && tables.gvar ? parseGvarHeader(b, tables.gvar[0]) : null;
   const hvar = fvar && tables.HVAR ? parseHvar(b, sb, tables.HVAR[0]) : null;
   const normCoords = fvar && axisValues ? normalizeAxes(fvar, avar, axisValues) : null;
+
+  // GDEF 1.3 holds the variation store that GPOS values point into
+  let kernVariation = null;
+  if (normCoords && tables.GDEF && u16(b, tables.GDEF[0] + 2) >= 3) {
+    const storeOff = u32(b, tables.GDEF[0] + 14);
+    if (storeOff) {
+      const store = parseItemVariationStore(b, sb, tables.GDEF[0] + storeOff);
+      kernVariation = (index) => store(Math.floor(index / 65536), index % 65536, normCoords);
+    }
+  }
+  const gposKern = tables.GPOS ? parseGposKerning(b, tables.GPOS[0], kernVariation) : null;
+  const legacyKern = !gposKern && tables.kern ? parseLegacyKern(b, tables.kern[0]) : null;
+  const kerning = gposKern || legacyKern || (() => 0);
 
   const scale = 1 / unitsPerEm;
   const glyphCache = new Map();

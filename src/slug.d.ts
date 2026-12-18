@@ -84,38 +84,42 @@ export interface GlyphRange {
 
 export class SlugFontAtlas {
   constructor(gl: WebGL2RenderingContext, font: ParsedTtfFont);
-  readonly curveTex: WebGLTexture;
-  readonly bandTex: WebGLTexture;
+  /** Bytes allocated for the curve, band and glyph tables. */
   readonly vramBytes: number;
   readonly stats: { packedGlyphs: number; totalCurves: number; curveTexels: number; bandTexels: number };
   prepackAscii(): void;
-  upload(): void;
+  /** Binds the tables to units 0, 1 and 3, uploading the rows that changed. */
+  bind(): void;
   dispose(): void;
 }
 
 export interface SlugCardRendererOptions {
-  maxCards?: number;
-  maxGlyphs?: number;
+  /** 0 to 1. Blends coverage toward its square root, for small or light text. */
   opticalWeight?: number;
 }
 
+/** Cards and their text as one instanced draw, in the order they were added. */
 export class SlugCardRenderer {
   constructor(gl: WebGL2RenderingContext, font: ParsedTtfFont, options?: SlugCardRendererOptions);
   readonly atlas: SlugFontAtlas;
+  /** Instances in the stream: shells, glyphs and reserved slots. */
+  readonly count: number;
+  readonly glyphCount: number;
+  readonly cardCount: number;
   readonly activeVramBytes: number;
   readonly vramBytes: number;
   opticalWeight: number;
-  cardCount: number;
-  glyphCount: number;
+  /** Empties the stream. Card state is kept. */
   begin(): void;
-  beginCards(): void;
-  beginGlyphs(): void;
-  setCardTransform(cardIndex: number, x: number, y: number, scaleX?: number, scaleY?: number): void;
-  addCard(
-    x: number, y: number, w: number, h: number, radius: number,
-    fill: readonly number[], stroke?: readonly number[], opacity?: number, scaleX?: number, scaleY?: number
-  ): number;
+  /** One card's state for the next draw. Colors are 0 to 1, `stroke` is rgb. */
+  setCard(
+    index: number, x: number, y: number, w: number, h: number, radius: number,
+    fill: readonly number[], stroke: readonly number[], strokeWidth?: number, opacity?: number, scaleX?: number, scaleY?: number
+  ): void;
+  /** Appends the card's rounded rectangle. Whatever is added after it paints over it. */
+  addShell(cardIndex: number): void;
   addLaidText(laid: LayoutResult, localX: number, localY: number, packedColor: number, cardIndex?: number, reserve?: number): GlyphRange;
+  /** False when the text needs more slots than the range holds. */
   patchLaidText(range: GlyphRange, laid: LayoutResult, localX: number, localY: number, packedColor: number, cardIndex?: number): boolean;
   draw(cssW: number, cssH: number, pxW: number, pxH: number, options?: { clear?: boolean }): number;
   dispose(): void;

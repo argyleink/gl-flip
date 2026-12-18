@@ -2,9 +2,10 @@
  * SlugSurface.js
  * Resolution-independent WebGL2 card and text surface driven by GlFlip springs.
  *
- * Works in every WebGL2 browser (Chrome, Safari, Firefox) with zero HTML-in-Canvas
- * flags and zero per-card DOM textures. All cards share one 64 KB+ Slug font atlas
- * and draw in 2 instanced WebGL2 calls per frame (1 SDF shells + 1 Slug glyphs).
+ * Needs WebGL2 and a TrueType file, not HTML-in-Canvas and not a texture per
+ * card. Every card shares one font atlas and the whole surface is one
+ * instanced draw, in z order. The cards are pixels only: nothing here is in
+ * the DOM, the accessibility tree or the tab order.
  */
 
 import { SpringRect, PHYSICS_PRESETS } from "./Physics.js";
@@ -55,7 +56,7 @@ export class SlugSurface {
 
     this.cards = [];
     this._cardSet = new Set();
-    this._needsGlyphRebuild = true;
+    this._needsRebuild = true;
     this._orderDirty = false;
     this._lost = false;
     this._raf = 0;
@@ -93,7 +94,7 @@ export class SlugSurface {
       this._onRestored = () => {
         this._lost = false;
         this._initGl();
-        this._needsGlyphRebuild = true;
+        this._needsRebuild = true;
         this._resize();
         this._wake();
       };
@@ -181,7 +182,7 @@ export class SlugSurface {
     this.cards.push(card);
     this._cardSet.add(card);
     this._orderDirty = true;
-    this._needsGlyphRebuild = true;
+    this._needsRebuild = true;
     this._wake();
     return card;
   }
@@ -191,7 +192,7 @@ export class SlugSurface {
     this._cardSet.delete(card);
     const idx = this.cards.indexOf(card);
     if (idx !== -1) this.cards.splice(idx, 1);
-    this._needsGlyphRebuild = true;
+    this._needsRebuild = true;
     this._wake();
     return true;
   }
@@ -239,7 +240,7 @@ export class SlugSurface {
     line.text = next;
     line.laid = this.font.layoutText(next, line.size, line.opts);
 
-    if (this.renderer && !this._needsGlyphRebuild && line.range) {
+    if (this.renderer && !this._needsRebuild && line.range) {
       const ok = this.renderer.patchLaidText(
         line.range,
         line.laid,
@@ -254,7 +255,7 @@ export class SlugSurface {
         return;
       }
     }
-    this._needsGlyphRebuild = true;
+    this._needsRebuild = true;
     this._wake();
   }
 
@@ -284,7 +285,7 @@ export class SlugSurface {
     if (zIndex !== undefined && zIndex !== card.zIndex) {
       card.zIndex = zIndex;
       this._orderDirty = true;
-      this._needsGlyphRebuild = true;
+      this._needsRebuild = true;
     }
     this._wake();
   }
@@ -346,18 +347,17 @@ export class SlugSurface {
     for (let i = 0; i < this.cards.length; i++) this.cards[i]._slot = i;
   }
 
-  _rebuildGlyphs() {
+  // The instance stream is the paint order: each card's shell, then its text
+  _rebuild() {
     this._ensureOrder();
-    this.renderer.beginGlyphs();
+    this.renderer.begin();
     for (let i = 0; i < this.cards.length; i++) {
       const card = this.cards[i];
       card._slot = i;
-      for (let li = 0; li < card.lines.length; li++) {
-        const ln = card.lines[li];
-        ln.range = this.renderer.addLaidText(ln.laid, ln.x, ln.y, ln.color, i, ln.reserve);
-      }
+      this.renderer.addShell(i);
+      for (const ln of card.lines) ln.range = this.renderer.addLaidText(ln.laid, ln.x, ln.y, ln.color, i, ln.reserve);
     }
-    this._needsGlyphRebuild = false;
+    this._needsRebuild = false;
     this.stats.rebuilds++;
   }
 
@@ -408,19 +408,15 @@ export class SlugSurface {
   /** Draws one frame immediately (useful for synchronous resize or deterministic tests). */
   renderNow() {
     if (!this.isWebGL2 || this._lost || !this.renderer) return 0;
-    if (this._needsGlyphRebuild) this._rebuildGlyphs();
-    else this._ensureOrder();
+    if (this._needsRebuild) this._rebuild();
 
-    this.renderer.beginCards();
     for (let i = 0; i < this.cards.length; i++) {
       const card = this.cards[i];
       const r = card.spring.current;
       const sx = r.w / Math.max(1, card.baseW);
       const sy = r.h / Math.max(1, card.baseH);
-      const stroke = card.stroke[3] > 0
-        ? [card.stroke[0], card.stroke[1], card.stroke[2], card.stroke[3] * Math.min(sx, sy)]
-        : card.stroke;
-      this.renderer.addCard(r.x, r.y, r.w, r.h, r.radius, card.fill, stroke, card.opacity, sx, sy);
+      this.renderer.setCard(i, r.x, r.y, r.w, r.h, r.radius, card.fill, card.stroke,
+        card.stroke[3] * Math.min(sx, sy), card.opacity, sx, sy);
     }
 
     const draws = this.renderer.draw(
