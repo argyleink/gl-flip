@@ -40,10 +40,14 @@ const menuClose = document.getElementById("btn-menu-close");
 const sidenav = document.getElementById("sidenav");
 const scrim = document.getElementById("sidenav-scrim");
 let menuOpen = false;
+let flyTimer = 0;
 
 function setMenu(open) {
   if (open === menuOpen) return;
   menuOpen = open;
+  document.body.classList.add("menu-flying");
+  clearTimeout(flyTimer);
+  flyTimer = setTimeout(() => document.body.classList.remove("menu-flying"), 1800);
   flip.transition(sidenav, () => {
     sidenav.classList.toggle("open", open);
     sidenav.inert = !open;

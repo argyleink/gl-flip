@@ -837,6 +837,9 @@ input[type="range"].blur-slider::-webkit-slider-thumb {
 .sidenav-gh svg { flex: none; inline-size: 18px; block-size: 18px; }
 .sidenav-gh::after { content: "↗"; margin-inline-start: auto; font-size: 12px; color: var(--ink-subtle); }
 
+/* While the panel flies it is drawn in the glass canvas (z 900); drop the toolbar
+   under it so the panel is always on top of the top nav, in both directions. */
+body.menu-flying .toolbar { z-index: 850; }
 body.menu-open .toolbar { opacity: 0.45; transition: opacity 0.25s; }
 main > section { scroll-margin-block-start: 5.5rem; }
 @media (prefers-reduced-motion: reduce) { .sidenav-scrim, .sidenav-list a { transition: none; } }
