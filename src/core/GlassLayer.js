@@ -258,6 +258,17 @@ export class GlassLayer {
     for (let i = 0; i < count; i++) {
       const item = items[i];
       const goo = item.vertexEffect === "goo";
+      if (goo && item.glassGoo) {
+        const r = item.spring.current;
+        const rawEff = item.spring.effect;
+        const eff = rawEff === undefined ? 1 : (rawEff < 0 ? 0 : rawEff > 1 ? 1 : rawEff);
+        const reach = gooDistance === null ? 0 : eff * (item.gooDistance ?? gooDistance);
+        pipeline.goo.addGlass(
+          r.x - offX, r.y - offY, r.w, r.h, r.radius,
+          item.texEntry.texTo.texture, reach, item.glassGoo
+        );
+        continue;
+      }
       const r = item.spring.current;
       const v = item.spring.velocity;
       const sh = item.inHandoff ? null : item.shadow;
@@ -405,6 +416,7 @@ export class GlassLayer {
       else if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
     }
     if (this.pipeline.goo.count) draws += this.pipeline.goo.draw(resW, resH);
+    if (this.pipeline.goo.glassCount) draws += this.pipeline.goo.drawGlass(resW, resH, nowSec);
     return draws;
   }
 

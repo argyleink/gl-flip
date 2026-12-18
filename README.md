@@ -30,7 +30,7 @@ python3 -m http.server 8080
 # or: npx serve .
 ```
 
-Open `http://localhost:8080/playground/` to explore the demos. The toolbar switches vertex effect, fragment effect, physics and motion blur, and toggles the telemetry HUD and reduced motion. Choose Goo under Vertex to adjust the connection distance, or [drag two circles apart](./playground/goo.html) to compare it with the gap.
+Open `http://localhost:8080/playground/` to explore the demos. The toolbar switches vertex effect, fragment effect, physics and motion blur, and toggles the telemetry HUD and reduced motion. Choose Goo under Vertex to adjust the connection distance, [drag two circles apart](./playground/goo.html) to compare it with the gap, or try [iOS 27 Liquid Glass Select](./playground/select.html) to see Goo morph a customizable `<select>` (`appearance: base-select`).
 
 | # | Demo | Shows |
 | :-- | :--- | :--- |
@@ -50,6 +50,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 14 | Zoom Calendar | semantic zoom month ⇄ week ⇄ day with one element per plan and per weekday label (bars, time blocks, dots, rows are places, not copies), a shared tab underline, drag a week block to another day/time (quarter-hour snap, live time while held, overlaps slide into lanes); every tab/day/plan click retargets what is in the air |
 | 15 | [Director’s Cut](./playground/#directors-cut) | Switch four looping videos mid-flight with `DrawableSurface`. Drag a feed onto the program for picture in picture or select it from the menu. Each video keeps its own timecode. |
 | 16 | Word Rack | type to spell: one element per letter tile travels rack ⇄ word row, every keystroke (letters, Backspace, Shuffle) retargets tiles still in the air; a found word is filed as a chip that grows out of the word row's rect; keyboard first, works in both tiers |
+| 17 | [iOS 27 Liquid Glass Select](./playground/select.html) | customizable `<select>` (`appearance: base-select`, Nice Select foundation) with unified WebGL2 Liquid Glass Goo morphing, calibrated iOS 27 open/close springs, aligned and pull-down placement, concentric sticky optgroup legends, and RTL support |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 
