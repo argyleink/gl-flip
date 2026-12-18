@@ -145,7 +145,10 @@ function render() {
   for (const p of pieces) {
     const w = pos.get(p);
     if (w.at) {
-      if (p.el.parentNode !== board) board.append(p.el);
+      // A piece still parked in the glass canvas (in flight, or settling from
+      // the last move) keeps its slot on the board: pulling it out would make
+      // Parking drop the track, snapping it home mid-flight.
+      if (p.el.parentNode !== board && p.el.parentNode !== flip.glass.canvas) board.append(p.el);
       if (!held.has(p.el)) place(p.el, w.at);
     } else {
       p.el.style.gridArea = "";

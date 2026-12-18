@@ -63,7 +63,9 @@ let open = false;
 function render() {
   for (const it of items) {
     const inBag = packed.includes(it);
-    if (!inBag && it.li.parentNode !== it.slot) it.slot.appendChild(it.li);
+    // A shelf item still parked in the glass canvas (settling after it landed)
+    // keeps its shelf slot: pulling it out would make Parking drop the track.
+    if (!inBag && it.li.parentNode !== it.slot && it.li.parentNode !== flip.glass.canvas) it.slot.appendChild(it.li);
     it.card.classList.toggle("is-out", inBag);
     it.btn.textContent = inBag ? "Remove" : "Add";
     it.btn.classList.toggle("is-in", inBag);
