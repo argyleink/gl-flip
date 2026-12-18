@@ -12,8 +12,8 @@ export class GraphNode {
   readonly name: string;
   readonly scale: number;
   connect(inputName: string, sourceNode: GraphNode | MiniNode): this;
+  /** Only valid inside `render()`, until the node's last reader has drawn. */
   outputTexture(): WebGLTexture | null;
-  vramBytes(): number;
   dispose(): void;
 }
 
@@ -55,4 +55,3 @@ export function createGlobalGooEffect(
   graph: RenderGraph,
   options?: { spread?: number; cutoff?: number }
 ): MiniNode & { connectScene(scene: GraphNode): MiniNode };
-export function buildSequentialChain(graph: RenderGraph, sceneNode: GraphNode, extraPasses: number): { passes: number };

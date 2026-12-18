@@ -117,20 +117,20 @@ function createTarget(gl, width, height) {
   return { texture, fbo, width, height, bytes: width * height * 4 };
 }
 
-function resizeTarget(gl, target, width, height) {
-  if (target.width === width && target.height === height) return;
-  gl.bindTexture(gl.TEXTURE_2D, target.texture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  gl.bindTexture(gl.TEXTURE_2D, null);
-  target.width = width;
-  target.height = height;
-  target.bytes = width * height * 4;
-}
-
 function disposeTarget(gl, target) {
   if (!target) return;
   gl.deleteFramebuffer(target.fbo);
   gl.deleteTexture(target.texture);
+}
+
+// A render target left bound to a texture unit is a trap: the next frame draws
+// into it while some sampler of the scene's program still points at that unit,
+// WebGL calls it a feedback loop, and every such draw is dropped.
+function releaseUnits(gl, count) {
+  for (let unit = 0; unit < count; unit++) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
 }
 
 export class GraphNode {
@@ -140,6 +140,7 @@ export class GraphNode {
     this.name = name;
     this.scale = scale; // e.g. 0.5 for half-res bloom blur passes
     this.inputs = new Map();
+    // Borrowed from the graph's pool for as long as a later node reads it
     this.target = null;
   }
 
@@ -156,25 +157,27 @@ export class GraphNode {
     return [w, h];
   }
 
-  ensureTarget() {
+  /** Binds where this node draws: the canvas, or a target from the pool. */
+  _bind(toScreen) {
+    const gl = this.gl;
+    if (toScreen) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.graph.width, this.graph.height);
+      return [this.graph.width, this.graph.height];
+    }
     const [w, h] = this._dims();
-    if (!this.target) this.target = createTarget(this.gl, w, h);
-    else resizeTarget(this.gl, this.target, w, h);
-    return this.target;
+    this.target = this.graph._acquire(w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.fbo);
+    gl.viewport(0, 0, w, h);
+    return [w, h];
   }
 
+  /** This node's pixels. Only valid inside render(), until its last reader has run. */
   outputTexture() {
     return this.target?.texture ?? null;
   }
 
-  vramBytes() {
-    return this.target?.bytes ?? 0;
-  }
-
-  dispose() {
-    disposeTarget(this.gl, this.target);
-    this.target = null;
-  }
+  dispose() {}
 }
 
 export class SceneNode extends GraphNode {
@@ -184,17 +187,9 @@ export class SceneNode extends GraphNode {
   }
 
   execute(time, toScreen) {
-    const gl = this.gl;
-    if (toScreen) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, this.graph.width, this.graph.height);
-    } else {
-      const t = this.ensureTarget();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
-      gl.viewport(0, 0, t.width, t.height);
-    }
+    this._bind(toScreen);
     this.drawFn(time);
-    if (!toScreen) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!toScreen) this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
   }
 }
 
@@ -223,6 +218,7 @@ export class ShaderNode extends GraphNode {
     return l;
   }
 
+  /** Returns how many texture units it bound. */
   _bindUniforms(w, h, time, extraTextures = null) {
     const gl = this.gl;
     if (this._uRes !== null) gl.uniform2f(this._uRes, w, h);
@@ -230,137 +226,104 @@ export class ShaderNode extends GraphNode {
     if (this._uTime !== null) gl.uniform1f(this._uTime, time);
 
     let unit = 0;
-    for (const [name, src] of this.inputs) {
+    const bind = (name, tex) => {
       const loc = this._loc(name);
-      if (loc === null) continue;
-      const tex = src.outputTexture();
-      if (!tex) continue;
+      if (loc === null || !tex) return;
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.uniform1i(loc, unit);
-      unit++;
-    }
-    if (extraTextures) {
-      for (const [name, tex] of extraTextures) {
-        const loc = this._loc(name);
-        if (loc === null || !tex) continue;
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.uniform1i(loc, unit);
-        unit++;
-      }
-    }
-    for (const [name, val] of Object.entries(this.uniforms)) {
+      gl.uniform1i(loc, unit++);
+    };
+    for (const [name, src] of this.inputs) bind(name, src.outputTexture());
+    if (extraTextures) for (const [name, tex] of extraTextures) bind(name, tex);
+
+    for (const name in this.uniforms) {
       const loc = this._loc(name);
       if (loc === null) continue;
+      const val = this.uniforms[name];
       if (typeof val === "number") gl.uniform1f(loc, val);
-      else if (Array.isArray(val)) {
-        if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
-        else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
-        else if (val.length === 4) gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
-      }
+      else if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
+      else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
+      else if (val.length === 4) gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
     }
+    return unit;
   }
 
-  execute(time, toScreen) {
+  /** One fullscreen triangle into whatever is bound, replacing every pixel. */
+  _fill(w, h, time, extraTextures) {
     const gl = this.gl;
-    let w, h;
-    if (toScreen) {
-      w = this.graph.width;
-      h = this.graph.height;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    } else {
-      const t = this.ensureTarget();
-      w = t.width;
-      h = t.height;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
-    }
-    gl.viewport(0, 0, w, h);
     gl.disable(gl.BLEND);
     gl.useProgram(this.program);
     gl.bindVertexArray(this.graph._emptyVao);
-    this._bindUniforms(w, h, time);
+    const units = this._bindUniforms(w, h, time, extraTextures);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    releaseUnits(gl, units);
+    // The premultiplied blend the glass layer and the Slug renderer draw with
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (!toScreen) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  execute(time, toScreen) {
+    const [w, h] = this._bind(toScreen);
+    this._fill(w, h, time, null);
+    if (!toScreen) this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
   }
 
   dispose() {
-    super.dispose();
-    if (this.program) {
-      this.gl.deleteProgram(this.program);
-      this.program = null;
-    }
+    if (this.program) this.gl.deleteProgram(this.program);
+    this.program = null;
   }
 }
 
+/** Reads its own previous frame as `uPrev`. Keeps two targets of its own, outside the pool. */
 export class FeedbackNode extends ShaderNode {
   constructor(graph, fragSource, uniforms = {}, opts = {}) {
     super(graph, fragSource, uniforms, { name: opts.name || "Feedback", ...opts });
-    this.targetB = null;
+    this.persistent = true;
+    this._pair = [null, null];
     this._idx = 0;
-    this._cleared = false;
   }
 
-  ensureTargets() {
+  _ensurePair() {
+    const gl = this.gl;
     const [w, h] = this._dims();
-    const resized =
-      !this.target || this.target.width !== w || this.target.height !== h;
-    this.ensureTarget();
-    if (!this.targetB) this.targetB = createTarget(this.gl, w, h);
-    else resizeTarget(this.gl, this.targetB, w, h);
-    if (resized || !this._cleared) {
-      const gl = this.gl;
-      gl.clearColor(0, 0, 0, 0);
-      for (const t of [this.target, this.targetB]) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      this._cleared = true;
+    if (this._pair[0]?.width === w && this._pair[0].height === h) return;
+    gl.clearColor(0, 0, 0, 0);
+    for (let i = 0; i < 2; i++) {
+      disposeTarget(gl, this._pair[i]);
+      this._pair[i] = createTarget(gl, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._pair[i].fbo);
+      gl.clear(gl.COLOR_BUFFER_BIT);
     }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   outputTexture() {
-    const cur = this._idx === 0 ? this.target : this.targetB;
-    return cur?.texture ?? null;
+    return this._pair[this._idx]?.texture ?? null;
   }
 
-  vramBytes() {
-    return (this.target?.bytes ?? 0) + (this.targetB?.bytes ?? 0);
+  get bytes() {
+    return (this._pair[0]?.bytes ?? 0) * 2;
   }
 
   execute(time, toScreen) {
     const gl = this.gl;
-    this.ensureTargets();
-    const prev = this._idx === 0 ? this.target : this.targetB;
+    this._ensurePair();
+    const prev = this._pair[this._idx];
     this._idx = 1 - this._idx;
-    const dst = this._idx === 0 ? this.target : this.targetB;
-
+    const dst = this._pair[this._idx];
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     gl.viewport(0, 0, dst.width, dst.height);
-    gl.disable(gl.BLEND);
-    gl.useProgram(this.program);
-    gl.bindVertexArray(this.graph._emptyVao);
-    this._bindUniforms(dst.width, dst.height, time, [["uPrev", prev.texture]]);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    if (toScreen) {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, dst.fbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      gl.blitFramebuffer(0, 0, dst.width, dst.height, 0, 0, this.graph.width, this.graph.height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    } else {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    }
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this._fill(dst.width, dst.height, time, [["uPrev", prev.texture]]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // Drawn, not blitted: blitFramebuffer() into an antialiased canvas is INVALID_OPERATION
+    if (toScreen) this.graph._present(dst.texture);
   }
 
   dispose() {
-    disposeTarget(this.gl, this.targetB);
-    this.targetB = null;
+    for (let i = 0; i < 2; i++) {
+      disposeTarget(this.gl, this._pair[i]);
+      this._pair[i] = null;
+    }
     super.dispose();
   }
 }
@@ -404,6 +367,14 @@ export class MiniNode {
   }
 }
 
+const COPY_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uSrc;
+  out vec4 fragColor;
+  void main() { fragColor = texture(uSrc, vUv); }
+`;
+
 export class RenderGraph {
   constructor(gl) {
     this.gl = gl;
@@ -412,8 +383,14 @@ export class RenderGraph {
     this.nodes = [];
     this._output = null;
     this._order = [];
+    // Per node in _order: the inputs nobody reads after it
+    this._done = [];
     this._dirty = true;
     this._emptyVao = gl.createVertexArray();
+    // Every target ever made, and the ones free to hand out, by size
+    this._targets = [];
+    this._free = new Map();
+    this._copy = null;
   }
 
   scene(drawFn, opts) {
@@ -453,30 +430,91 @@ export class RenderGraph {
       this._order.push(node);
     };
     visit(this._output);
+    // A target is free again once its last reader has drawn, so a chain of
+    // any length needs two of them and not one per node.
+    const last = new Map();
+    this._order.forEach((node, i) => { for (const src of node.inputs.values()) last.set(src, i); });
+    this._done = this._order.map(() => []);
+    for (const [src, i] of last) if (!src.persistent) this._done[i].push(src);
+  }
+
+  _acquire(w, h) {
+    const free = this._free.get(w * 65536 + h);
+    if (free?.length) return free.pop();
+    const target = createTarget(this.gl, w, h);
+    this._targets.push(target);
+    return target;
+  }
+
+  _release(node) {
+    const target = node.target;
+    if (!target) return;
+    node.target = null;
+    const key = target.width * 65536 + target.height;
+    const free = this._free.get(key);
+    if (free) free.push(target);
+    else this._free.set(key, [target]);
+  }
+
+  _dropTargets() {
+    for (const target of this._targets) disposeTarget(this.gl, target);
+    this._targets.length = 0;
+    this._free.clear();
+    for (const node of this.nodes) node.target = null;
+  }
+
+  _present(texture) {
+    const gl = this.gl;
+    if (!this._copy) {
+      const program = compileProgram(gl, FULLSCREEN_VS, COPY_FS);
+      this._copy = { program, uSrc: gl.getUniformLocation(program, "uSrc") };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this._copy.program);
+    gl.bindVertexArray(this._emptyVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(this._copy.uSrc, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    releaseUnits(gl, 1);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
   render(time = 0) {
-    this.width = this.gl.canvas.width;
-    this.height = this.gl.canvas.height;
+    const { width, height } = this.gl.canvas;
+    // Pooled targets are sized from the canvas
+    if (width !== this.width || height !== this.height) this._dropTargets();
+    this.width = width;
+    this.height = height;
     this._compileOrder();
     const last = this._order.length - 1;
     for (let i = 0; i <= last; i++) {
       this._order[i].execute(time, i === last);
+      for (const src of this._done[i]) this._release(src);
     }
+    this.gl.bindVertexArray(null);
     return this._order.length;
   }
 
+  /** Bytes held in render targets: the pool, plus each feedback node's own pair. */
   get vramBytes() {
     let sum = 0;
-    for (const n of this.nodes) sum += n.vramBytes();
+    for (const target of this._targets) sum += target.bytes;
+    for (const node of this.nodes) sum += node.bytes ?? 0;
     return sum;
   }
 
   dispose() {
+    this._dropTargets();
     for (const n of this.nodes) n.dispose();
     this.nodes.length = 0;
     this._order.length = 0;
     this._output = null;
+    if (this._copy) this.gl.deleteProgram(this._copy.program);
+    this._copy = null;
     if (this._emptyVao) this.gl.deleteVertexArray(this._emptyVao);
   }
 }
@@ -635,75 +673,4 @@ export function createGlobalGooEffect(graph, { spread = 2.0, cutoff = 0.45 } = {
     return mini;
   };
   return mini;
-}
-
-/**
- * Sequential chain of K tiny fullscreen shader passes (1, 2, 3, or 4)
- * for direct before/after measurement of multi-pass FBO cost ("many little shaders in sequence").
- */
-export function buildSequentialChain(graph, sceneNode, extraPasses) {
-  if (extraPasses <= 0) {
-    graph.output(sceneNode);
-    return { passes: 1 };
-  }
-  const shaders = [
-    // Pass 1: subtle optical refraction / chromatic edge shift
-    `#version 300 es
-      precision highp float;
-      in vec2 vUv;
-      uniform sampler2D uSrc;
-      uniform vec2 uPixel;
-      out vec4 fragColor;
-      void main() {
-        vec4 c = texture(uSrc, vUv);
-        float r = texture(uSrc, clamp(vUv + vec2(uPixel.x * 0.75, 0.0), 0.0, 1.0)).r;
-        float b = texture(uSrc, clamp(vUv - vec2(uPixel.x * 0.75, 0.0), 0.0, 1.0)).b;
-        fragColor = vec4(mix(c.rgb, vec3(r, c.g, b), 0.25), c.a);
-      }`,
-    // Pass 2: specular sheen sweep
-    `#version 300 es
-      precision highp float;
-      in vec2 vUv;
-      uniform sampler2D uSrc;
-      uniform float uTime;
-      out vec4 fragColor;
-      void main() {
-        vec4 c = texture(uSrc, vUv);
-        float band = smoothstep(0.18, 0.0, abs(vUv.x + vUv.y * 0.4 - fract(uTime * 0.15) * 1.4));
-        fragColor = vec4(c.rgb + vec3(0.08 * band) * c.a, c.a);
-      }`,
-    // Pass 3: subtle 5-tap horizontal soften
-    `#version 300 es
-      precision highp float;
-      in vec2 vUv;
-      uniform sampler2D uSrc;
-      uniform vec2 uPixel;
-      out vec4 fragColor;
-      <#blur.gauss5>
-      void main() {
-        vec4 orig = texture(uSrc, vUv);
-        vec4 soft = blur5(uSrc, vUv, vec2(uPixel.x * 0.6, 0.0));
-        fragColor = mix(orig, soft, 0.2);
-      }`,
-    // Pass 4: subtle vignette / final grade
-    `#version 300 es
-      precision highp float;
-      in vec2 vUv;
-      uniform sampler2D uSrc;
-      out vec4 fragColor;
-      void main() {
-        vec4 c = texture(uSrc, vUv);
-        float d = length(vUv - 0.5);
-        float v = 1.0 - smoothstep(0.45, 0.95, d) * 0.08;
-        fragColor = vec4(c.rgb * v, c.a);
-      }`,
-  ];
-  let prev = sceneNode;
-  for (let i = 0; i < extraPasses; i++) {
-    const node = graph.shader(shaders[i % shaders.length], {}, { name: `SeqPass${i + 1}` });
-    node.connect("uSrc", prev);
-    prev = node;
-  }
-  graph.output(prev);
-  return { passes: extraPasses + 1 };
 }

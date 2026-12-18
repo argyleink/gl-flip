@@ -16,5 +16,4 @@ export {
   createTrailEffect,
   createBloomEffect,
   createGlobalGooEffect,
-  buildSequentialChain,
 } from "./core/RenderGraph.js";
