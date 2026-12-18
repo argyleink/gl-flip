@@ -523,7 +523,8 @@ export function capturePickerContent(gl, slot, select, pickerRect, anchorY = 0) 
 
   // Pass 3: Custom thin scrollbar thumb matching Chromium scrollbar-width: thin
   if (list.scrollHeight > list.clientHeight + 1) {
-    const thumbColor = getComputedStyle(document.documentElement)
+    const stageEl = select.closest(".sl-stage") || document.documentElement;
+    const thumbColor = getComputedStyle(stageEl)
       .getPropertyValue("--glass-scroll-thumb")
       .trim() || "rgba(15, 23, 42, 0.24)";
     const thumbW = 6;
@@ -642,10 +643,10 @@ export class BackdropCapture {
     ctx.restore();
   }
 
-  capture({ theme, excludeSelect = null }) {
+  capture({ stage, theme, excludeSelect = null }) {
     this.theme = theme;
     // Match exact fixed-canvas viewport size (excluding any classic scrollbar width)
-    // so uTexBackdrop / uTexBackdropBlur align 0.00px with #bg-canvas and uResolution.
+    // so uTexBackdrop / uTexBackdropBlur align 0.00px with #glflip-glass-layer.
     const vw = Math.max(1, document.documentElement.clientWidth || window.innerWidth);
     const vh = Math.max(1, document.documentElement.clientHeight || window.innerHeight);
     const scale = 0.5;
@@ -661,39 +662,43 @@ export class BackdropCapture {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(sw / vw, sh / vh);
 
-    // 1. Paint exact viewport wallpaper
-    BackdropCapture.paintWallpaper(ctx, vw, vh, theme);
+    // 1. Paint outer playground page background (#f1f1f1) so popovers extending past
+    // .sl-stage's edges refract the real playground surround.
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor || "#f1f1f1";
+    ctx.fillRect(0, 0, vw, vh);
 
-    // 2. Paint COMPLETE live page UI (header, control dock sliders & pills, cards,
-    // neighboring selects with real icons/avatars/dots/chevrons, and footer) so WebGL
-    // glass shows 100% of the same real elements shining through as CSS backdrop-filter.
-    const head = document.querySelector(".studio-top");
-    if (head) {
-      const hr = head.getBoundingClientRect();
-      if (hr.bottom > 0 && hr.top < vh) {
-        walkSubtree(ctx, head, 0, 0, getComputedStyle(head));
-      }
-    }
+    if (!stage) return;
+    const sr = stage.getBoundingClientRect();
+    const stageRadius = parseFloat(getComputedStyle(stage).borderTopLeftRadius) || 24;
 
-    const dock = document.querySelector(".control-dock");
+    // 2. Paint stage wallpaper clipped strictly to .sl-stage's rounded box at its live viewport rect
+    ctx.save();
+    roundRectPath(ctx, sr.left, sr.top, sr.width, sr.height, stageRadius);
+    ctx.clip();
+    ctx.save();
+    ctx.translate(sr.left, sr.top);
+    BackdropCapture.paintWallpaper(ctx, sr.width, sr.height, theme);
+    ctx.restore();
+
+    // 3. Paint COMPLETE live UI inside .sl-stage (dock sliders/pills, cards, neighboring selects, footer hint)
+    const dock = stage.querySelector(".sl-dock");
     if (dock) {
       const dr = dock.getBoundingClientRect();
       if (dr.bottom > 0 && dr.top < vh) {
         const dcs = getComputedStyle(dock);
         ctx.save();
-        roundRectPath(ctx, dr.left, dr.top, dr.width, dr.height, 28);
+        roundRectPath(ctx, dr.left, dr.top, dr.width, dr.height, 24);
         ctx.fillStyle = dcs.backgroundColor;
         ctx.fill();
         ctx.strokeStyle = dcs.borderTopColor;
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Paint dock labels, segmented pills, glass pills, and blue range sliders
-        for (const el of dock.querySelectorAll(".dock-label, .seg-group, .glass-pill")) {
+        for (const el of dock.querySelectorAll(".sl-label, .sl-seg")) {
           const er = el.getBoundingClientRect();
           if (er.bottom < 0 || er.top > vh) continue;
           const ecs = getComputedStyle(el);
-          if (el.classList.contains("seg-group") || el.classList.contains("glass-pill")) {
+          if (el.classList.contains("sl-seg")) {
             const rad = Math.min(parseFloat(ecs.borderTopLeftRadius) || 999, er.height * 0.5);
             ctx.fillStyle = ecs.backgroundColor;
             roundRectPath(ctx, er.left, er.top, er.width, er.height, rad);
@@ -702,7 +707,7 @@ export class BackdropCapture {
           walkSubtree(ctx, el, 0, 0, ecs);
         }
 
-        const accent = getComputedStyle(document.documentElement).getPropertyValue("--glass-accent").trim() || "#007aff";
+        const accent = getComputedStyle(stage).getPropertyValue("--glass-accent").trim() || "#007aff";
         const isDark = theme === "dark";
         for (const range of dock.querySelectorAll("input[type='range']")) {
           const rr = range.getBoundingClientRect();
@@ -730,18 +735,18 @@ export class BackdropCapture {
       }
     }
 
-    for (const card of document.querySelectorAll(".select-card")) {
+    for (const card of stage.querySelectorAll(".sl-card")) {
       const r = card.getBoundingClientRect();
       if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
       const ccs = getComputedStyle(card);
       ctx.fillStyle = ccs.backgroundColor;
-      roundRectPath(ctx, r.left, r.top, r.width, r.height, 26);
+      roundRectPath(ctx, r.left, r.top, r.width, r.height, 24);
       ctx.fill();
       ctx.strokeStyle = ccs.borderTopColor;
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      const heading = card.querySelector(".card-label");
+      const heading = card.querySelector(".sl-card-label");
       if (heading) {
         const hr = heading.getBoundingClientRect();
         const hcs = getComputedStyle(heading);
@@ -757,7 +762,7 @@ export class BackdropCapture {
       }
     }
 
-    for (const sel of document.querySelectorAll("select.nice-select")) {
+    for (const sel of stage.querySelectorAll("select.nice-select")) {
       if (sel === excludeSelect) continue;
       const r = sel.getBoundingClientRect();
       if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
@@ -770,7 +775,6 @@ export class BackdropCapture {
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // Paint full button subtree (icons, avatars, status dots, labels, flags, RTL) + chevron
       const btn = sel.querySelector(":scope > button");
       if (btn) {
         ctx.save();
@@ -787,27 +791,20 @@ export class BackdropCapture {
       }
     }
 
-    const footer = document.querySelector(".studio-footer");
-    if (footer) {
-      const fr = footer.getBoundingClientRect();
-      if (fr.bottom > 0 && fr.top < vh) {
-        for (const el of footer.children) {
-          const er = el.getBoundingClientRect();
-          const ecs = getComputedStyle(el);
-          ctx.fillStyle = ecs.color;
-          ctx.globalAlpha = parseFloat(getComputedStyle(footer).opacity) || 0.72;
-          ctx.font = `${ecs.fontWeight} ${ecs.fontSize} ${ecs.fontFamily}`;
-          ctx.textBaseline = "middle";
-          ctx.textAlign = "left";
-          ctx.fillText(el.textContent.trim(), er.left, er.top + er.height * 0.5);
-          ctx.globalAlpha = 1;
-        }
+    const keys = stage.querySelector(".sl-keys");
+    if (keys) {
+      const kr = keys.getBoundingClientRect();
+      if (kr.bottom > 0 && kr.top < vh) {
+        const kcs = getComputedStyle(keys);
+        ctx.save();
+        ctx.globalAlpha = parseFloat(kcs.opacity) || 0.68;
+        walkSubtree(ctx, keys, 0, 0, kcs);
+        ctx.restore();
       }
     }
+    ctx.restore();
 
-    // 3. Generate exact 12px CSS Gaussian-diffused backdrop cloud matching iOS 27
-    // (inputBlurFillBlurRadius = 8-12pt) and CSS backdrop-filter: blur(12px).
-    // At 0.5x scale (sw x sh), blur(6px) = 12px CSS sigma with zero 0.25x downsampling drift.
+    // 4. Generate exact 12px CSS Gaussian-diffused backdrop cloud matching backdrop-filter: blur(12px)
     if (this.blurCanvas.width !== sw || this.blurCanvas.height !== sh) {
       this.blurCanvas.width = sw;
       this.blurCanvas.height = sh;
@@ -820,7 +817,7 @@ export class BackdropCapture {
     bctx.drawImage(this.sharpCanvas, 0, 0, sw, sh);
     bctx.filter = "none";
 
-    // 4. Upload both to WebGL2
+    // 5. Upload both to WebGL2
     const gl = this.gl;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.bindTexture(gl.TEXTURE_2D, this.sharpTex);

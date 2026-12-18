@@ -102,7 +102,8 @@ function handleChange(event) {
 
   // When GlFlip manages the morph, demo.js calls commitPendingOffset() after the
   // close animation settles so the closing droplet leaves from its real resting rect.
-  if (document.documentElement.dataset.glSelect === "active") return;
+  const stage = select.closest(".sl-stage");
+  if (stage?.dataset.glSelect === "active") return;
 
   select.addEventListener(
     "transitionend",

@@ -1,12 +1,8 @@
 /**
- * Nice Select x iOS 27 Liquid Glass Styles
+ * Demo 17: iOS 27 Liquid Glass Customizable <select>
  *
- * Built directly on Adam Argyle's Nice Select (https://nerdy.dev/nice-select):
- * - appearance: base-select
- * - CSS Anchor Positioning + anchor(self-start) + --_select-anchor-offset + position-try
- * - Container scroll-state(stuck) sticky legends + scroll-state(scrollable: y) flush options
- * - Concentric corner-shape: superellipse(1.25) corners (28px outer / 20px inner)
- * - @property --_open transition probe for zero-polling open/close detection
+ * Scoped cleanly inside #select-demo / .sl-stage so playground/styles.css
+ * (toolbar selects, light page chrome, Demos 01-16) stays completely untouched.
  */
 
 @property --_open {
@@ -15,54 +11,260 @@
   initial-value: 0;
 }
 
-/* =============================================================================
-   GLOBAL SCROLLBARS & ROOT TOKENS
-   ============================================================================= */
+/* Top-Layer WebGL glass canvas reset when promoted above native ::picker(select) */
+#glflip-glass-layer[popover] {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inset-block-end: auto;
+  inset-inline-end: auto;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
 
-* {
-  box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: var(--glass-scroll-thumb) transparent;
-
-  &::-webkit-scrollbar {
-    inline-size: 6px;
-    block-size: 6px;
-  }
-
-  &::-webkit-scrollbar-track {
+  &::backdrop {
     background: transparent;
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: var(--glass-scroll-thumb);
-    border-radius: 999px;
+    pointer-events: none;
   }
 }
 
-:root {
-  color-scheme: light dark;
+/* =============================================================================
+   DEMO 17 STAGE & CONTROLS
+   ============================================================================= */
+
+.sl-stage {
   --glass-tint: 0.5;
   --glass-scroll-thumb: rgb(15 23 42 / 24%);
   --glass-accent: oklch(58% 0.21 255);
   --glass-accent-ink: #ffffff;
-}
+  --sl-ink: #0f141e;
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --glass-scroll-thumb: rgb(255 255 255 / 26%);
-  --glass-accent: oklch(64% 0.21 252);
-}
-
-:root[data-theme="light"] {
+  position: relative;
+  overflow: clip;
+  display: grid;
+  gap: 1.35rem;
+  padding-block: 1.5rem 1.75rem;
+  padding-inline: clamp(1rem, 2.5vi, 1.75rem);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  color: var(--sl-ink);
   color-scheme: light;
-  --glass-scroll-thumb: rgb(15 23 42 / 24%);
+  isolation: isolate;
+
+  &[data-theme="dark"] {
+    color-scheme: dark;
+    --glass-scroll-thumb: rgb(255 255 255 / 26%);
+    --glass-accent: oklch(64% 0.21 252);
+    --sl-ink: #f5f7fb;
+  }
+
+  & * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--glass-scroll-thumb) transparent;
+
+    &::-webkit-scrollbar {
+      inline-size: 6px;
+      block-size: 6px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: var(--glass-scroll-thumb);
+      border-radius: 999px;
+    }
+  }
+}
+
+.sl-bg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.sl-dock,
+.sl-grid,
+.sl-support,
+.sl-keys {
+  position: relative;
+  z-index: 1;
+}
+
+.sl-support {
+  display: none;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  background: rgb(255 204 0 / 24%);
+  border: 1px solid rgb(180 120 0 / 35%);
+  font-size: 0.92rem;
+
+  @supports not (appearance: base-select) {
+    display: block;
+  }
+}
+
+.sl-dock {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
+  gap: 0.85rem 1.15rem;
+  align-items: center;
+  padding-block: 0.9rem;
+  padding-inline: 1.1rem;
+  border-radius: 22px;
+  background: rgb(255 255 255 / calc(36% + var(--glass-tint) * 38%));
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgb(10 16 32 / 14%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 80%),
+    0 10px 28px -10px rgb(10 15 30 / 16%);
+
+  @supports (corner-shape: squircle) {
+    corner-shape: superellipse(1.25);
+    border-radius: 24px;
+  }
+
+  .sl-stage[data-theme="dark"] & {
+    background: rgb(20 22 30 / calc(42% + var(--glass-tint) * 36%));
+    border-color: rgb(0 0 0 / 50%);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 28%),
+      0 12px 32px -8px rgb(0 0 0 / 46%);
+  }
+}
+
+.sl-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.sl-label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.72;
+
+  & output {
+    font-variant-numeric: tabular-nums;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 600;
+    opacity: 1;
+  }
+}
+
+.sl-range {
+  inline-size: 100%;
+  accent-color: var(--glass-accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+.sl-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(15 20 30 / 8%);
+
+  .sl-stage[data-theme="dark"] & {
+    background: rgb(255 255 255 / 10%);
+  }
+
+  & button {
+    border: 0;
+    border-radius: 999px;
+    padding-block: 0.34rem;
+    padding-inline: 0.5rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.84rem;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+
+    &.active {
+      background: rgb(255 255 255 / 92%);
+      color: #0f141e;
+      box-shadow: 0 2px 8px rgb(10 15 30 / 12%);
+
+      .sl-stage[data-theme="dark"] & {
+        background: rgb(255 255 255 / 22%);
+        color: #ffffff;
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 32%);
+      }
+    }
+  }
+}
+
+.sl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17.5rem, 100%), 1fr));
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.sl-card {
+  display: grid;
+  gap: 0.8rem;
+  align-content: start;
+  justify-items: start;
+  min-block-size: 7.5rem;
+  padding-block: 1.05rem 1.2rem;
+  padding-inline: 1.15rem;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 32%);
+  border: 1px solid rgb(15 23 42 / 9%);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 55%);
+
+  @supports (corner-shape: squircle) {
+    corner-shape: superellipse(1.25);
+    border-radius: 24px;
+  }
+
+  .sl-stage[data-theme="dark"] & {
+    background: rgb(255 255 255 / 6%);
+    border-color: rgb(255 255 255 / 12%);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 12%);
+  }
+}
+
+.sl-card-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  opacity: 0.62;
+}
+
+.sl-keys {
+  font-size: 0.84rem;
+  opacity: 0.68;
 }
 
 /* =============================================================================
    CUSTOMIZABLE SELECT TOKENS & TRIGGER PILL
    ============================================================================= */
 
-select.nice-select {
+.sl-stage select.nice-select {
   --_select-space: 8px;
   --_select-space-xs: 4px;
   --_select-space-xxs: 2px;
@@ -97,7 +299,7 @@ select.nice-select {
   --_select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="%230f141e" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>');
   --_select-check: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>');
 
-  :root[data-theme="dark"] & {
+  .sl-stage[data-theme="dark"] & {
     --_glass-bg: rgb(26 28 36 / calc(32% + var(--glass-tint) * 46%));
     --_glass-picker-bg: rgb(22 24 32 / calc(38% + var(--glass-tint) * 46%));
     --_glass-legend-bg: rgb(28 30 40 / calc(68% + var(--glass-tint) * 24%));
@@ -114,13 +316,10 @@ select.nice-select {
     --_select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="%23f5f7fb" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>');
   }
 
-  /* Zero-polling open/close detection for GlFlip */
   --_open: 0;
   transition:
     --_open 1ms linear,
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms ease,
-    background-color 200ms ease;
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 
   &:open {
     --_open: 1;
@@ -155,6 +354,7 @@ select.nice-select {
   padding-inline: var(--_select-space-xs);
   cursor: pointer;
 
+  /* Override playground/styles.css global select:hover { border-color: var(--ink) } */
   &:hover {
     border-color: var(--_glass-border);
   }
@@ -163,19 +363,16 @@ select.nice-select {
     transform: scale(0.97);
   }
 
-  /* Show focus ring cleanly for keyboard navigation only (prevents blue ring
-     flashing after mouse click dismissal on form controls in Chromium). */
   &:focus,
   &:focus-visible {
     outline: none;
   }
 
-  :root[data-input="keyboard"] &:focus-visible {
+  .sl-stage[data-input="keyboard"] &:focus-visible {
     outline: 2px solid var(--glass-accent);
     outline-offset: 3px;
   }
 
-  /* Trigger button inside customizable select */
   & > button {
     display: grid;
     grid-template-columns: 1fr;
@@ -193,7 +390,6 @@ select.nice-select {
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Chevron indicator */
   &::picker-icon {
     content: var(--_select-chevron);
     inline-size: var(--_select-icon-size);
@@ -209,7 +405,6 @@ select.nice-select {
     opacity: 1;
   }
 
-  /* Selected content mirrored inside trigger */
   & selectedcontent {
     display: grid;
     grid-auto-flow: column;
@@ -246,9 +441,8 @@ select.nice-select {
     padding-block: var(--_select-space);
     padding-inline: 0;
 
-    /* Default: iOS 27 Pull-Down placement below trigger (flips above near bottom).
-       anchor(self-start) resolves in ::picker(select)'s own direction so both LTR
-       and dir="rtl" pickers align flush with the trigger's inline-start edge. */
+    /* Default: Pull-down below trigger; overridden by [data-placement="aligned"] below.
+       anchor(self-start) resolves in ::picker(select)'s own direction for LTR and RTL. */
     inset-block-start: calc(anchor(end) + 10px);
     inset-inline-start: anchor(self-start);
     min-inline-size: max(220px, calc(anchor-size(inline) + 24px));
@@ -256,7 +450,6 @@ select.nice-select {
     position-try: flip-block, flip-inline;
     transform-origin: 50% 0%;
 
-    /* Settled iOS 27 Liquid Glass surface matching WebGL2 GlassGoo */
     background-clip: padding-box;
     background-color: var(--_glass-picker-bg);
     backdrop-filter: blur(12px) saturate(190%);
@@ -275,7 +468,6 @@ select.nice-select {
       corner-shape: superellipse(1.25);
     }
 
-    /* Progressive-enhancement CSS fallback when WebGL2 is absent or reduced motion is on */
     opacity: 1;
     transition:
       display var(--_select-dur-in) allow-discrete,
@@ -284,8 +476,7 @@ select.nice-select {
       scale 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
   }
 
-  /* Nice Select selected-option alignment mode */
-  :root[data-placement="aligned"] &::picker(select) {
+  .sl-stage[data-placement="aligned"] &::picker(select) {
     inset-block-start: calc(anchor(start) - var(--_select-anchor-offset, 0px));
     inset-inline-start: calc(anchor(self-start) - var(--_select-space));
     transform-origin: 50% var(--_select-anchor-offset, 0px);
@@ -308,7 +499,6 @@ select.nice-select {
     inline-size: 100%;
     padding-inline: var(--_select-space);
     overflow: hidden auto;
-    /* Account for picker top+bottom padding (16px) and top+bottom 1px borders (2px) */
     max-block-size: calc(var(--_select-max-h) - var(--_select-space) * 2 - 2px);
     min-inline-size: max-content;
     overscroll-behavior-block: contain;
@@ -317,8 +507,6 @@ select.nice-select {
       scroll-behavior: smooth;
     }
 
-    /* Pure CSS scroll-state: when scrollable vertically, extend options & sticky
-       headers all the way to the inline-end edge, touching the scrollbar gutter. */
     @container scroll-state(scrollable: y) {
       & optgroup,
       & > option {
@@ -458,7 +646,6 @@ select.nice-select {
     background: var(--_glass-legend-bg);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    /* Concentric with ::picker(select) outer 28px superellipse - 8px inset = 20px */
     border-radius: var(--_select-inner-r);
     font-size: 0.78rem;
     font-weight: 600;
@@ -491,24 +678,20 @@ select.nice-select {
 }
 
 @starting-style {
-  select.nice-select::picker(select):popover-open {
+  .sl-stage select.nice-select::picker(select):popover-open {
     opacity: 0;
     scale: 0.9;
   }
 }
 
 /* =============================================================================
-   GLFLIP WEBGL2 HANDOFF STATES (ZERO COMPETING CSS TRANSITIONS)
+   GLFLIP WEBGL2 HANDOFF STATES
    ============================================================================= */
 
-:root[data-gl-select="active"] {
+.sl-stage[data-gl-select="active"] {
   & select.nice-select {
-    /* Only keep the 1ms --_open probe transition; removing background-color and
-       box-shadow transitions guarantees instant, flicker-free handoff when
-       data-morph clears at the end of close. */
     transition: --_open 1ms linear;
 
-    /* Let GlFlip's spring own the tactile press bounce without shifting the CSS Anchor box */
     &:active {
       transform: none;
     }
@@ -518,8 +701,6 @@ select.nice-select {
       scale: 1;
     }
 
-    /* Hide native trigger chrome ONLY while WebGL owns Blob A during flight.
-       In pulldown mode, settled [data-morph="open"] stays 100% solid & visible! */
     &[data-morph="opening"],
     &[data-morph="closing"] {
       background: transparent;
@@ -540,15 +721,11 @@ select.nice-select {
       pointer-events: none;
     }
 
-    /* During handoff, native DOM (trigger in pulldown + picker) is revealed at full opacity
-       underneath the 55ms WebGL dissolve for a seamless zero-blink swap. */
     &[data-morph="handoff"]::picker(select) {
       opacity: 1;
     }
   }
 
-  /* In Aligned placement, the popover sits directly over the invoking button,
-     so hide the invoking button while open and morph back into it on close. */
   &[data-placement="aligned"] select.nice-select {
     &[data-morph="handoff"],
     &[data-morph="open"] {
@@ -567,33 +744,11 @@ select.nice-select {
   }
 }
 
-/* Top-Layer WebGL glass canvas reset so popover="manual" never adds UA chrome */
-#glflip-glass-layer[popover] {
-  position: fixed;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  inset-block-end: auto;
-  inset-inline-end: auto;
-  inline-size: 100%;
-  block-size: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  overflow: visible;
-  pointer-events: none;
-
-  &::backdrop {
-    background: transparent;
-    pointer-events: none;
-  }
-}
-
 /* =============================================================================
-   EXAMPLE VARIATIONS (FROM NICE SELECT)
+   EXAMPLE VARIATIONS (NICE SELECT)
    ============================================================================= */
 
-select.nice-select.colorspace-select {
+.sl-stage select.nice-select.colorspace-select {
   @supports (appearance: base-select) {
     min-block-size: 3.1lh;
     border-radius: 22px;
@@ -619,7 +774,7 @@ select.nice-select.colorspace-select {
   }
 }
 
-select.nice-select.person-select {
+.sl-stage select.nice-select.person-select {
   & > button {
     padding-inline-start: 6px;
   }
@@ -633,7 +788,7 @@ select.nice-select.person-select {
   }
 }
 
-select.nice-select.toggle {
+.sl-stage select.nice-select.toggle {
   & selectedcontent {
     padding-inline-start: 3px;
   }
@@ -658,7 +813,7 @@ select.nice-select.toggle {
   }
 }
 
-select.nice-select.status-select {
+.sl-stage select.nice-select.status-select {
   @supports (appearance: base-select) {
     min-block-size: 3.2lh;
     border-radius: 22px;
