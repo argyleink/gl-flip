@@ -552,16 +552,34 @@ if (stage) {
     flip.wake();
   });
 
-  function wireSegmented(container, attr, onSelect) {
+  const segPills = [...stage.querySelectorAll(".sl-seg-pill")];
+
+  function wireSegmented(container, attr, onSelect, { contentChanged = false } = {}) {
+    const pill = container.querySelector(".sl-seg-pill");
     container.addEventListener("click", (e) => {
       const btn = e.target.closest("button");
-      if (!btn || !btn.dataset[attr]) return;
-      for (const b of container.querySelectorAll("button")) {
-        const on = b === btn;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-pressed", String(on));
+      if (!btn || !btn.dataset[attr] || btn.classList.contains("active")) return;
+
+      const mutate = () => {
+        for (const b of container.querySelectorAll("button")) {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-pressed", String(on));
+        }
+        if (pill && pill.parentNode !== btn) btn.prepend(pill);
+        onSelect(btn.dataset[attr]);
+      };
+
+      if (pill) {
+        flip.transition(pill, mutate, {
+          physics: "snappy",
+          vertexEffect: "rubberBand",
+          fragmentEffect: "liquidGlass",
+          contentChanged,
+        });
+      } else {
+        mutate();
       }
-      onSelect(btn.dataset[attr]);
     });
   }
 
@@ -577,12 +595,14 @@ if (stage) {
 
   wireSegmented(themeGroup, "theme", (val) => {
     state.theme = val;
+    const dark = val === "dark";
+    for (const p of segPills) p.classList.toggle("is-dark", dark);
     applyThemeTokens();
     if (backdrop && activeControllers.size > 0) {
       backdrop.capture({ stage, theme: backdropId() });
     }
     flip.wake();
-  });
+  }, { contentChanged: true });
 
   // Stay synced with both OS prefers-color-scheme/reduced-motion and playground toolbar toggle
   document.getElementById("btn-reduced")?.addEventListener("click", () => {
