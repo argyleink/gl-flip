@@ -29,6 +29,8 @@ Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffec
 - `forget(el)`: release and drop cached textures and observers before permanent removal
 - `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setDebug()`, `setReducedMotionOverride()`, `dispose()`
 - `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
+- `"gl-flip/slug"` (`./src/slug.js`): opt-in WebGL2 vector cards and resolution-independent Slug text without HTML-in-Canvas. Exports `loadTtf(url, { axes })`, `parseTtf(buf, { axes })`, `new SlugSurface(stage, font, opts)` (`add`, `remove`, `moveTo`, `kick`, `setText`, `setStyle`, `rectOf`, `hitTest`, `renderNow`, `dispose`), `SlugCardRenderer`, `SlugFontAtlas`
+- `"gl-flip/graph"` (`./src/graph.js`): opt-in WebGL2 texture-node render graph (`RenderGraph`, `SceneNode`, `ShaderNode`, `FeedbackNode`, `MiniNode`, `resolveChunks`, `createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`) with zero-FBO bypass when no post layer attaches
 
 Vertex effects: `none`, `jelly`, `goo`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
 `vertexEffect: "goo"` joins active rounded boxes. `gooDistance` is the gap in CSS px (0 disables, smaller value wins per pair). Change it with `setEffects({ gooDistance })`. See [the demo](./playground/goo.html).
@@ -58,16 +60,23 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 ## Docs
 
 - [README](./README.md): full API, custom shaders, rendering tiers, parking policy, limits, measurements
+- [docs/pipeline-lab.md](./docs/pipeline-lab.md): shader specialization, sequential FBO pass costs, and Slug vs Tier 1/Tier 2 measurements
 
 ## Source
 
 - [src/index.js](./src/index.js): public controller and exports
+- [src/slug.js](./src/slug.js): opt-in `"gl-flip/slug"` entry point (`TtfParser`, `SlugRenderer`, `SlugSurface`)
+- [src/graph.js](./src/graph.js): opt-in `"gl-flip/graph"` entry point (`RenderGraph` and post-layer presets)
 - [src/core/Parking.js](./src/core/Parking.js): HTML-in-Canvas parking
 - [src/core/DrawableSurface.js](./src/core/DrawableSurface.js): live surfaces, feature detection
-- [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets and shader uniforms
+- [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets, feature chunk specialization, and shader uniforms
 - [src/core/Physics.js](./src/core/Physics.js): springs and presets
 - [src/core/TexturePool.js](./src/core/TexturePool.js): rasterizer and texture cache
 - [src/core/GlassLayer.js](./src/core/GlassLayer.js): shared canvas
+- [src/core/TtfParser.js](./src/core/TtfParser.js): lazy TrueType parser with `GPOS` kerning and `fvar`/`gvar`/`HVAR`
+- [src/core/SlugRenderer.js](./src/core/SlugRenderer.js): WebGL2 Slug glyph and SDF card batch renderer
+- [src/core/SlugSurface.js](./src/core/SlugSurface.js): spring-driven pure WebGL2 vector card surface
+- [src/core/RenderGraph.js](./src/core/RenderGraph.js): WebGL2 texture-node compositor graph
 
 ## Examples
 

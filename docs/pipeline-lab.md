@@ -1,9 +1,6 @@
 # WebGL2 Pipeline, Mini-GL Render Graph, and Slug Lab
 
-Branch: `lab/webgl2-pipeline-slug`
-Worktree: `/Users/supa/dev/gl-flip-pipeline-lab`
-
-This lab reviews three expert recommendations for GlFlip, builds working prototypes for each one, and measures before and after on Apple M4 Pro in Chrome 159.
+This lab reviews three WebGL2 architecture proposals for GlFlip, builds working prototypes for each one, and measures before and after on Apple M4 Pro in Chrome 159.
 
 ## Environment and method
 
