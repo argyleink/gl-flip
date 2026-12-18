@@ -16,7 +16,7 @@
  * https://github.com/WICG/html-in-canvas
  */
 
-import { ShaderPipeline, radiusPx } from "./ShaderPipeline.js";
+import { ShaderPipeline, SHADER_FLAGS, radiusPx } from "./ShaderPipeline.js";
 import { SpringRect, PHYSICS_PRESETS } from "./Physics.js";
 
 export function supportsHtmlInCanvas() {
@@ -307,26 +307,26 @@ export class DrawableSurface {
 
     const goo = !this.reducedMotion && this.vertexEffect === "goo";
     const vFx = this.reducedMotion || goo ? "none" : this.vertexEffect;
-    const prog = this.pipeline.getProgram(vFx, this.fragmentEffect);
+    const blur = this.reducedMotion ? 0 : this.motionBlur;
+    const flags = blur > 0.01 ? SHADER_FLAGS.BLUR : SHADER_FLAGS.NONE;
+    const prog = this.pipeline.getProgram(vFx, this.fragmentEffect, flags);
     // getProgram hands back a ready fallback while the real one compiles in parallel
-    const wanted = this.pipeline.cache.get(`${vFx}::${this.fragmentEffect}`);
+    const wanted = this.pipeline.cache.get(this.pipeline._cacheKey(vFx, this.fragmentEffect, flags));
     const t = performance.now() / 1000;
     const loc = prog.loc;
     const st = prog.state;
-    const blur = this.reducedMotion ? 0 : this.motionBlur;
 
     gl.useProgram(prog.program);
-    if (st.resW !== cssW || st.resH !== cssH) {
+    if (loc.uResolution !== null && (st.resW !== cssW || st.resH !== cssH)) {
       gl.uniform2f(loc.uResolution, cssW, cssH);
       st.resW = cssW;
       st.resH = cssH;
     }
-    gl.uniform1f(loc.uTime, t);
-    st.time = t;
-    if (st.blur !== blur) { gl.uniform1f(loc.uMotionBlur, blur); st.blur = blur; }
-    if (st.mix !== 1) { gl.uniform1f(loc.uMix, 1); st.mix = 1; }
-    if (st.effect !== 1) { gl.uniform1f(loc.uEffect, 1); st.effect = 1; }
-    if (st.opacity !== 1) { gl.uniform1f(loc.uOpacity, 1); st.opacity = 1; }
+    if (loc.uTime !== null) { gl.uniform1f(loc.uTime, t); st.time = t; }
+    if (loc.uMotionBlur !== null && st.blur !== blur) { gl.uniform1f(loc.uMotionBlur, blur); st.blur = blur; }
+    if (loc.uMix !== null && st.mix !== 1) { gl.uniform1f(loc.uMix, 1); st.mix = 1; }
+    if (loc.uEffect !== null && st.effect !== 1) { gl.uniform1f(loc.uEffect, 1); st.effect = 1; }
+    if (loc.uOpacity !== null && st.opacity !== 1) { gl.uniform1f(loc.uOpacity, 1); st.opacity = 1; }
 
     gl.activeTexture(gl.TEXTURE1);
 
@@ -364,12 +364,12 @@ export class DrawableSurface {
       const vx = this.reducedMotion ? 0 : s.x.velocity;
       const vy = this.reducedMotion ? 0 : s.y.velocity;
       gl.uniform4f(loc.uRect, s.x.value, s.y.value, s.w.value, s.h.value);
-      if (st.vx !== vx || st.vy !== vy) {
+      if (loc.uVel !== null && (st.vx !== vx || st.vy !== vy)) {
         gl.uniform2f(loc.uVel, vx, vy);
         st.vx = vx;
         st.vy = vy;
       }
-      if (st.radius !== s.radius.value) {
+      if (loc.uRadius !== null && st.radius !== s.radius.value) {
         gl.uniform1f(loc.uRadius, s.radius.value);
         st.radius = s.radius.value;
       }
