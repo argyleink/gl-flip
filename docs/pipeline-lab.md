@@ -170,7 +170,11 @@ Not worth changing, by measurement: a frame of `SlugSurface` for 256 cards is 16
 
 ### Why another font parser
 
-The renderer needs outlines, kerning and variation deltas, read lazily. On this font file [font-parsers](https://github.com/arthurcloche/font-parsers) takes 1.4 to 1.5 s to parse, because it reads the `gvar` offsets as 32-bit whatever the table's size flag says (1.7 ms with that corrected), and it applies no kerning, because the font keeps its kerning in `GPOS` and has no `kern` table.
+The renderer needs outlines, kerning and variation deltas that match the browser's, read lazily. [font-parsers](https://github.com/arthurcloche/font-parsers) at `2e36545` differs in three ways, measured in [font-parsers#2](https://github.com/arthurcloche/font-parsers/pull/2):
+
+- It reads `gvar` offsets as 32-bit whatever the table's size flag says. This font stores them as 16-bit, so it took 1.4 to 1.6 s to parse and then threw. That pull request fixes it (1.7 ms).
+- Away from a font's default instance its outlines differ from Chrome's on a quarter of Inter's glyphs at weight 100. The interpolation of untouched points picks the wrong neighbours.
+- It applies no kerning to this font, which keeps its kerning in `GPOS` and has no `kern` table.
 
 ## Repeat it
 
