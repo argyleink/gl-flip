@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="./opera.css" />
   <link rel="stylesheet" href="./director.css" />
   <link rel="stylesheet" href="./zoom.css" />
+  <link rel="stylesheet" href="./morph.css" />
   <link rel="stylesheet" href="./rack.css" />
 </head>
 <body>
@@ -804,6 +805,38 @@
       </div>
       <output class="surface-readout" id="wr-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 18: Code Morph, one element per token across refactor steps -->
+    <section aria-labelledby="mm-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">18 &middot; Matched Tokens &amp; Live Text</div>
+          <h2 id="mm-title">Code Morph</h2>
+          <p class="subtitle">
+            One function, refactored in four steps. Every token is one element: tokens that survive a step fly to their new
+            spot, new ones fade in, dropped ones fade out where they were. Step faster than they land and each token turns
+            around mid-air. Hover a name and every copy of it lights up, in flight too.
+          </p>
+        </div>
+      </div>
+
+      <div class="mm-stage" id="mm-stage">
+        <div class="mm-window" id="mm-window" tabindex="0" role="group" aria-roledescription="code morph" aria-label="Code, use arrow keys to step" aria-describedby="mm-keys">
+          <div class="mm-bar" aria-hidden="true"><i></i><i></i><i></i><span>total.js</span></div>
+          <div class="mm-frame">
+            <pre class="mm-code" id="mm-code"></pre>
+            <div class="mm-exits" id="mm-exits" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="mm-controls">
+          <button type="button" class="pill mm-arrow" id="mm-prev" aria-label="Previous step">&larr;</button>
+          <div class="mm-steps" id="mm-steps" role="group" aria-label="Refactor steps"></div>
+          <button type="button" class="pill mm-arrow" id="mm-next" aria-label="Next step">&rarr;</button>
+        </div>
+        <p class="mm-note" id="mm-note"></p>
+        <p class="mm-keys" id="mm-keys">With focus on the code or a step: &larr; &rarr; step, 1&ndash;4 jump, Home / End.</p>
+      </div>
+      <output class="surface-readout" id="mm-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -817,5 +850,6 @@
   <script type="module" src="./director.js"></script>
   <script type="module" src="./zoom.js"></script>
   <script type="module" src="./rack.js"></script>
+  <script type="module" src="./morph.js"></script>
 </body>
 </html>
