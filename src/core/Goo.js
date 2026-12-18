@@ -1,5 +1,7 @@
 // A smooth union of two flat rounded boxes. Draw only the join, behind the
 // original snapshots, so text stays sharp and hit testing doesn't change.
+import { GlassGooRenderer } from "./GlassGoo.js";
+
 export const gooSources = {
   vsSource: `#version 300 es
     uniform vec2 uResolution;
@@ -62,6 +64,19 @@ export class Goo {
 
   constructor(pipeline) {
     this.pipeline = pipeline;
+    this.glass = new GlassGooRenderer(pipeline);
+  }
+
+  get glassCount() {
+    return this.glass.count;
+  }
+
+  addGlass(x, y, w, h, radius, texture, distance, opts) {
+    this.glass.add(x, y, w, h, radius, texture, distance, opts);
+  }
+
+  drawGlass(width, height, timeSec) {
+    return this.glass.draw(width, height, timeSec);
   }
 
   add(x, y, w, h, radius, texture, distance) {

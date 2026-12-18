@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./director.css" />
   <link rel="stylesheet" href="./zoom.css" />
   <link rel="stylesheet" href="./rack.css" />
+  <link rel="stylesheet" href="./select/select.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -804,6 +805,573 @@
       </div>
       <output class="surface-readout" id="wr-status" aria-live="polite"></output>
     </section>
+
+    <!-- DEMO 17: iOS 27 Liquid Glass customizable <select> with Goo metaball morphing -->
+    <section id="select-demo" aria-labelledby="sl-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">17 &middot; Goo &times; Customizable &lt;select&gt;</div>
+          <h2 id="sl-title">iOS 27 Liquid Glass Select</h2>
+          <p class="subtitle">
+            Native <code>appearance: base-select</code> founded on <a href="https://nerdy.dev/nice-select" target="_blank" rel="noreferrer">Nice Select</a>, driven by GlFlip&rsquo;s WebGL2 Goo SDF metaball shader and calibrated iOS 27 springs.
+            Drop speed to <code>0.15&times;</code> to study the liquid bridge, bubble-to-squircle relax, 183ms catch recoil, and 400ms width splash.
+          </p>
+        </div>
+      </div>
+
+      <div class="sl-stage" id="sl-stage" data-theme="light" data-placement="aligned">
+        <canvas class="sl-bg" id="sl-bg" aria-hidden="true"></canvas>
+
+        <div class="sl-support" role="note">
+          Your browser does not yet support <code>appearance: base-select</code>. Open this page in Chrome to see the customizable select picker and iOS 27 Liquid Glass Goo morph.
+        </div>
+
+        <div class="sl-dock" role="group" aria-label="iOS 27 Liquid Glass Select controls">
+          <label class="sl-field" for="sl-goo-slider">
+            <span class="sl-label">Goo distance <output id="sl-goo-out" for="sl-goo-slider">28px</output></span>
+            <input id="sl-goo-slider" class="sl-range" type="range" min="0" max="72" step="1" value="28" />
+          </label>
+
+          <label class="sl-field" for="sl-tint-slider">
+            <span class="sl-label">Liquid Glass <output id="sl-tint-out" for="sl-tint-slider">Default</output></span>
+            <input id="sl-tint-slider" class="sl-range" type="range" min="0" max="1" step="0.02" value="0.5" />
+          </label>
+
+          <div class="sl-field">
+            <span class="sl-label">Motion speed</span>
+            <div class="sl-seg" id="sl-speed-group" role="group" aria-label="Motion speed">
+              <button type="button" class="active" data-speed="1" aria-pressed="true"><span class="sl-seg-pill" data-gl-transparent aria-hidden="true"></span><span>1&times;</span></button>
+              <button type="button" data-speed="0.35" aria-pressed="false"><span>0.35&times;</span></button>
+              <button type="button" data-speed="0.15" aria-pressed="false"><span>0.15&times;</span></button>
+            </div>
+          </div>
+
+          <div class="sl-field">
+            <span class="sl-label">Placement</span>
+            <div class="sl-seg" id="sl-placement-group" role="group" aria-label="Picker placement">
+              <button type="button" class="active" data-placement="aligned" aria-pressed="true"><span class="sl-seg-pill" data-gl-transparent aria-hidden="true"></span><span>Aligned</span></button>
+              <button type="button" data-placement="pulldown" aria-pressed="false"><span>Pull-down</span></button>
+            </div>
+          </div>
+
+          <div class="sl-field">
+            <span class="sl-label">Appearance</span>
+            <div class="sl-seg" id="sl-theme-group" role="group" aria-label="Light or dark appearance">
+              <button type="button" class="active" data-theme="light" aria-pressed="true"><span class="sl-seg-pill" data-gl-transparent aria-hidden="true"></span><span>Light</span></button>
+              <button type="button" data-theme="dark" aria-pressed="false"><span>Dark</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sl-grid" aria-label="Customizable select variations">
+          <!-- 1. Priority -->
+          <article class="sl-card">
+            <span class="sl-card-label">Priority</span>
+            <select class="nice-select" aria-label="Priority">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <option value="urgent">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+                  <span>Urgent</span>
+                </option>
+                <option value="high">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 15.75 7.5-7.5 7.5 7.5" /></svg>
+                  <span>High</span>
+                </option>
+                <option value="medium" selected>
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+                  <span>Medium</span>
+                </option>
+                <option value="low">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 8.25 7.5 7.5 7.5-7.5" /></svg>
+                  <span>Low</span>
+                </option>
+              </div>
+            </select>
+          </article>
+
+          <!-- 2. Priority with Optgroup -->
+          <article class="sl-card">
+            <span class="sl-card-label">Grouped Priority</span>
+            <select class="nice-select" aria-label="Grouped priority">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <optgroup label="Priority">
+                  <legend><span>Priority</span></legend>
+                  <option value="urgent">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+                    <span>Urgent</span>
+                  </option>
+                  <option value="high">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 15.75 7.5-7.5 7.5 7.5" /></svg>
+                    <span>High</span>
+                  </option>
+                  <option value="medium">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+                    <span>Medium</span>
+                  </option>
+                  <option value="low" selected>
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 8.25 7.5 7.5 7.5-7.5" /></svg>
+                    <span>Low</span>
+                  </option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+
+          <!-- 3. Long Multi-Optgroup -->
+          <article class="sl-card">
+            <span class="sl-card-label">Sticky Multi-Group</span>
+            <select class="nice-select" aria-label="Issue actions">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <optgroup label="Priority">
+                  <legend><span>Priority</span></legend>
+                  <option value="urgent" selected>
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+                    <span>Urgent</span>
+                  </option>
+                  <option value="high">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 15.75 7.5-7.5 7.5 7.5" /></svg>
+                    <span>High</span>
+                  </option>
+                  <option value="medium">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+                    <span>Medium</span>
+                  </option>
+                  <option value="low">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 8.25 7.5 7.5 7.5-7.5" /></svg>
+                    <span>Low</span>
+                  </option>
+                </optgroup>
+                <optgroup label="Status">
+                  <legend><span>Status</span></legend>
+                  <option value="backlog">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" /></svg>
+                    <span>Backlog</span>
+                  </option>
+                  <option value="in-progress">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 6v6l4 2m6-2a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" /></svg>
+                    <span>In Progress</span>
+                  </option>
+                  <option value="review">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
+                    <span>In Review</span>
+                  </option>
+                  <option value="done">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m4.5 12.75 6 6 9-13.5" /></svg>
+                    <span>Done</span>
+                  </option>
+                </optgroup>
+                <optgroup label="Actions">
+                  <legend><span>Actions</span></legend>
+                  <option value="duplicate">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" /></svg>
+                    <span>Duplicate</span>
+                  </option>
+                  <option value="move">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z" /></svg>
+                    <span>Move to folder</span>
+                  </option>
+                  <option value="export">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" /></svg>
+                    <span>Export</span>
+                  </option>
+                  <option value="delete">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /></svg>
+                    <span>Delete</span>
+                  </option>
+                </optgroup>
+                <optgroup label="Assign">
+                  <legend><span>Assign</span></legend>
+                  <option value="unassigned">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" /></svg>
+                    <span>Unassigned</span>
+                  </option>
+                  <option value="assign-me">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M17.982 18.725A7.488 7.488 0 0 0 12 15.75a7.488 7.488 0 0 0-5.982 2.975m11.963 0a9 9 0 1 0-11.963 0m11.963 0A8.966 8.966 0 0 1 12 21a8.966 8.966 0 0 1-5.982-2.275M15 9.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
+                    <span>Assign to me</span>
+                  </option>
+                  <option value="assign-team">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" /></svg>
+                    <span>Assign to team</span>
+                  </option>
+                </optgroup>
+                <optgroup label="Other">
+                  <legend><span>Other</span></legend>
+                  <option value="archived">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0-3-3m3 3 3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z" /></svg>
+                    <span>Archived</span>
+                  </option>
+                  <option value="blocked">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636" /></svg>
+                    <span>Blocked</span>
+                  </option>
+                  <option value="cancelled">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6l12 12" /></svg>
+                    <span>Cancelled</span>
+                  </option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+
+          <!-- 4. Font Weight + Disabled -->
+          <article class="sl-card">
+            <span class="sl-card-label">Font Weight</span>
+            <select class="nice-select" aria-label="Font weight">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <option value="thin"><span>Thin</span></option>
+                <option value="light"><span>Light</span></option>
+                <option value="regular" selected><span>Regular</span></option>
+                <option value="medium"><span>Medium</span></option>
+                <option value="semibold"><span>Semibold</span></option>
+                <option value="bold"><span>Bold</span></option>
+                <option value="black"><span>Black</span></option>
+                <option value="megablack" disabled><span>Mega Black</span></option>
+              </div>
+            </select>
+          </article>
+
+          <!-- 5. Stroke Style & Cap -->
+          <article class="sl-card">
+            <span class="sl-card-label">Stroke</span>
+            <select class="nice-select" aria-label="Stroke style and cap">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <optgroup label="Stroke Style">
+                  <legend><span>Stroke Style</span></legend>
+                  <option value="solid" selected><span>Solid</span></option>
+                  <option value="dashed"><span>Dashed</span></option>
+                  <option value="dotted"><span>Dotted</span></option>
+                </optgroup>
+                <optgroup label="Stroke Cap">
+                  <legend><span>Stroke Cap</span></legend>
+                  <option value="butt"><span>Butt</span></option>
+                  <option value="round"><span>Round</span></option>
+                  <option value="square"><span>Square</span></option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+
+          <!-- 6. Toggle Indicator -->
+          <article class="sl-card">
+            <span class="sl-card-label">Toggle Indicator</span>
+            <select class="nice-select toggle" aria-label="Toggle state">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <option value="on" selected>
+                  <span class="indicator on"></span>
+                  <span>On</span>
+                </option>
+                <option value="off">
+                  <span class="indicator off"></span>
+                  <span>Off</span>
+                </option>
+                <option value="disabled">
+                  <span class="indicator disabled"></span>
+                  <span>Disabled</span>
+                </option>
+              </div>
+            </select>
+          </article>
+
+          <!-- 7. Person Selector with Avatars -->
+          <article class="sl-card">
+            <span class="sl-card-label">Assignee</span>
+            <select class="nice-select person-select" aria-label="Assignee">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <option value="maria" selected>
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f472b6'/%3E%3Cstop offset='1' stop-color='%239333ea'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3EMC%3C/text%3E%3C/svg%3E" />
+                  <span>Maria Chen</span>
+                </option>
+                <option value="james">
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%232563eb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3EJW%3C/text%3E%3C/svg%3E" />
+                  <span>James Wilson</span>
+                </option>
+                <option value="sofia">
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23fb923c'/%3E%3Cstop offset='1' stop-color='%23e11d48'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3ESR%3C/text%3E%3C/svg%3E" />
+                  <span>Sofia Rodriguez</span>
+                </option>
+                <option value="alex">
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2334d399'/%3E%3Cstop offset='1' stop-color='%230d9488'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3EAT%3C/text%3E%3C/svg%3E" />
+                  <span>Alex Thompson</span>
+                </option>
+                <option value="priya">
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23facc15'/%3E%3Cstop offset='1' stop-color='%23ea580c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3EPS%3C/text%3E%3C/svg%3E" />
+                  <span>Priya Sharma</span>
+                </option>
+                <option value="marcus">
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23818cf8'/%3E%3Cstop offset='1' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3EMJ%3C/text%3E%3C/svg%3E" />
+                  <span>Marcus Johnson</span>
+                </option>
+                <option value="emma">
+                  <img class="avatar" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232dd4bf'/%3E%3Cstop offset='1' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='48' height='48' rx='24' fill='url(%23g)'/%3E%3Ctext x='24' y='30' text-anchor='middle' fill='white' font-family='-apple-system,sans-serif' font-size='17' font-weight='600'%3EEL%3C/text%3E%3C/svg%3E" />
+                  <span>Emma Larsson</span>
+                </option>
+              </div>
+            </select>
+          </article>
+
+          <!-- 8. Color Space Picker -->
+          <article class="sl-card">
+            <span class="sl-card-label">Label Above Value</span>
+            <select class="nice-select colorspace-select" aria-label="Color space">
+              <button>
+                <span class="label">Color Space</span>
+                <selectedcontent></selectedcontent>
+              </button>
+              <div class="list">
+                <optgroup label="Standard">
+                  <legend><span>Standard</span></legend>
+                  <option value="srgb" selected><span>srgb</span></option>
+                  <option value="srgb-linear"><span>srgb-linear</span></option>
+                  <option value="hsl"><span>hsl</span></option>
+                  <option value="hwb"><span>hwb</span></option>
+                </optgroup>
+                <optgroup label="HD Display">
+                  <legend><span>HD Display</span></legend>
+                  <option value="display-p3"><span>display-p3</span></option>
+                  <option value="a98-rgb"><span>a98-rgb</span></option>
+                </optgroup>
+                <optgroup label="Ultra HD">
+                  <legend><span>Ultra HD</span></legend>
+                  <option value="lab"><span>lab</span></option>
+                  <option value="lch"><span>lch</span></option>
+                  <option value="oklab"><span>oklab</span></option>
+                  <option value="oklch"><span>oklch</span></option>
+                  <option value="rec2020"><span>rec2020</span></option>
+                  <option value="prophoto-rgb"><span>prophoto-rgb</span></option>
+                </optgroup>
+                <optgroup label="Reference">
+                  <legend><span>Reference</span></legend>
+                  <option value="xyz"><span>xyz</span></option>
+                  <option value="xyz-d50"><span>xyz-d50</span></option>
+                  <option value="xyz-d65"><span>xyz-d65</span></option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+
+          <!-- 9. Multi-Line Status -->
+          <article class="sl-card">
+            <span class="sl-card-label">Multi-Line Status</span>
+            <select class="nice-select status-select" aria-label="Publication status">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <option value="published" selected>
+                  <span class="custom-option">
+                    <span>Published</span>
+                    <span class="description">Live on the web</span>
+                  </span>
+                </option>
+                <option value="draft">
+                  <span class="custom-option">
+                    <span>Draft</span>
+                    <span class="description">Not available on the web</span>
+                  </span>
+                </option>
+                <option value="scheduled">
+                  <span class="custom-option">
+                    <span>Scheduled</span>
+                    <span class="description">Will go live at a set time</span>
+                  </span>
+                </option>
+                <option value="archived">
+                  <span class="custom-option">
+                    <span>Archived</span>
+                    <span class="description">Removed from public view</span>
+                  </span>
+                </option>
+              </div>
+            </select>
+          </article>
+
+          <!-- 10. Country Picker -->
+          <article class="sl-card">
+            <span class="sl-card-label">Country Picker</span>
+            <select class="nice-select language-select" aria-label="Country">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <optgroup label="Americas">
+                  <legend><span>Americas</span></legend>
+                  <option value="us" selected><span>🇺🇸 &nbsp; United States</span></option>
+                  <option value="ca"><span>🇨🇦 &nbsp; Canada</span></option>
+                  <option value="mx"><span>🇲🇽 &nbsp; Mexico</span></option>
+                  <option value="br"><span>🇧🇷 &nbsp; Brazil</span></option>
+                  <option value="ar"><span>🇦🇷 &nbsp; Argentina</span></option>
+                  <option value="co"><span>🇨🇴 &nbsp; Colombia</span></option>
+                  <option value="cl"><span>🇨🇱 &nbsp; Chile</span></option>
+                  <option value="pe"><span>🇵🇪 &nbsp; Peru</span></option>
+                </optgroup>
+                <optgroup label="Europe">
+                  <legend><span>Europe</span></legend>
+                  <option value="gb"><span>🇬🇧 &nbsp; United Kingdom</span></option>
+                  <option value="fr"><span>🇫🇷 &nbsp; France</span></option>
+                  <option value="de"><span>🇩🇪 &nbsp; Germany</span></option>
+                  <option value="es"><span>🇪🇸 &nbsp; Spain</span></option>
+                  <option value="it"><span>🇮🇹 &nbsp; Italy</span></option>
+                  <option value="pt"><span>🇵🇹 &nbsp; Portugal</span></option>
+                  <option value="nl"><span>🇳🇱 &nbsp; Netherlands</span></option>
+                  <option value="be"><span>🇧🇪 &nbsp; Belgium</span></option>
+                  <option value="ch"><span>🇨🇭 &nbsp; Switzerland</span></option>
+                  <option value="at"><span>🇦🇹 &nbsp; Austria</span></option>
+                  <option value="se"><span>🇸🇪 &nbsp; Sweden</span></option>
+                  <option value="no"><span>🇳🇴 &nbsp; Norway</span></option>
+                  <option value="dk"><span>🇩🇰 &nbsp; Denmark</span></option>
+                  <option value="fi"><span>🇫🇮 &nbsp; Finland</span></option>
+                  <option value="ie"><span>🇮🇪 &nbsp; Ireland</span></option>
+                  <option value="pl"><span>🇵🇱 &nbsp; Poland</span></option>
+                  <option value="cz"><span>🇨🇿 &nbsp; Czech Republic</span></option>
+                  <option value="hu"><span>🇭🇺 &nbsp; Hungary</span></option>
+                  <option value="ro"><span>🇷🇴 &nbsp; Romania</span></option>
+                  <option value="gr"><span>🇬🇷 &nbsp; Greece</span></option>
+                  <option value="ua"><span>🇺🇦 &nbsp; Ukraine</span></option>
+                  <option value="tr"><span>🇹🇷 &nbsp; Turkey</span></option>
+                </optgroup>
+                <optgroup label="Asia &amp; Pacific">
+                  <legend><span>Asia &amp; Pacific</span></legend>
+                  <option value="jp"><span>🇯🇵 &nbsp; Japan</span></option>
+                  <option value="kr"><span>🇰🇷 &nbsp; South Korea</span></option>
+                  <option value="cn"><span>🇨🇳 &nbsp; China</span></option>
+                  <option value="in"><span>🇮🇳 &nbsp; India</span></option>
+                  <option value="sg"><span>🇸🇬 &nbsp; Singapore</span></option>
+                  <option value="my"><span>🇲🇾 &nbsp; Malaysia</span></option>
+                  <option value="id"><span>🇮🇩 &nbsp; Indonesia</span></option>
+                  <option value="ph"><span>🇵🇭 &nbsp; Philippines</span></option>
+                  <option value="th"><span>🇹🇭 &nbsp; Thailand</span></option>
+                  <option value="vn"><span>🇻🇳 &nbsp; Vietnam</span></option>
+                  <option value="au"><span>🇦🇺 &nbsp; Australia</span></option>
+                  <option value="nz"><span>🇳🇿 &nbsp; New Zealand</span></option>
+                </optgroup>
+                <optgroup label="Africa">
+                  <legend><span>Africa</span></legend>
+                  <option value="sa"><span>🇸🇦 &nbsp; Saudi Arabia</span></option>
+                  <option value="ae"><span>🇦🇪 &nbsp; United Arab Emirates</span></option>
+                  <option value="eg"><span>🇪🇬 &nbsp; Egypt</span></option>
+                  <option value="za"><span>🇿🇦 &nbsp; South Africa</span></option>
+                  <option value="ng"><span>🇳🇬 &nbsp; Nigeria</span></option>
+                  <option value="ke"><span>🇰🇪 &nbsp; Kenya</span></option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+
+          <!-- 11. Arabic RTL Delivery City -->
+          <article class="sl-card" dir="rtl" lang="ar">
+            <span class="sl-card-label">RTL · مدينة التوصيل</span>
+            <select class="nice-select" dir="rtl" lang="ar" aria-label="مدينة التوصيل">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <optgroup label="مدينة التوصيل">
+                  <legend><span>مدينة التوصيل</span></legend>
+                  <option value="riyadh" selected>
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" /></svg>
+                    <span>الرياض</span>
+                  </option>
+                  <option value="jeddah">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" /></svg>
+                    <span>جدة</span>
+                  </option>
+                  <option value="dammam">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" /></svg>
+                    <span>الدمام</span>
+                  </option>
+                  <option value="mecca">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" /></svg>
+                    <span>مكة المكرمة</span>
+                  </option>
+                  <option value="medina">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" /></svg>
+                    <span>المدينة المنورة</span>
+                  </option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+
+          <!-- 12. Arabic RTL Long Support Categories -->
+          <article class="sl-card" dir="rtl" lang="ar">
+            <span class="sl-card-label">RTL · الدعم الفني</span>
+            <select class="nice-select" dir="rtl" lang="ar" aria-label="الدعم الفني">
+              <button><selectedcontent></selectedcontent></button>
+              <div class="list">
+                <optgroup label="الدعم الفني">
+                  <legend><span>الدعم الفني</span></legend>
+                  <option value="computer-issue" selected>
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25m18 0A2.25 2.25 0 0 0 18.75 3H5.25A2.25 2.25 0 0 0 3 5.25m18 0V12a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 12V5.25" /></svg>
+                    <span>مشكلة في الحاسوب</span>
+                  </option>
+                  <option value="wifi-issue">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M8.288 15.038a5.25 5.25 0 0 1 7.424 0M5.106 11.856c3.807-3.808 9.98-3.808 13.788 0M1.924 8.674c5.565-5.565 14.587-5.565 20.152 0M12.53 18.22l-.53.53-.53-.53a.75.75 0 0 1 1.06 0Z" /></svg>
+                    <span>مشكلة في الاتصال</span>
+                  </option>
+                  <option value="software-bug">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 12.75c1.148 0 2.278.08 3.383.237 1.037.146 1.866.966 1.866 2.013 0 3.728-2.35 6.75-5.25 6.75S6.75 18.728 6.75 15c0-1.046.83-1.867 1.866-2.013A24.204 24.204 0 0 1 12 12.75Z" /></svg>
+                    <span>خطأ في البرنامج</span>
+                  </option>
+                  <option value="server-down">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M21.75 17.25v-.228a4.5 4.5 0 0 0-.12-1.03l-2.268-9.64a3.375 3.375 0 0 0-3.285-2.602H7.923a3.375 3.375 0 0 0-3.285 2.602l-2.268 9.64a4.5 4.5 0 0 0-.12 1.03v.228m19.5 0a3 3 0 0 1-3 3H5.25a3 3 0 0 1-3-3m19.5 0a3 3 0 0 0-3-3H5.25a3 3 0 0 0-3 3" /></svg>
+                    <span>الخادم لا يستجيب</span>
+                  </option>
+                </optgroup>
+                <optgroup label="الحساب والأمان">
+                  <legend><span>الحساب والأمان</span></legend>
+                  <option value="forgot-password">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z" /></svg>
+                    <span>نسيت كلمة المرور</span>
+                  </option>
+                  <option value="account-locked">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" /></svg>
+                    <span>الحساب مغلق</span>
+                  </option>
+                  <option value="two-factor">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M10.5 1.5H8.25A2.25 2.25 0 0 0 6 3.75v16.5a2.25 2.25 0 0 0 2.25 2.25h7.5A2.25 2.25 0 0 0 18 20.25V3.75a2.25 2.25 0 0 0-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3" /></svg>
+                    <span>التحقق بخطوتين</span>
+                  </option>
+                </optgroup>
+                <optgroup label="المدفوعات والفواتير">
+                  <legend><span>المدفوعات والفواتير</span></legend>
+                  <option value="payment-failed">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 0 0 2.25-2.25V6.75A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25v10.5A2.25 2.25 0 0 0 4.5 19.5Z" /></svg>
+                    <span>فشل في الدفع</span>
+                  </option>
+                  <option value="refund-request">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M8.25 9.75h4.875a2.625 2.625 0 0 1 0 5.25H12M8.25 9.75 10.5 7.5M8.25 9.75 10.5 12" /></svg>
+                    <span>طلب استرداد</span>
+                  </option>
+                  <option value="subscription">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75" /></svg>
+                    <span>إدارة الاشتراك</span>
+                  </option>
+                </optgroup>
+                <optgroup label="الشحن والتوصيل">
+                  <legend><span>الشحن والتوصيل</span></legend>
+                  <option value="track-order">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0" /></svg>
+                    <span>تتبع الطلب</span>
+                  </option>
+                  <option value="delayed-delivery">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+                    <span>تأخر في التوصيل</span>
+                  </option>
+                  <option value="return-request">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" /></svg>
+                    <span>طلب إرجاع</span>
+                  </option>
+                </optgroup>
+              </div>
+            </select>
+          </article>
+        </div>
+
+        <p class="sl-keys">Keyboard: Tab &middot; Space / Enter &middot; &uarr;&darr; &middot; Esc</p>
+      </div>
+      <output class="surface-readout" id="sl-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -817,5 +1385,6 @@
   <script type="module" src="./director.js"></script>
   <script type="module" src="./zoom.js"></script>
   <script type="module" src="./rack.js"></script>
+  <script type="module" src="./select/demo.js"></script>
 </body>
 </html>

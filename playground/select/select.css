@@ -1,0 +1,870 @@
+/**
+ * Demo 17: iOS 27 Liquid Glass Customizable <select>
+ *
+ * Scoped cleanly inside #select-demo / .sl-stage so playground/styles.css
+ * (toolbar selects, light page chrome, Demos 01-16) stays completely untouched.
+ */
+
+@property --_open {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* Top-Layer WebGL glass canvas reset when promoted above native ::picker(select) */
+#glflip-glass-layer[popover] {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inset-block-end: auto;
+  inset-inline-end: auto;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+
+  &::backdrop {
+    background: transparent;
+    pointer-events: none;
+  }
+}
+
+/* =============================================================================
+   DEMO 17 STAGE & CONTROLS
+   ============================================================================= */
+
+#select-demo .subtitle a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+.sl-stage {
+  --glass-tint: 0.5;
+  --glass-scroll-thumb: rgb(15 23 42 / 24%);
+  --glass-accent: oklch(58% 0.21 255);
+  --glass-accent-ink: #ffffff;
+  --sl-ink: #0f141e;
+
+  position: relative;
+  overflow: clip;
+  display: grid;
+  gap: 1.35rem;
+  padding-block: 1.5rem 1.75rem;
+  padding-inline: clamp(1rem, 2.5vi, 1.75rem);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  color: var(--sl-ink);
+  color-scheme: light;
+  isolation: isolate;
+
+  &[data-theme="dark"] {
+    color-scheme: dark;
+    --glass-scroll-thumb: rgb(255 255 255 / 26%);
+    --glass-accent: oklch(64% 0.21 252);
+    --sl-ink: #f5f7fb;
+  }
+
+  & * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--glass-scroll-thumb) transparent;
+
+    &::-webkit-scrollbar {
+      inline-size: 6px;
+      block-size: 6px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: var(--glass-scroll-thumb);
+      border-radius: 999px;
+    }
+  }
+}
+
+.sl-bg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.sl-dock,
+.sl-grid,
+.sl-support,
+.sl-keys {
+  position: relative;
+  z-index: 1;
+}
+
+.sl-support {
+  display: none;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  background: rgb(255 204 0 / 24%);
+  border: 1px solid rgb(180 120 0 / 35%);
+  font-size: 0.92rem;
+
+  @supports not (appearance: base-select) {
+    display: block;
+  }
+}
+
+.sl-dock {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
+  gap: 0.85rem 1.15rem;
+  align-items: center;
+  padding-block: 0.9rem;
+  padding-inline: 1.1rem;
+  border-radius: 22px;
+  background: rgb(255 255 255 / calc(36% + var(--glass-tint) * 38%));
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgb(10 16 32 / 14%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 80%),
+    0 10px 28px -10px rgb(10 15 30 / 16%);
+
+  @supports (corner-shape: squircle) {
+    corner-shape: superellipse(1.25);
+    border-radius: 24px;
+  }
+
+  .sl-stage[data-theme="dark"] & {
+    background: rgb(20 22 30 / calc(42% + var(--glass-tint) * 36%));
+    border-color: rgb(0 0 0 / 50%);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 28%),
+      0 12px 32px -8px rgb(0 0 0 / 46%);
+  }
+}
+
+.sl-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.sl-label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.72;
+
+  & output {
+    font-variant-numeric: tabular-nums;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 600;
+    opacity: 1;
+  }
+}
+
+.sl-range {
+  inline-size: 100%;
+  accent-color: var(--glass-accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+.sl-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(15 20 30 / 8%);
+
+  .sl-stage[data-theme="dark"] & {
+    background: rgb(255 255 255 / 10%);
+  }
+
+  & button {
+    position: relative;
+    border: 0;
+    border-radius: 999px;
+    padding-block: 0.34rem;
+    padding-inline: 0.5rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.84rem;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 150ms ease;
+
+    & > span:not(.sl-seg-pill) {
+      position: relative;
+      z-index: 1;
+    }
+
+    &.active {
+      color: #0f141e;
+
+      .sl-stage[data-theme="dark"] & {
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+/* Shared sliding pill driven by GlFlip. Styled with its own per-theme class
+   (never ancestor selectors alone) so HTML-in-Canvas parking keeps its look mid-flight. */
+.sl-seg-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  background: rgb(255 255 255 / 66%);
+  border: 1px solid rgb(255 255 255 / 72%);
+  box-shadow: 0 2px 8px rgb(10 15 30 / 12%);
+
+  &.is-dark {
+    background: rgb(255 255 255 / 22%);
+    border: 1px solid rgb(255 255 255 / 24%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 32%);
+  }
+}
+
+.sl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17.5rem, 100%), 1fr));
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.sl-card {
+  display: grid;
+  gap: 0.8rem;
+  align-content: start;
+  justify-items: start;
+  min-block-size: 7.5rem;
+  padding-block: 1.05rem 1.2rem;
+  padding-inline: 1.15rem;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 32%);
+  border: 1px solid rgb(15 23 42 / 9%);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 55%);
+
+  @supports (corner-shape: squircle) {
+    corner-shape: superellipse(1.25);
+    border-radius: 24px;
+  }
+
+  .sl-stage[data-theme="dark"] & {
+    background: rgb(255 255 255 / 6%);
+    border-color: rgb(255 255 255 / 12%);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 12%);
+  }
+}
+
+.sl-card-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  opacity: 0.62;
+}
+
+.sl-keys {
+  font-size: 0.84rem;
+  opacity: 0.68;
+}
+
+/* =============================================================================
+   CUSTOMIZABLE SELECT TOKENS & TRIGGER PILL
+   ============================================================================= */
+
+.sl-stage select.nice-select {
+  --_select-space: 8px;
+  --_select-space-xs: 4px;
+  --_select-space-xxs: 2px;
+
+  --_select-item-h: 38px;
+  /* Concentric superellipse radii: inner = outer - inset (28px - 8px = 20px) */
+  --_select-picker-r: 28px;
+  --_select-inner-r: calc(var(--_select-picker-r) - var(--_select-space));
+  --_select-icon-size: 18px;
+  --_select-check-size: 15px;
+  --_select-max-w: 24ch;
+  --_select-max-h: min(380px, 78dvb);
+
+  --_select-dur-in: 220ms;
+  --_select-dur-out: 150ms;
+
+  /* iOS 27 Liquid Glass surface tokens driven by --glass-tint (0 Clear .. 1 Tinted) */
+  --_glass-bg: rgb(255 255 255 / calc(34% + var(--glass-tint) * 46%));
+  --_glass-picker-bg: rgb(252 253 255 / calc(38% + var(--glass-tint) * 46%));
+  --_glass-legend-bg: rgb(246 249 255 / calc(66% + var(--glass-tint) * 26%));
+  --_glass-border: rgb(10 16 32 / calc(18% - var(--glass-tint) * 5%));
+  --_glass-rim-top: rgb(255 255 255 / calc(88% - var(--glass-tint) * 22%));
+  --_glass-rim-side: rgb(255 255 255 / 44%);
+  --_glass-rim-bot: rgb(255 255 255 / 32%);
+  --_glass-shadow-lg: rgb(10 15 30 / 15%);
+  --_glass-shadow-sm: rgb(10 15 30 / 8%);
+  --_glass-ink: #0f141e;
+  --_glass-ink-muted: rgb(15 20 30 / 56%);
+  --_glass-hover-bg: rgb(15 20 30 / 7%);
+  --_glass-divider: rgb(15 20 30 / 10%);
+
+  --_select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="%230f141e" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>');
+  --_select-check: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>');
+
+  .sl-stage[data-theme="dark"] & {
+    --_glass-bg: rgb(26 28 36 / calc(32% + var(--glass-tint) * 46%));
+    --_glass-picker-bg: rgb(22 24 32 / calc(38% + var(--glass-tint) * 46%));
+    --_glass-legend-bg: rgb(28 30 40 / calc(68% + var(--glass-tint) * 24%));
+    --_glass-border: rgb(0 0 0 / 52%);
+    --_glass-rim-top: rgb(255 255 255 / calc(42% - var(--glass-tint) * 14%));
+    --_glass-rim-side: rgb(255 255 255 / 18%);
+    --_glass-rim-bot: rgb(255 255 255 / 14%);
+    --_glass-shadow-lg: rgb(0 0 0 / 48%);
+    --_glass-shadow-sm: rgb(0 0 0 / 32%);
+    --_glass-ink: #f5f7fb;
+    --_glass-ink-muted: rgb(245 247 251 / 58%);
+    --_glass-hover-bg: rgb(255 255 255 / 11%);
+    --_glass-divider: rgb(255 255 255 / 12%);
+    --_select-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="%23f5f7fb" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>');
+  }
+
+  --_open: 0;
+  transition:
+    --_open 1ms linear,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:open {
+    --_open: 1;
+  }
+
+  @supports (appearance: base-select) {
+    &,
+    &::picker(select) {
+      appearance: base-select;
+    }
+  }
+
+  inline-size: min(100%, var(--_select-max-w));
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--_glass-ink);
+  place-items: center;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: var(--_glass-bg);
+  backdrop-filter: blur(12px) saturate(190%);
+  -webkit-backdrop-filter: blur(12px) saturate(190%);
+  border: 1px solid var(--_glass-border);
+  box-shadow:
+    inset 0 1px 0 0 var(--_glass-rim-top),
+    inset 1px 0 0 0 var(--_glass-rim-side),
+    inset 0 -1px 0 0 var(--_glass-rim-bot),
+    0 8px 22px -6px var(--_glass-shadow-lg),
+    0 2px 6px -2px var(--_glass-shadow-sm);
+  padding-block: 0;
+  padding-inline: var(--_select-space-xs);
+  cursor: pointer;
+
+  /* Override playground/styles.css global select:hover { border-color: var(--ink) } */
+  &:hover {
+    border-color: var(--_glass-border);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &:focus,
+  &:focus-visible {
+    outline: none;
+  }
+
+  .sl-stage[data-input="keyboard"] &:focus-visible {
+    outline: 2px solid var(--glass-accent);
+    outline-offset: 3px;
+  }
+
+  & > button {
+    display: grid;
+    grid-template-columns: 1fr;
+    align-items: center;
+    gap: var(--_select-space);
+    inline-size: 100%;
+    min-block-size: var(--_select-item-h);
+    padding-inline: calc(var(--_select-space) + 4px) var(--_select-space);
+    background: transparent;
+    color: var(--_glass-ink);
+    border: none;
+    border-radius: inherit;
+    font: inherit;
+    cursor: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  &::picker-icon {
+    content: var(--_select-chevron);
+    inline-size: var(--_select-icon-size);
+    block-size: var(--_select-icon-size);
+    aspect-ratio: 1;
+    margin-inline-end: calc(var(--_select-space) + 2px);
+    opacity: 0.72;
+    transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 150ms ease;
+  }
+
+  &:open::picker-icon {
+    transform: rotate(180deg);
+    opacity: 1;
+  }
+
+  & selectedcontent {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    align-items: center;
+    justify-content: start;
+    gap: var(--_select-space);
+    min-inline-size: 0;
+    overflow: hidden;
+
+    & > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &::checkmark {
+      display: none;
+    }
+
+    & .icon {
+      stroke: currentColor;
+      opacity: 0.72;
+    }
+  }
+
+  /* =========================================================================
+     PICKER POPOVER (SETTLED iOS 27 LIQUID GLASS PLATTER)
+     ========================================================================= */
+
+  &::picker(select) {
+    overflow: clip;
+    margin: 0;
+    padding-block: var(--_select-space);
+    padding-inline: 0;
+
+    /* Default: Pull-down below trigger; overridden by [data-placement="aligned"] below.
+       anchor(self-start) resolves in ::picker(select)'s own direction for LTR and RTL. */
+    inset-block-start: calc(anchor(end) + 10px);
+    inset-inline-start: anchor(self-start);
+    min-inline-size: max(220px, calc(anchor-size(inline) + 24px));
+    max-block-size: var(--_select-max-h);
+    position-try: flip-block, flip-inline;
+    transform-origin: 50% 0%;
+
+    background-clip: padding-box;
+    background-color: var(--_glass-picker-bg);
+    backdrop-filter: blur(12px) saturate(190%);
+    -webkit-backdrop-filter: blur(12px) saturate(190%);
+    border: 1px solid var(--_glass-border);
+    border-radius: var(--_select-picker-r);
+    color: var(--_glass-ink);
+    box-shadow:
+      inset 0 1px 0 0 var(--_glass-rim-top),
+      inset 1px 0 0 0 var(--_glass-rim-side),
+      inset 0 -1px 0 0 var(--_glass-rim-bot),
+      0 18px 44px -8px var(--_glass-shadow-lg),
+      0 6px 16px -4px var(--_glass-shadow-sm);
+
+    @supports (corner-shape: squircle) {
+      corner-shape: superellipse(1.25);
+    }
+
+    opacity: 1;
+    transition:
+      display var(--_select-dur-in) allow-discrete,
+      overlay var(--_select-dur-in) allow-discrete,
+      opacity var(--_select-dur-in) ease,
+      scale 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
+  .sl-stage[data-placement="aligned"] &::picker(select) {
+    inset-block-start: calc(anchor(start) - var(--_select-anchor-offset, 0px));
+    inset-inline-start: calc(anchor(self-start) - var(--_select-space));
+    transform-origin: 50% var(--_select-anchor-offset, 0px);
+  }
+
+  &::picker(select):not(:popover-open) {
+    opacity: 0;
+    scale: 0.94;
+    transition-duration: var(--_select-dur-out);
+  }
+
+  /* =========================================================================
+     SCROLLABLE LIST, OPTIONS, CHECKMARKS, ICONS, STICKY OPTGROUPS
+     ========================================================================= */
+
+  & .list {
+    container-type: scroll-state;
+    display: grid;
+    align-content: start;
+    inline-size: 100%;
+    padding-inline: var(--_select-space);
+    overflow: hidden auto;
+    max-block-size: calc(var(--_select-max-h) - var(--_select-space) * 2 - 2px);
+    min-inline-size: max-content;
+    overscroll-behavior-block: contain;
+
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+    }
+
+    @container scroll-state(scrollable: y) {
+      & optgroup,
+      & > option {
+        margin-inline-end: calc(-1 * var(--_select-space));
+      }
+    }
+  }
+
+  & option {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--_select-space);
+    margin-inline: 0;
+    block-size: var(--_select-item-h);
+    padding-inline: calc(var(--_select-space) + 4px) 12px;
+    border: 1px solid transparent;
+    border-radius: var(--_select-inner-r);
+    color: var(--_glass-ink);
+    font-size: 1rem;
+    font-weight: 400;
+    position: relative;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+
+    & > * {
+      grid-row: 1;
+    }
+
+    &:not(:has(.icon, .avatar, .indicator)) {
+      grid-template-columns: 1fr auto;
+
+      & > * {
+        grid-column: 1;
+      }
+    }
+
+    &:has(.icon, .avatar, .indicator) {
+      & > :is(.icon, .avatar, .indicator) {
+        grid-column: 1;
+      }
+
+      & > :not(.icon, .avatar, .indicator) {
+        grid-column: 2;
+      }
+    }
+
+    &:not(:last-of-type) {
+      margin-block-end: var(--_select-space-xxs);
+    }
+
+    @supports (corner-shape: squircle) {
+      corner-shape: superellipse(1.25);
+    }
+
+    &:hover:where(:not([disabled])) {
+      background: var(--_glass-hover-bg);
+    }
+
+    &[disabled] {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    &:checked {
+      background: var(--glass-accent);
+      color: var(--glass-accent-ink);
+      box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 28%);
+
+      @media (forced-colors: active) {
+        background: Canvas;
+        border-color: Highlight;
+        color: Highlight;
+      }
+
+      & .icon {
+        stroke: currentColor;
+      }
+
+      & .description {
+        color: rgb(255 255 255 / 80%);
+      }
+    }
+
+    &::checkmark {
+      display: block;
+      grid-row: 1;
+      grid-column: -1;
+      align-self: center;
+      justify-self: end;
+      content: "";
+      background: var(--_select-check) center / contain no-repeat;
+      inline-size: var(--_select-check-size);
+      block-size: var(--_select-check-size);
+    }
+  }
+
+  & .icon {
+    inline-size: var(--_select-icon-size);
+    block-size: var(--_select-icon-size);
+    fill: none;
+    stroke: var(--_glass-ink-muted);
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  & optgroup {
+    display: grid;
+    border: none;
+    margin: 0;
+    padding: 0;
+
+    &:not(:first-of-type) {
+      border-block-start: 1px solid var(--_glass-divider);
+      margin-block-start: 2px;
+      padding-block-start: var(--_select-space);
+    }
+
+    &:not(:last-of-type) {
+      padding-block-end: var(--_select-space);
+    }
+  }
+
+  & legend {
+    display: grid;
+    align-items: center;
+    inline-size: 100%;
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    padding-block: 10px;
+    padding-inline: 12px;
+    margin-block-end: 6px;
+    background: var(--_glass-legend-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: var(--_select-inner-r);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    container-type: scroll-state;
+
+    @supports (corner-shape: squircle) {
+      corner-shape: superellipse(1.25);
+    }
+
+    & span {
+      display: inline-grid;
+      grid-auto-flow: column;
+      align-items: center;
+      gap: var(--_select-space-xs);
+      text-box: trim-both cap alphabetic;
+      color: var(--_glass-ink-muted);
+      transition: color 240ms ease;
+
+      @container scroll-state(stuck) {
+        color: var(--_glass-ink);
+
+        @media (forced-colors: active) {
+          color: Highlight;
+        }
+      }
+    }
+  }
+}
+
+@starting-style {
+  .sl-stage select.nice-select::picker(select):popover-open {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+
+/* =============================================================================
+   GLFLIP WEBGL2 HANDOFF STATES
+   ============================================================================= */
+
+.sl-stage[data-gl-select="active"] {
+  & select.nice-select {
+    transition: --_open 1ms linear;
+
+    &:active {
+      transform: none;
+    }
+
+    &::picker(select) {
+      transition: none;
+      scale: 1;
+    }
+
+    &[data-morph="opening"],
+    &[data-morph="closing"] {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      outline-color: transparent;
+
+      & > button,
+      &::picker-icon {
+        opacity: 0;
+      }
+    }
+
+    &[data-morph="opening"]::picker(select) {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    &[data-morph="handoff"]::picker(select) {
+      opacity: 1;
+    }
+  }
+
+  &[data-placement="aligned"] select.nice-select {
+    &[data-morph="handoff"],
+    &[data-morph="open"] {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      outline-color: transparent;
+
+      & > button,
+      &::picker-icon {
+        opacity: 0;
+      }
+    }
+  }
+}
+
+/* =============================================================================
+   EXAMPLE VARIATIONS (NICE SELECT)
+   ============================================================================= */
+
+.sl-stage select.nice-select.colorspace-select {
+  @supports (appearance: base-select) {
+    min-block-size: 3.1lh;
+    border-radius: 22px;
+
+    @supports (corner-shape: squircle) {
+      corner-shape: superellipse(1.25);
+      border-radius: 24px;
+    }
+  }
+
+  & > button {
+    display: grid;
+    gap: 2px;
+    padding-block: 6px;
+
+    & .label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      opacity: 0.58;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+  }
+}
+
+.sl-stage select.nice-select.person-select {
+  & > button {
+    padding-inline-start: 6px;
+  }
+
+  & .avatar {
+    inline-size: 26px;
+    block-size: 26px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.sl-stage select.nice-select.toggle {
+  & selectedcontent {
+    padding-inline-start: 3px;
+  }
+
+  & .indicator {
+    inline-size: 10px;
+    block-size: 10px;
+    border-radius: 50%;
+    border: 1.5px solid rgb(255 255 255 / 48%);
+
+    &.on {
+      background: #34c759;
+    }
+
+    &.off {
+      background: #ff453a;
+    }
+
+    &.disabled {
+      background: #98989d;
+    }
+  }
+}
+
+.sl-stage select.nice-select.status-select {
+  @supports (appearance: base-select) {
+    min-block-size: 3.2lh;
+    border-radius: 22px;
+
+    @supports (corner-shape: squircle) {
+      corner-shape: superellipse(1.25);
+      border-radius: 24px;
+    }
+  }
+
+  & .custom-option {
+    display: grid;
+    gap: 2px;
+    text-align: start;
+
+    & .description {
+      font-size: 0.82rem;
+      color: var(--_glass-ink-muted);
+      font-weight: 400;
+    }
+  }
+
+  & option:has(.custom-option) {
+    block-size: auto;
+    min-block-size: var(--_select-item-h);
+    padding-block: 8px;
+  }
+}
