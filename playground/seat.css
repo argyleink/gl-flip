@@ -1,0 +1,153 @@
+/* Demo 17: Seating Plan. Guests travel between re-spacing table rings and a
+   lobby. A guest is styled by its own classes only (party + is-picked), never
+   by ancestor selectors: a parked guest sits in the glass canvas and loses
+   the table's context mid-flight. */
+
+.sp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* On :root, not the stage: a parked guest leaves the stage's subtree
+   mid-flight and must still resolve its size */
+:root { --sp-guest: clamp(28px, 6vw, 46px); }
+
+.sp-stage {
+  display: grid;
+  gap: 22px;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.09) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--surface-alt);
+  padding: 32px 28px 22px;
+}
+
+.sp-tables {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 3vw, 40px);
+  justify-items: center;
+}
+.sp-table { width: min(100%, 250px); }
+.sp-ring {
+  position: relative;
+  aspect-ratio: 1;
+}
+/* The table top: a button, so a picked guest can be sent here by tap or key */
+.sp-top {
+  position: absolute;
+  inset: 22%;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow), inset 0 0 0 6px var(--surface-alt);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.2s;
+}
+.sp-top b { font-size: clamp(11px, 2.6vw, 15px); font-weight: 600; letter-spacing: -0.02em; }
+.sp-top .sp-count { font: 11px/1 ui-monospace, monospace; color: var(--ink-muted); }
+.sp-stage.has-pick .sp-table:not(.is-full) .sp-top { box-shadow: var(--shadow), inset 0 0 0 2px var(--ink); }
+.sp-table.is-full .sp-count { color: var(--ink); font-weight: 700; }
+.sp-top:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.sp-seat {
+  position: absolute;
+  width: var(--sp-guest);
+  height: var(--sp-guest);
+  margin: calc(var(--sp-guest) / -2) 0 0 calc(var(--sp-guest) / -2);
+}
+
+/* One element per guest. Solid rgb fills and a solid border, so the raster
+   tier draws the same chip the page shows */
+.sp-guest {
+  display: grid;
+  place-items: center;
+  width: var(--sp-guest);
+  height: var(--sp-guest);
+  padding: 0;
+  border: 2px solid rgb(255, 255, 255);
+  border-radius: 50%;
+  background: rgb(17, 17, 17);
+  color: rgb(255, 255, 255);
+  font: 600 clamp(10px, 2.6vw, 13px)/1 ui-monospace, monospace;
+  letter-spacing: 0.02em;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.sp-guest.p-moreno { background: rgb(74, 74, 74); }
+.sp-guest.p-quist { background: rgb(118, 118, 118); }
+.sp-guest.p-lund { background: rgb(255, 255, 255); color: rgb(17, 17, 17); border-color: rgb(17, 17, 17); }
+.sp-guest.p-abara { background: rgb(212, 212, 212); color: rgb(17, 17, 17); }
+.sp-guest.is-picked { box-shadow: 0 0 0 3px rgb(230, 230, 230), 0 0 0 5px rgb(17, 17, 17); }
+.sp-guest:focus-visible { outline: 2px solid rgb(17, 17, 17); outline-offset: 3px; }
+
+.sp-lobby-zone {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  min-height: calc(var(--sp-guest) + 54px);
+  border: 1.5px dashed var(--ink-subtle);
+  border-radius: 18px;
+  padding: 12px 14px 14px;
+  cursor: default;
+}
+.sp-stage.has-pick .sp-lobby-zone { border-color: var(--ink); cursor: pointer; }
+.sp-lobby-head { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+.sp-lobby-head span { font-size: 11px; color: var(--ink-muted); }
+.sp-lobby { display: flex; flex-wrap: wrap; gap: 8px; min-height: var(--sp-guest); }
+/* Over the empty guest row, so the zone keeps its height when everyone sits */
+.sp-lobby-empty {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  height: var(--sp-guest);
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.sp-lobby-empty[hidden] { display: none; }
+
+.sp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.sp-legend li { display: flex; align-items: center; gap: 6px; }
+.sp-legend i { width: 12px; height: 12px; border-radius: 50%; background: rgb(17, 17, 17); }
+.sp-legend i.p-moreno { background: rgb(74, 74, 74); }
+.sp-legend i.p-quist { background: rgb(118, 118, 118); }
+.sp-legend i.p-lund { background: rgb(255, 255, 255); box-shadow: inset 0 0 0 1.5px rgb(17, 17, 17); }
+.sp-legend i.p-abara { background: rgb(212, 212, 212); }
+
+.sp-keys { margin: 0; font-size: 12px; color: var(--ink-muted); text-align: center; }
+
+@media (max-width: 600px) {
+  .sp-stage { padding: 22px 10px 18px; }
+  .sp-top { inset: 31%; box-shadow: var(--shadow), inset 0 0 0 3px var(--surface-alt); }
+  .sp-top b { font-size: 17px; }
+  .sp-word { display: none; }
+  .sp-tables { gap: 6px; }
+  .sp-lobby-head span { display: none; }
+}
+@media (pointer: coarse) {
+  .sp-keys { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-top { transition: none; }
+}
+
+/* No-WebGL drag: the held guest rides above the tables under the pointer */
+.sp-guest.is-held { position: relative; z-index: 5; cursor: grabbing; }
+.sp-table.is-hover .sp-top { box-shadow: var(--shadow), inset 0 0 0 2px var(--ink); }
