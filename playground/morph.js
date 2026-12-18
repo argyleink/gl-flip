@@ -93,12 +93,15 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
 let tokens = []; // [{ el, text }] in reading order
 let at = -1;
+let lit = "";
 
 function makeToken(text, cls) {
   const el = document.createElement("span");
   el.className = `mm-tok ${cls}`;
   el.dataset.glTransparent = "";
   el.textContent = text;
+  // Drop the entrance class once it has played: one stable className per look
+  el.addEventListener("animationend", () => el.classList.remove("is-new"));
   return el;
 }
 
@@ -125,7 +128,7 @@ function go(i, { animate = true } = {}) {
   // One capture of everything on screen: survivors to fly, leavers so their
   // fade-out ghost starts where the token is drawn right now (maybe mid-air)
   const snap = animate ? flip.capture(tokens.map((t) => t.el)) : new Map();
-  const box = code.getBoundingClientRect();
+  const box = exits.getBoundingClientRect();
   for (const t of leaving) {
     const r = snap.get(t.el)?.rect;
     snap.delete(t.el);
@@ -156,7 +159,8 @@ function go(i, { animate = true } = {}) {
         if (animate) { el.classList.add("is-new"); born++; }
       } else {
         el = tokens[from].el;
-        el.className = `mm-tok ${p.cls}`;
+        // Keep a half-played entrance running instead of snapping it opaque
+        el.className = `mm-tok ${p.cls}${el.classList.contains("is-new") ? " is-new" : ""}`;
       }
       nextTokens.push({ el, text: p.text });
       row.append(el);
@@ -171,11 +175,15 @@ function go(i, { animate = true } = {}) {
 
   stepBtns.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
   note.textContent = STEPS[i].note;
-  code.setAttribute("aria-label", `Step ${i + 1} of ${STEPS.length}, ${STEPS[i].name}`);
+  win.setAttribute("aria-label", `Code, step ${i + 1} of ${STEPS.length}, ${STEPS[i].name}. Arrow keys step`);
+  // The rebuilt tokens lost any hover highlight: put it back on the new set
+  const held = lit;
+  lit = "";
+  light(held);
   if (animate) {
     const b = document.createElement("b");
     b.textContent = `Step ${i + 1} · ${STEPS[i].name}`;
-    status.replaceChildren(b, ` · ${snap.size} moved, ${born} in, ${leaving.length} out`);
+    status.replaceChildren(b, ` · ${snap.size} kept, ${born} in, ${leaving.length} out`);
   }
 }
 
@@ -202,7 +210,6 @@ stage.addEventListener("keydown", (e) => {
 
 // Same-name identifiers light up together, even while they are in the air:
 // the class change repaints each token where it is drawn
-let lit = "";
 function light(text) {
   if (text === lit) return;
   lit = text;
