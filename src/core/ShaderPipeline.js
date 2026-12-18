@@ -196,32 +196,120 @@ export const FRAGMENT_PRESETS = {
   `,
 };
 
-// Internal material, not a public fragment preset. The root's snapshot would
-// already contain rounded corners. Draw its solid frame from the live SDF and
-// sample each nested drawable separately, clipping against the padding edge.
-const preserve = `
-  vec4 applyFragmentEffect(sampler2D a, sampler2D b, vec2 uv, vec3 n, vec2 v, float t, float time, float sdf, float fx) {
-    if (uParams[1].w > 0.) {
-      float width = uParams[0].w;
-      float aa = max(fwidth(sdf) * .65, .25);
-      float edge = width <= 0. ? 0. : smoothstep(-aa, aa, sdf + width);
-      return vec4(mix(uParams[0].rgb, uParams[1].rgb, edge), 1.);
-    }
-    float mask = 1.;
-    if (uParams[0].z > 0.) {
-      vec2 halfSize = uParams[0].zw * .5;
-      vec2 local = uv * uRect.zw - uParams[0].xy - halfSize;
-      float clip = sdRoundedBox(local, halfSize, uParams[1].x);
-      float aa = max(fwidth(clip) * .65, .25);
-      mask = 1. - smoothstep(-aa, aa, clip);
-    }
-    if (uParams[1].y > 0.) {
-      vec2 texel = .5 / vec2(textureSize(b, 0));
-      uv = clamp(uv * uParams[1].yz, texel, uParams[1].yz - texel);
-    }
-    return texture(b, uv) * mask;
-  }
+const sdRoundedBox = `
+      // Exact analytical rounded-box SDF in CSS pixels (zero border-radius scrims)
+      float sdRoundedBox(vec2 p, vec2 b, float r) {
+        vec2 q = abs(p) - b + vec2(r);
+        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+      }
 `;
+
+const cardMask = `
+        vec2 halfSize = uRect.zw * 0.5;
+        vec2 localPx = (vUv - 0.5) * uRect.zw;
+        float r = min(uRadius, min(halfSize.x, halfSize.y));
+        float sdf = sdRoundedBox(localPx, halfSize, r);
+
+        // Crisp physical-pixel anti-aliased analytical corner mask
+        float aa = max(fwidth(sdf) * 0.65, 0.25);
+        float mask = 1.0 - smoothstep(-aa, aa, sdf);
+`;
+
+const dropShadow = `
+        vec4 shadowCol = vec4(0.0);
+        if (uShadowColor.a > 0.001 && mask < 0.999) {
+          vec2 shadowHalf = max(vec2(0.0), halfSize + vec2(uShadowGeom.w));
+          float shadowR = max(0.0, r + uShadowGeom.w);
+          float shadowSdf = sdRoundedBox(localPx - uShadowGeom.xy, shadowHalf, shadowR);
+          float blur = max(0.5, uShadowGeom.z);
+          float sigma = max(0.5, blur * 0.5);
+          float z = clamp(shadowSdf / sigma, -8.0, 8.0);
+          float cdf = 1.0 / (1.0 + exp(1.702 * z));
+          float edgeFade = 1.0 - smoothstep(blur * 1.15, blur * 1.55, shadowSdf);
+          float sa = uShadowColor.a * cdf * edgeFade * (1.0 - mask);
+          shadowCol = vec4(uShadowColor.rgb * sa, sa);
+        }
+`;
+
+// The glass layer's own programs, not public presets. A preset program
+// declares every uniform, and the driver keeps each one a snippet is handed,
+// used or not. These declare only what they read, so the layer sets less per
+// draw. Measurements: docs/pipeline-lab.md.
+const flatVertex = (pad) => `#version 300 es
+      in vec2 aPos;
+      uniform vec2 uResolution;
+      uniform vec4 uRect;
+      ${pad ? "uniform float uShadowPad;" : ""}
+      out vec2 vUv;
+      void main() {
+        vec2 local = (aPos - 0.5) * (uRect.zw${pad ? " + vec2(uShadowPad * 2.0)" : ""});
+        vUv = local / max(uRect.zw, vec2(1.0)) + 0.5;
+        vec2 clip = (uRect.xy + uRect.zw * 0.5 + local) / uResolution * 2.0 - 1.0;
+        gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+      }
+`;
+
+const material = (uniforms, body) => `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform vec4 uRect;
+      uniform float uRadius;
+      uniform float uOpacity;
+      ${uniforms}
+      out vec4 fragColor;
+      ${sdRoundedBox}
+      void main() {
+        ${cardMask}
+        ${body}
+        if (outCol.a <= 0.001) discard;
+        fragColor = outCol;
+      }
+`;
+
+const INTERNAL = {
+  // One snapshot under the rounded mask: what any stock preset draws at
+  // effect 0 with no shadow and no crossfade.
+  plain: {
+    vsSource: flatVertex(false),
+    fsSource: material("uniform sampler2D uTexTo;", `
+        vec4 outCol = texture(uTexTo, vUv) * mask * uOpacity;`),
+  },
+  // A preserved resize. The root's snapshot would already contain rounded
+  // corners, so its solid frame comes from the live SDF and samples nothing.
+  preserveFrame: {
+    vsSource: flatVertex(true),
+    fsSource: material("uniform vec4 uParams[2];\n      uniform vec4 uShadowGeom;\n      uniform vec4 uShadowColor;", `
+        float edge = uParams[0].w <= 0.0 ? 0.0 : smoothstep(-aa, aa, sdf + uParams[0].w);
+        vec4 cardCol = vec4(mix(uParams[0].rgb, uParams[1].rgb, edge), 1.0) * mask;
+        ${dropShadow}
+        vec4 outCol = (cardCol + shadowCol) * uOpacity;`),
+  },
+  // Each nested drawable, clipped against the frame's padding edge.
+  preserveChild: {
+    vsSource: flatVertex(false),
+    fsSource: material("uniform sampler2D uTexTo;\n      uniform vec4 uParams[2];", `
+        // Clamped as the preset path clamps it: fwidth() at the quad's own
+        // edge reads a neighbour outside it, where vUv runs past 0..1
+        vec2 uv = clamp(vUv, 0.0, 1.0);
+        float clip = 1.0;
+        if (uParams[0].z > 0.0) {
+          vec2 clipHalf = uParams[0].zw * 0.5;
+          float d = sdRoundedBox(uv * uRect.zw - uParams[0].xy - clipHalf, clipHalf, uParams[1].x);
+          float edge = max(fwidth(d) * 0.65, 0.25);
+          clip = 1.0 - smoothstep(-edge, edge, d);
+        }
+        if (uParams[1].y > 0.0) {
+          vec2 texel = 0.5 / vec2(textureSize(uTexTo, 0));
+          uv = clamp(uv * uParams[1].yz, texel, uParams[1].yz - texel);
+        }
+        vec4 outCol = texture(uTexTo, uv) * clip * mask * uOpacity;`),
+  },
+};
+
+// Stock presets scale every displacement, highlight and blur tap by `effect`.
+// A preset added or replaced by the page promises nothing of the kind.
+const stockVertex = { ...VERTEX_PRESETS };
+const stockFragment = { ...FRAGMENT_PRESETS };
 
 export class ShaderPipeline {
   constructor(gl, { singleTexture = false } = {}) {
@@ -276,10 +364,11 @@ export class ShaderPipeline {
       if (this._disposed) return;
       let startedThisSlice = 0;
       while (queue.length > 0 && (deadline ? deadline.timeRemaining() > 4 : startedThisSlice < 1)) {
-        const [v, f] = queue.shift();
-        const key = `${v}::${f}`;
+        const next = queue.shift();
+        const key = typeof next === "string" ? next : `${next[0]}::${next[1]}`;
         if (!this.cache.has(key)) {
-          this._startAsyncCompile(v, f);
+          if (next === key) this._link(key, INTERNAL[key]);
+          else this._startAsyncCompile(next[0], next[1]);
           startedThisSlice++;
         }
       }
@@ -304,9 +393,7 @@ export class ShaderPipeline {
 
     if (entry.ready) return entry;
 
-    // The ordinary fallback samples a texture. The analytical frame has none.
-    if (fragmentPreset === "preserve" ||
-        (this.parallelExt && this.gl.getProgramParameter(entry.program, this.parallelExt.COMPLETION_STATUS_KHR))) {
+    if (this.parallelExt && this.gl.getProgramParameter(entry.program, this.parallelExt.COMPLETION_STATUS_KHR)) {
       this._finalizeEntry(entry);
       return entry;
     }
@@ -314,9 +401,41 @@ export class ShaderPipeline {
     return this._fallbackEntry;
   }
 
+  /**
+   * The glass layer's own programs: "plain", "preserveFrame", "preserveChild".
+   * While "plain" links, the ordinary flat program stands in and draws the
+   * same pixels. The preserve pair has no stand-in (the fallback samples a
+   * texture and the analytical frame has none), so it links on first use.
+   */
+  getInternal(name) {
+    let entry = this.cache.get(name);
+    if (!entry) entry = this._link(name, INTERNAL[name]);
+    if (entry.ready) return entry;
+
+    if (name !== "plain" || !this.parallelExt ||
+        this.gl.getProgramParameter(entry.program, this.parallelExt.COMPLETION_STATUS_KHR)) {
+      this._finalizeEntry(entry);
+      return entry;
+    }
+
+    return this._fallbackEntry;
+  }
+
+  /**
+   * True when a draw with no shadow and no crossfade comes out the same on
+   * the "plain" program: any stock pair at effect 0, or the flat pair while
+   * motion blur is below the shader's own cutoff.
+   */
+  drawsPlain(vertexPreset, fragmentPreset, effect, motionBlur) {
+    const vertex = VERTEX_PRESETS[vertexPreset];
+    const fragment = FRAGMENT_PRESETS[fragmentPreset];
+    if (!vertex || !fragment || vertex !== stockVertex[vertexPreset] || fragment !== stockFragment[fragmentPreset]) return false;
+    return effect === 0 || (vertex === flat && fragment === stockFragment.none && motionBlur * effect <= 0.01);
+  }
+
   _buildSources(vertexPreset, fragmentPreset) {
     const vSnippet = VERTEX_PRESETS[vertexPreset] || VERTEX_PRESETS.none;
-    const fSnippet = fragmentPreset === "preserve" ? preserve : FRAGMENT_PRESETS[fragmentPreset] || FRAGMENT_PRESETS.none;
+    const fSnippet = FRAGMENT_PRESETS[fragmentPreset] || FRAGMENT_PRESETS.none;
 
     const vsSource = `#version 300 es
       in vec2 aPos;
@@ -389,11 +508,7 @@ export class ShaderPipeline {
         return noise(p) * 0.65 + noise(p * 2.15) * 0.35;
       }
 
-      // Exact analytical rounded-box SDF in CSS pixels (zero border-radius scrims)
-      float sdRoundedBox(vec2 p, vec2 b, float r) {
-        vec2 q = abs(p) - b + vec2(r);
-        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-      }
+      ${sdRoundedBox}
 
       // 9-tap directional velocity motion blur controlled by uMotionBlur slider
       vec4 sampleTex(sampler2D tex, vec2 uv, vec2 vel) {
@@ -422,14 +537,7 @@ export class ShaderPipeline {
       ${fSnippet}
 
       void main() {
-        vec2 halfSize = uRect.zw * 0.5;
-        vec2 localPx = (vUv - 0.5) * uRect.zw;
-        float r = min(uRadius, min(halfSize.x, halfSize.y));
-        float sdf = sdRoundedBox(localPx, halfSize, r);
-
-        // Crisp physical-pixel anti-aliased analytical corner mask
-        float aa = max(fwidth(sdf) * 0.65, 0.25);
-        float mask = 1.0 - smoothstep(-aa, aa, sdf);
+        ${cardMask}
 
         vec4 cardCol = vec4(0.0);
         if (mask > 0.001) {
@@ -437,20 +545,7 @@ export class ShaderPipeline {
           cardCol = col * mask;
         }
 
-        vec4 shadowCol = vec4(0.0);
-        if (uShadowColor.a > 0.001 && mask < 0.999) {
-          vec2 shadowHalf = max(vec2(0.0), halfSize + vec2(uShadowGeom.w));
-          float shadowR = max(0.0, r + uShadowGeom.w);
-          float shadowSdf = sdRoundedBox(localPx - uShadowGeom.xy, shadowHalf, shadowR);
-          float blur = max(0.5, uShadowGeom.z);
-          float sigma = max(0.5, blur * 0.5);
-          float z = clamp(shadowSdf / sigma, -8.0, 8.0);
-          float cdf = 1.0 / (1.0 + exp(1.702 * z));
-          float edgeFade = 1.0 - smoothstep(blur * 1.15, blur * 1.55, shadowSdf);
-          float sa = uShadowColor.a * cdf * edgeFade * (1.0 - mask);
-          shadowCol = vec4(uShadowColor.rgb * sa, sa);
-        }
-
+        ${dropShadow}
         vec4 outCol = (cardCol + shadowCol) * uOpacity;
         if (outCol.a <= 0.001) discard;
         fragColor = outCol;

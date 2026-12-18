@@ -98,7 +98,7 @@ export class GlassLayer {
 
     // Compile the common pairs when the page is idle, not during startup
     const prewarm = () => this.pipeline?.prewarm([
-      ...(this.pool.supportsHtmlInCanvas ? [["none", "preserve"]] : []),
+      ...(this.pool.supportsHtmlInCanvas ? ["preserveFrame", "preserveChild"] : []),
       ["cloth", "liquidGlass"],
       ["cloth", "glassSheen"],
       ["cloth", "dissolve"],
@@ -243,7 +243,11 @@ export class GlassLayer {
     const offY = this._cssRect.top;
     const dpr = this._dpr;
 
+    const pipeline = this.pipeline;
     let lastProg = null;
+    // The preset pair lastProg was looked up for, or null for an internal program
+    let pairVertex = null;
+    let pairFragment = null;
     let lastVao = null;
     // Uploads and Goo can change the active unit between passes.
     let activeUnit = null;
@@ -254,7 +258,39 @@ export class GlassLayer {
     for (let i = 0; i < count; i++) {
       const item = items[i];
       const goo = item.vertexEffect === "goo";
-      const prog = this.pipeline.getProgram(goo ? "none" : item.vertexEffect, item.fragmentEffect);
+      const r = item.spring.current;
+      const v = item.spring.velocity;
+      const sh = item.inHandoff ? null : item.shadow;
+      const rawEff = item.spring.effect;
+      const eff = rawEff === undefined ? 1 : (rawEff < 0 ? 0 : rawEff > 1 ? 1 : rawEff);
+      const rawOp = item.handoffOpacity;
+      const opacity = rawOp === undefined ? 1 : (rawOp < 0 ? 0 : rawOp > 1 ? 1 : rawOp);
+      const rawMix = item.spring.mix.value;
+      const mixVal = rawMix < 0 ? 0 : rawMix > 1 ? 1 : rawMix;
+      // Neighboring cards often share the same computed shadow.
+      const shadow = sh && sh.a > 0.001 ? sh : NO_SHADOW;
+
+      // A run of one preset pair keeps its program: no lookup, and a resting
+      // card between two flying ones costs no switch. A preserved card is one
+      // analytical frame, then its nested drawables. Any other draw that
+      // needs nothing but its snapshot takes the plain program.
+      const vertex = goo ? "none" : item.vertexEffect;
+      const fragment = item.fragmentEffect;
+      let prog = lastProg;
+      if (fragment === "preserve") {
+        prog = pipeline.getInternal(item.params?.[7] > 0 ? "preserveFrame" : "preserveChild");
+        pairVertex = null;
+      } else if (vertex !== pairVertex || fragment !== pairFragment) {
+        if (shadow === NO_SHADOW && mixVal >= 0.995 &&
+            pipeline.drawsPlain(item.vertexEffect, fragment, eff, motionBlur)) {
+          prog = pipeline.getInternal("plain");
+          pairVertex = null;
+        } else {
+          prog = pipeline.getProgram(vertex, fragment);
+          pairVertex = vertex;
+          pairFragment = fragment;
+        }
+      }
       const loc = prog.loc;
       const st = prog.state;
 
@@ -276,16 +312,6 @@ export class GlassLayer {
         }
       }
 
-      const r = item.spring.current;
-      const v = item.spring.velocity;
-      const sh = item.inHandoff ? null : item.shadow;
-      const rawEff = item.spring.effect;
-      const eff = rawEff === undefined ? 1 : (rawEff < 0 ? 0 : rawEff > 1 ? 1 : rawEff);
-      const rawOp = item.handoffOpacity;
-      const opacity = rawOp === undefined ? 1 : (rawOp < 0 ? 0 : rawOp > 1 ? 1 : rawOp);
-      const rawMix = item.spring.mix.value;
-      const mixVal = rawMix < 0 ? 0 : rawMix > 1 ? 1 : rawMix;
-
       // Flat snapshots and settled tracks only need two triangles.
       const useQuad = item.vertexEffect === "none" || goo || eff === 0;
       const vao = useQuad ? this.quadVao : this.vao;
@@ -295,7 +321,8 @@ export class GlassLayer {
       }
 
       // Skip binding uTexFrom when mixVal >= 0.995 unless a fragment preset samples tFrom directly
-      if (mixVal < 0.995 || item.fragmentEffect === "dissolve" || item.fragmentEffect === "refraction") {
+      if (loc.uTexFrom !== null &&
+          (mixVal < 0.995 || item.fragmentEffect === "dissolve" || item.fragmentEffect === "refraction")) {
         const fromSlot = item.texEntry.texFrom;
         const texFrom = fromSlot && fromSlot.w > 1 ? fromSlot.texture : item.texEntry.texTo.texture;
         if (texFrom !== lastTex0) {
@@ -309,7 +336,7 @@ export class GlassLayer {
       }
 
       const texTo = item.texEntry.texTo.texture;
-      if (texTo !== lastTex1) {
+      if (loc.uTexTo !== null && texTo !== lastTex1) {
         if (activeUnit !== 1) {
           gl.activeTexture(gl.TEXTURE1);
           activeUnit = 1;
@@ -334,7 +361,7 @@ export class GlassLayer {
         this.pipeline.goo.add(rx, ry, rw, rh, r.radius, texTo, eff * (item.gooDistance ?? gooDistance));
       }
       gl.uniform4f(loc.uRect, rx, ry, rw, rh);
-      if (st.vx !== v.vx || st.vy !== v.vy) {
+      if (loc.uVel !== null && (st.vx !== v.vx || st.vy !== v.vy)) {
         gl.uniform2f(loc.uVel, v.vx, v.vy);
         st.vx = v.vx;
         st.vy = v.vy;
@@ -358,8 +385,6 @@ export class GlassLayer {
         st.opacity = opacity;
       }
 
-      // Neighboring cards often share the same computed shadow.
-      const shadow = sh && sh.a > 0.001 ? sh : NO_SHADOW;
       const prev = st.shadow;
       if (prev !== shadow) {
         if (!prev || prev.pad !== shadow.pad) gl.uniform1f(loc.uShadowPad, shadow.pad);

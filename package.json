@@ -10,12 +10,27 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./slug": {
+      "types": "./src/slug.d.ts",
+      "default": "./src/slug.js"
+    },
+    "./graph": {
+      "types": "./src/graph.d.ts",
+      "default": "./src/graph.js"
+    }
   },
   "types": "./src/index.d.ts",
   "files": [
     "src/index.js",
     "src/index.d.ts",
+    "src/slug.js",
+    "src/slug.d.ts",
+    "src/graph.js",
+    "src/graph.d.ts",
     "src/core/*.js",
     "llms.txt"
   ]

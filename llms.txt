@@ -29,6 +29,8 @@ Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffec
 - `forget(el)`: release and drop cached textures and observers before permanent removal
 - `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setDebug()`, `setReducedMotionOverride()`, `dispose()`
 - `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
+- `"gl-flip/slug"` (`./src/slug.js`): opt-in cards and text with no DOM, drawn from a TrueType file with the Slug algorithm. `loadTtf(url, { axes })`, `parseTtf(buffer, { axes })`, `new SlugSurface(stage, font, opts)` with `add(spec)`, `remove`, `moveTo`, `kick`, `setText(card, line, text)`, `setStyle`, `rectOf`, `hitTest`, `renderNow`, `dispose`. Lower level: `SlugCardRenderer`, `SlugFontAtlas`. Slower per frame than the DOM tiers, far less memory, nothing in the accessibility tree, no ligatures or complex scripts. See README
+- `"gl-flip/graph"` (`./src/graph.js`): opt-in texture-node render graph for a WebGL2 canvas you draw yourself (`RenderGraph`, `createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`). GlFlip's own transitions do not render through it
 
 Vertex effects: `none`, `jelly`, `goo`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
 `vertexEffect: "goo"` joins active rounded boxes. `gooDistance` is the gap in CSS px (0 disables, smaller value wins per pair). Change it with `setEffects({ gooDistance })`. See [the demo](./playground/goo.html).
@@ -58,16 +60,23 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 ## Docs
 
 - [README](./README.md): full API, custom shaders, rendering tiers, parking policy, limits, measurements
+- [docs/pipeline-lab.md](./docs/pipeline-lab.md): the glass layer's internal programs against `main`, what a render pass costs, Slug against Tier 1 and Tier 2, and what was tried and dropped
 
 ## Source
 
 - [src/index.js](./src/index.js): public controller and exports
+- [src/slug.js](./src/slug.js): opt-in `"gl-flip/slug"` entry point (`TtfParser`, `SlugRenderer`, `SlugSurface`)
+- [src/graph.js](./src/graph.js): opt-in `"gl-flip/graph"` entry point (`RenderGraph` and post-layer presets)
 - [src/core/Parking.js](./src/core/Parking.js): HTML-in-Canvas parking
 - [src/core/DrawableSurface.js](./src/core/DrawableSurface.js): live surfaces, feature detection
-- [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets and shader uniforms
+- [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets, shader uniforms and the layer's internal programs
 - [src/core/Physics.js](./src/core/Physics.js): springs and presets
 - [src/core/TexturePool.js](./src/core/TexturePool.js): rasterizer and texture cache
 - [src/core/GlassLayer.js](./src/core/GlassLayer.js): shared canvas
+- [src/core/TtfParser.js](./src/core/TtfParser.js): lazy TrueType parser with `GPOS` kerning and variable-font tables
+- [src/core/SlugRenderer.js](./src/core/SlugRenderer.js): Slug glyphs and SDF card shells in one instanced draw
+- [src/core/SlugSurface.js](./src/core/SlugSurface.js): spring-driven card and text surface
+- [src/core/RenderGraph.js](./src/core/RenderGraph.js): texture-node render graph with pooled targets
 
 ## Examples
 
