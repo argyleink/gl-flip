@@ -232,13 +232,13 @@ Unlike parking, items move into the canvas once, at construction. Without HTML-i
 
 ### SlugSurface (`gl-flip/slug`)
 
-Opt-in pure WebGL2 cards and resolution-independent text using Eric Lengyel's [Slug](https://github.com/EricLengyel/Slug) algorithm (`RGBA16F` curve texture + `RG16UI` band texture) and a zero-dependency lazy TrueType parser (`src/core/TtfParser.js`). Works in every WebGL2 browser with no HTML-in-Canvas flag and draws all cards in two instanced calls.
+Opt-in cards and text drawn with no DOM: analytical rounded shells and glyphs evaluated per pixel from the font's curves, using Eric Lengyel's [Slug](https://github.com/EricLengyel/Slug) algorithm. It needs WebGL2 and a TrueType file, not HTML-in-Canvas. A surface is one instanced draw in z order, and its text stays sharp at any scale.
 
 ```js
 import { SlugSurface, loadTtf } from "./src/slug.js"; // or "gl-flip/slug"
 
 const font = await loadTtf("/fonts/PlusJakartaSans.ttf", { axes: { wght: 400 } });
-const surface = new SlugSurface(stage, font, { physics: "bouncy" });
+const surface = new SlugSurface(stage, font, { physics: "bouncy" }); // stage: a positioned element
 const card = surface.add({
   x: 24, y: 24, w: 180, h: 72, radius: 14,
   fill: "#ffffff", stroke: "rgba(17,17,17,0.16)", strokeWidth: 1,
@@ -248,32 +248,43 @@ const card = surface.add({
   ],
 });
 
-surface.moveTo(card, { x: 240, y: 80, scale: 2.5 }); // stays sharp at any scale
-surface.setText(card, 0, "Order #1043");            // patches only that slice in VRAM
+surface.moveTo(card, { x: 240, y: 80, scale: 2.5 }); // interruptible
+surface.setText(card, 0, "Order #1043");            // rewrites those glyphs in place
 ```
 
-Also: `remove(card)`, `kick(card, vx, vy)`, `setStyle(card, style)`, `rectOf(card)`, `hitTest(stageX, stageY)`, `setPhysics()`, `setOpticalWeight(0..1)`, `setReducedMotionOverride()`, `renderNow()`, `dispose()`.
+Also: `remove(card)`, `kick(card, vx, vy)`, `setStyle(card, { fill, stroke, strokeWidth, radius, opacity, zIndex })`, `rectOf(card)`, `hitTest(stageX, stageY)`, `setPhysics()`, `setOpticalWeight(0..1)`, `setReducedMotionOverride()`, `renderNow()`, `dispose()`. Colors are `#hex`, `rgb()`, `rgba()` or `[r, g, b, a]` in 0 to 1. `reserve` keeps spare glyph slots so longer text still fits in place.
 
-`TtfParser` reads `cmap` formats 4 and 12, `hmtx`, `kern` format 0, OpenType `GPOS` PairPos formats 1 and 2, `OS/2` cap height, and variable-font `fvar`/`avar`/`gvar`/`HVAR` tables lazily (~1 ms parse).
+The parser (`parseTtf`, `loadTtf`) reads `cmap` formats 4 and 12, `hmtx`, `kern` format 0, `GPOS` pair kerning and the variable-font tables `fvar`, `avar`, `gvar`, `HVAR` and `GDEF`. Its line widths match Chrome's `measureText()` to 0.01 px at weights 200 to 800.
 
-Limits: needs an explicit `.ttf` font file (cannot read OS system fonts like `-apple-system`), does not shape OpenType `GSUB` ligatures, RTL/BiDi, complex scripts, or fallback emoji/CJK, and costs 4x to 6x more GPU fragment time per glyph than a flat pre-baked bitmap quad.
+What it costs and what it leaves out:
+
+- A frame is slower to pixels than textured quads: 1,012 against 690 µs for 256 cards. In return its memory does not grow with the card count or the DPR (0.22 against 6.3 MB, or 25 MB at DPR 2), and a text change costs 40 µs against 570.
+- It needs the font file. A page cannot read a system font such as `-apple-system`. TrueType outlines only.
+- No ligatures, right-to-left text, complex scripts or fallback fonts. Text is not clipped to its card.
+- Slug's exact coverage is 3 to 9% less ink than Chrome's text rendering. `opticalWeight` compensates.
+- Nothing is in the DOM, the accessibility tree or the tab order. Give the surface an accessible equivalent.
 
 ### RenderGraph (`gl-flip/graph`)
 
-Opt-in WebGL2 texture-node render graph for screen-space post layers that single-pass per-card shaders cannot compute: ping-pong motion trails (`createTrailEffect`), half-resolution separable bloom (`createBloomEffect`), and O(1)-pass global metaball goo (`createGlobalGooEffect`). When `SceneNode` connects straight to `output()`, the graph renders directly to the default framebuffer with 0 MB of FBO VRAM.
+An opt-in texture-node graph for a WebGL2 context: a scene node, fullscreen shader nodes, a feedback node and three effects built from them (`createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`). A scene connected straight to `output()` draws to the canvas with no target.
+
+GlFlip does not render through it. No option routes `transition()` through a graph. It is a standalone utility for a canvas you draw yourself.
 
 ```js
-import { RenderGraph, createTrailEffect } from "./src/graph.js"; // or "gl-flip/graph"
+import { RenderGraph, createBloomEffect } from "./src/graph.js"; // or "gl-flip/graph"
 
+const gl = canvas.getContext("webgl2", { premultipliedAlpha: true });
 const graph = new RenderGraph(gl);
-const scene = graph.scene((t) => glass.renderItems(items, t, 0.65, 0));
-const trail = createTrailEffect(graph, { decay: 0.85 });
-trail.connect("scene", scene);
-graph.output(trail);
-graph.render(nowSec);
+const scene = graph.scene((time) => drawScene(gl, time)); // your draw calls, premultiplied alpha
+graph.output(createBloomEffect(graph, { threshold: 0.6 }).connectScene(scene));
+
+requestAnimationFrame(function tick(now) {
+  graph.render(now / 1000);
+  requestAnimationFrame(tick);
+});
 ```
 
-Trade-off: every extra fullscreen FBO pass at DPR 2 (`2880x1800`) adds 300 to 600 us of GPU time and 19.78 MB of VRAM. Keep per-card effects in single-pass shaders and attach FBO nodes only for screen-space layers.
+A pass costs tens of microseconds on an M4 Pro and a full-size target at DPR 2 costs 19.8 MB. Targets are pooled, so a chain of any length holds two. Passes leave blending on as `ONE, ONE_MINUS_SRC_ALPHA`.
 
 ---
 
@@ -299,7 +310,7 @@ For `transition`, `attachMagnetic` and `makeDraggable`, GlFlip picks the best ti
   While parked and asleep it costs nothing. Going home costs about 0.04 ms per element.
 - **Fidelity check.** Parking moves an element out of its parent, so ancestor selectors, `:nth-child`, inherited custom properties, container queries and grid/flex sizing can change. Inherited text properties are copied, and the size is pinned. The first time an element parks, a single read compares key computed styles (background, color, font, `grid-template-columns`, offsets) against home. On any mismatch it falls back to Tier 2, and the verdict is cached.
 
-The [GPU submission experiment](./docs/gpu.md) compares the current renderer with a WebGL2 atlas and WebGPU instancing. The prototypes run only on the [benchmark page](./tests/gpu.html). The [WebGL2 pipeline, RenderGraph, and Slug lab](./docs/pipeline-lab.md) measures shader chunk specialization, sequential FBO pass costs at DPR 1 and 2, and Slug vector cards against Tier 1 and Tier 2.
+The [GPU submission experiment](./docs/gpu.md) compares the current renderer with a WebGL2 atlas and WebGPU instancing. The prototypes run only on the [benchmark page](./tests/gpu.html). The [pipeline lab](./docs/pipeline-lab.md) measures the glass layer's internal programs against `main`, what a render pass costs, and Slug cards against Tier 1 and Tier 2, with the ideas that were tried and dropped.
 
 ### Measured with flat snapshots (Chrome 158, 1440×900, 12 cards, real visible Chrome)
 
@@ -367,13 +378,13 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 | `src/core/Promotion.js` | Manage nested drawables, texture updates, clipping, hit testing and restoration. |
 | `src/core/TexturePool.js` | LRU VRAM cache (128 MB budget), persistent scratch `<canvas>`, reusable copy FBO, `texSubImage2D` storage reuse, `Range`-accurate text layout, and per-element observer cleanup. |
 | `src/core/Goo.js` | Rounded edge distance checks and WebGL bridges between goo tracks. |
-| `src/core/ShaderPipeline.js` | Composable GLSL ES 3.00 shader builder with chunk-injected feature specialization (`SHADER_FLAGS`), analytical SDF rounded-box masking, 5-tap directional motion blur, split `preserveFrame`/`preserveChild` shaders, `KHR_parallel_shader_compile` async linking, and idle pre-warming. |
-| `src/slug.js` | Opt-in `"gl-flip/slug"` entry point exporting `SlugSurface`, `SlugCardRenderer`, `SlugFontAtlas`, `parseTtf`, `loadTtf`, `packRGBA8`, and `parseColor`. |
-| `src/core/TtfParser.js` | Zero-dependency lazy TrueType parser (`cmap` 4/12, `GPOS` PairPos 1/2 kerning, `fvar`/`avar`/`gvar`/`HVAR` variable weights, word-wrap layout). |
-| `src/core/SlugRenderer.js` | WebGL2 Slug font renderer (`RGBA16F` curve + `RG16UI` band textures, static glyph VBO + 16B/card transform texture) paired with instanced SDF card shells. |
-| `src/core/SlugSurface.js` | Spring-driven WebGL2 vector card and text surface with in-place VRAM text patching, hit testing, and reduced-motion support. |
-| `src/graph.js` | Opt-in `"gl-flip/graph"` entry point exporting `RenderGraph`, node classes, `<#cat.name>` chunk resolution, and trail/bloom/global-goo presets. |
-| `src/core/RenderGraph.js` | WebGL2 texture-node compositor graph with topo-sort, zero-FBO direct bypass, ping-pong `FeedbackNode`, and reusable `MiniNode` sub-graphs. |
+| `src/core/ShaderPipeline.js` | Composable GLSL ES 3.00 shader builder with analytical SDF rounded-box masking, 5-tap directional motion blur, three internal programs that declare only the uniforms they read (`plain`, `preserveFrame`, `preserveChild`), `KHR_parallel_shader_compile` async linking, and idle pre-warming. |
+| `src/slug.js` | Opt-in `"gl-flip/slug"` entry point: `SlugSurface`, `SlugCardRenderer`, `SlugFontAtlas`, `parseTtf`, `loadTtf`, `packRGBA8`, `parseColor`. |
+| `src/core/TtfParser.js` | Lazy TrueType parser: `cmap` 4/12, `GPOS` pair kerning with its `GDEF` variation deltas, `fvar`/`avar`/`gvar`/`HVAR`, word-wrap layout. |
+| `src/core/SlugRenderer.js` | Slug glyphs and SDF card shells as one instanced draw in paint order, from curve, band and glyph tables that upload only the rows that changed. |
+| `src/core/SlugSurface.js` | Spring-driven card and text surface on the renderer: in-place text edits, hit testing, reduced motion. |
+| `src/graph.js` | Opt-in `"gl-flip/graph"` entry point: `RenderGraph`, its node classes, `resolveChunks`, and the trail, bloom and global goo effects. |
+| `src/core/RenderGraph.js` | Texture-node graph with pooled targets, a feedback node, `<#category.name>` chunk injection and reusable sub-graphs. |
 | `src/core/Physics.js` | Closed-form damped harmonic oscillator springs (framerate independent), independent X/Y swoop configs, `0.1x` slow-motion debug preset, and `VelocityTracker`. |
 | `src/core/Parking.js` | Tier 1 parking: `<glflip-slot>` placeholders, batched `moveBefore` in/out of the glass canvas, cached fidelity verdicts, one-frame ghosts, orphan sweep. |
 | `src/core/DrawableSurface.js` | Standalone live-HTML surface (its own canvas), and `supportsHtmlInCanvas()`. |
