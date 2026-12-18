@@ -45,7 +45,8 @@
 .sl-stage {
   --glass-tint: 0.5;
   --glass-scroll-thumb: rgb(15 23 42 / 24%);
-  --glass-accent: oklch(58% 0.21 255);
+  /* sRGB iOS system blue keeps Display-P3 Safari DOM and sRGB WebGL/Canvas2D identical */
+  --glass-accent: #007aff;
   --glass-accent-ink: #ffffff;
   --sl-ink: #0f141e;
 
@@ -64,7 +65,7 @@
   &[data-theme="dark"] {
     color-scheme: dark;
     --glass-scroll-thumb: rgb(255 255 255 / 26%);
-    --glass-accent: oklch(64% 0.21 252);
+    --glass-accent: #0a84ff;
     --sl-ink: #f5f7fb;
   }
 
@@ -421,7 +422,11 @@
     inline-size: var(--_select-icon-size);
     block-size: var(--_select-icon-size);
     aspect-ratio: 1;
-    margin-inline-end: calc(var(--_select-space) + 2px);
+    padding: 0;
+    margin-block: 0;
+    margin-inline: 0 calc(var(--_select-space) + 2px);
+    align-self: center;
+    flex-shrink: 0;
     opacity: 0.72;
     transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 150ms ease;
   }
@@ -534,6 +539,18 @@
     }
 
     @container scroll-state(scrollable: y) {
+      & optgroup,
+      & > option {
+        margin-inline-end: calc(-1 * var(--_select-space));
+      }
+    }
+  }
+
+  /* Fallback for Safari (lacks scroll-state container queries): flush options only
+     when the browser actually reserves a classic scrollbar gutter (keeps overlay
+     scrollbars on iOS/trackpad symmetrical). */
+  @supports not (container-type: scroll-state) {
+    &.has-scrollbar-gutter .list {
       & optgroup,
       & > option {
         margin-inline-end: calc(-1 * var(--_select-space));

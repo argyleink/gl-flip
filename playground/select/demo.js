@@ -8,7 +8,17 @@
 import { flip } from "../app.js";
 import { init as initNiceSelect, commitPendingOffset, refresh as refreshNiceSelect } from "./select.js";
 import { Ios27SelectMorph } from "./ios27-morph.js";
-import { BackdropCapture, TriggerPainter, capturePickerContent } from "./raster.js";
+import { BackdropCapture, SUPERELLIPSE_EXP, TriggerPainter, capturePickerContent } from "./raster.js";
+
+const SUPPORTS_BASE_SELECT =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("appearance", "base-select");
+
+const SUPPORTS_SCROLL_STATE =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("container-type", "scroll-state");
 
 const stage = document.getElementById("sl-stage");
 if (stage) {
@@ -91,7 +101,8 @@ if (stage) {
     try {
       if (!canvas.hasAttribute("popover")) canvas.popover = "manual";
       const vw = Math.max(1, document.documentElement.clientWidth || window.innerWidth);
-      const vh = Math.max(1, document.documentElement.clientHeight || window.innerHeight);
+      const docH = document.documentElement.clientHeight || window.innerHeight;
+      const vh = Math.max(1, Math.min(docH, window.innerHeight || docH));
       canvas.style.width = `${vw}px`;
       canvas.style.height = `${vh}px`;
       if (canvas.matches(":popover-open")) canvas.hidePopover();
@@ -114,7 +125,33 @@ if (stage) {
   }
 
   function syncGlActiveFlag() {
-    stage.dataset.glSelect = gl && !flip.reducedMotion ? "active" : "fallback";
+    stage.dataset.glSelect = gl && SUPPORTS_BASE_SELECT && !flip.reducedMotion ? "active" : "fallback";
+  }
+
+  function isSelectOpen(select) {
+    try {
+      return select.matches(":open");
+    } catch {
+      return false;
+    }
+  }
+
+  function syncScrollbarGutterClass(select) {
+    if (SUPPORTS_SCROLL_STATE) return;
+    const list = select.querySelector(".list");
+    if (!list) return;
+    const hasGutter = list.scrollHeight > list.clientHeight + 1 && (list.offsetWidth - list.clientWidth) > 0;
+    select.classList.toggle("has-scrollbar-gutter", hasGutter);
+  }
+
+  function captureStageBackdrop(excludeSelect = null) {
+    if (!backdrop) return;
+    backdrop.capture({
+      stage,
+      theme: backdropId(),
+      excludeSelect,
+      canvas: flip.glass.canvas,
+    });
   }
 
   // ===========================================================================
@@ -194,7 +231,7 @@ if (stage) {
 
       select.addEventListener("transitionrun", (e) => {
         if (e.propertyName !== "--_open") return;
-        this._onOpenStateChange(select.matches(":open"));
+        this._onOpenStateChange(isSelectOpen(select));
       });
 
       const list = select.querySelector(".list");
@@ -284,12 +321,20 @@ if (stage) {
     }
 
     _refreshOpenPickerSnapshot() {
-      if (!gl || !this.select.matches(":open")) return;
+      if (!gl || !isSelectOpen(this.select)) return;
+      syncScrollbarGutterClass(this.select);
       const pr = measurePickerRect(this.select);
       if (!pr) return;
       this.cachedPickerRect = pr;
       const slotB = flip.glass.pool.register(this.proxyB).texTo;
-      this.pickerTexMeta = capturePickerContent(gl, slotB, this.select, pr, this.morph.anchorY);
+      this.pickerTexMeta = capturePickerContent(
+        gl,
+        slotB,
+        this.select,
+        pr,
+        this.morph.anchorY,
+        flip.glass._dpr,
+      );
     }
 
     _onOpenStateChange(nowOpen) {
@@ -311,6 +356,7 @@ if (stage) {
       const wasMorphing = select.dataset.morph;
       delete select.dataset.morph;
 
+      syncScrollbarGutterClass(select);
       const triggerRect = measureTriggerRect(select);
       const pickerRect = measurePickerRect(select);
       if (!pickerRect || triggerRect.w <= 0 || triggerRect.h <= 0) {
@@ -336,17 +382,18 @@ if (stage) {
         keepTriggerVisible: state.placement !== "aligned",
       });
 
-      backdrop.capture({ stage, theme: backdropId(), excludeSelect: select });
-      this.triggerTexMeta = this.triggerPainter.captureBase(select, triggerRect);
+      raiseCanvasToTopLayer();
+      captureStageBackdrop(select);
+      const dpr = flip.glass._dpr;
+      this.triggerTexMeta = this.triggerPainter.captureBase(select, triggerRect, dpr);
       this.triggerPainter.paintChevron(gl, this.trackA.texEntry.texTo, this.morph.chevronSpring.value, true);
-      this.pickerTexMeta = capturePickerContent(gl, this.trackB.texEntry.texTo, select, pickerRect, this.morph.anchorY);
+      this.pickerTexMeta = capturePickerContent(gl, this.trackB.texEntry.texTo, select, pickerRect, this.morph.anchorY, dpr);
 
       select.dataset.morph = "opening";
       this.inHandoff = false;
       this.handoffOpacity = 1;
       this._openResyncCountdown = 2;
 
-      raiseCanvasToTopLayer();
       this._syncTracksFromSample(this.morph.sample(state.gooDistance));
       flip._renderNow();
       flip.wake();
@@ -374,18 +421,19 @@ if (stage) {
         keepTriggerVisible: state.placement !== "aligned",
       });
 
-      backdrop.capture({ stage, theme: backdropId(), excludeSelect: select });
-      this.triggerTexMeta = this.triggerPainter.captureBase(select, triggerRect);
+      raiseCanvasToTopLayer();
+      captureStageBackdrop(select);
+      const dpr = flip.glass._dpr;
+      this.triggerTexMeta = this.triggerPainter.captureBase(select, triggerRect, dpr);
       this.triggerPainter.paintChevron(gl, this.trackA.texEntry.texTo, this.morph.chevronSpring.value, true);
       if (this.trackB.texEntry.texTo.w <= 1) {
-        this.pickerTexMeta = capturePickerContent(gl, this.trackB.texEntry.texTo, select, pickerRect, this.morph.anchorY);
+        this.pickerTexMeta = capturePickerContent(gl, this.trackB.texEntry.texTo, select, pickerRect, this.morph.anchorY, dpr);
       }
 
       select.dataset.morph = "closing";
       this.inHandoff = false;
       this.handoffOpacity = 1;
 
-      raiseCanvasToTopLayer();
       this._syncTracksFromSample(this.morph.sample(state.gooDistance));
       flip._renderNow();
       flip.wake();
@@ -402,6 +450,7 @@ if (stage) {
       if (this._openResyncCountdown > 0 && this.isOpen && this.morph.phase === "opening") {
         this._openResyncCountdown--;
         if (this._openResyncCountdown === 0) {
+          syncScrollbarGutterClass(this.select);
           const livePicker = measurePickerRect(this.select);
           const liveTrigger = measureTriggerRect(this.select);
           if (livePicker) {
@@ -416,6 +465,7 @@ if (stage) {
               this.select,
               livePicker,
               this.morph.anchorY,
+              flip.glass._dpr,
             );
           }
         }
@@ -484,7 +534,7 @@ if (stage) {
         group: this.groupId,
         tint: state.glassTint,
         darkMode: state.theme === "dark",
-        superellipse: 2.38,
+        superellipse: SUPERELLIPSE_EXP,
         groupOpacity: this.inHandoff ? this.handoffOpacity : 1,
         shadowScale: this.inHandoff ? 0 : 1,
         backdropTex: backdrop?.sharpTex || null,
@@ -533,9 +583,9 @@ if (stage) {
   applyThemeTokens();
   syncGlActiveFlag();
 
-  const controllers = [...stage.querySelectorAll("select.nice-select")].map(
-    (select) => new SelectMorphController(select),
-  );
+  const controllers = SUPPORTS_BASE_SELECT
+    ? [...stage.querySelectorAll("select.nice-select")].map((select) => new SelectMorphController(select))
+    : [];
 
   window.__selectDemo = { flip, state, controllers, backdrop, stage };
 
@@ -599,7 +649,7 @@ if (stage) {
     for (const p of segPills) p.classList.toggle("is-dark", dark);
     applyThemeTokens();
     if (backdrop && activeControllers.size > 0) {
-      backdrop.capture({ stage, theme: backdropId() });
+      captureStageBackdrop();
     }
     flip.wake();
   }, { contentChanged: true });
@@ -613,14 +663,14 @@ if (stage) {
   const ro = new ResizeObserver(() => {
     paintStageBackground();
     if (backdrop && activeControllers.size > 0) {
-      backdrop.capture({ stage, theme: backdropId() });
+      captureStageBackdrop();
     }
   });
   ro.observe(stage);
 
   window.addEventListener("scroll", () => {
     if (backdrop && activeControllers.size > 0) {
-      backdrop.capture({ stage, theme: backdropId() });
+      captureStageBackdrop();
     }
   }, { passive: true });
 }

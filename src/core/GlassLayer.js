@@ -41,7 +41,7 @@ export class GlassLayer {
     document.body.appendChild(this.canvas);
 
     this._cssRect = { left: 0, top: 0, width: 1, height: 1 };
-    this._dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._dpr = this._pickDpr(window.innerWidth, window.innerHeight);
     this._viewportDirty = true;
     this._lastInnerW = 0;
     this._lastInnerH = 0;
@@ -173,11 +173,20 @@ export class GlassLayer {
     gl.clearColor(0, 0, 0, 0);
   }
 
+  _pickDpr(cssW, cssH) {
+    const raw = window.devicePixelRatio || 1;
+    if (raw <= 2) return raw;
+    // Allow full 3x DPR on phone viewports (e.g. 402x714@3x = 2.6M px, half of 2x desktop)
+    // while keeping large high-DPI monitors bounded to 2x.
+    const capped = Math.min(raw, 3);
+    return cssW * cssH * capped * capped <= 6_000_000 ? capped : 2;
+  }
+
   syncViewport(force = false) {
     if (!this.isWebGL2) return false;
     const iw = window.innerWidth;
     const ih = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = this._pickDpr(iw, ih);
     if (!force && !this._viewportDirty && iw === this._lastInnerW && ih === this._lastInnerH && dpr === this._dpr) {
       return false;
     }
@@ -191,14 +200,15 @@ export class GlassLayer {
     const rect = this.canvas.getBoundingClientRect();
     const cssW = Math.max(1, rect.width || iw || 1);
     const cssH = Math.max(1, rect.height || ih || 1);
-    const pxW = Math.max(1, Math.round(cssW * dpr));
-    const pxH = Math.max(1, Math.round(cssH * dpr));
+    const effectiveDpr = this._pickDpr(cssW, cssH);
+    const pxW = Math.max(1, Math.round(cssW * effectiveDpr));
+    const pxH = Math.max(1, Math.round(cssH * effectiveDpr));
 
     this._cssRect.left = rect.left;
     this._cssRect.top = rect.top;
     this._cssRect.width = cssW;
     this._cssRect.height = cssH;
-    this._dpr = dpr;
+    this._dpr = effectiveDpr;
 
     if (this.canvas.width !== pxW || this.canvas.height !== pxH) {
       this.canvas.width = pxW;

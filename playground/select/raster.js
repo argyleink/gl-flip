@@ -7,6 +7,13 @@
 const textRange = document.createRange();
 const fontMetricsCache = new Map();
 
+export const SUPPORTS_SUPERELLIPSE =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("corner-shape", "squircle");
+
+export const SUPERELLIPSE_EXP = SUPPORTS_SUPERELLIPSE ? 2.38 : 2.0;
+
 function applyTextTransform(str, transform) {
   if (!transform || transform === "none") return str;
   if (transform === "uppercase") return str.toUpperCase();
@@ -17,11 +24,18 @@ function applyTextTransform(str, transform) {
   return str;
 }
 
-function squircleRectPath(ctx, x, y, w, h, r, exp = 2.38) {
+function appendRoundedSubpath(ctx, x, y, w, h, r, exp = SUPERELLIPSE_EXP) {
   const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
   if (rr <= 0.5) {
-    ctx.beginPath();
     ctx.rect(x, y, w, h);
+    return;
+  }
+  if (exp <= 2.001) {
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
     ctx.closePath();
     return;
   }
@@ -29,7 +43,6 @@ function squircleRectPath(ctx, x, y, w, h, r, exp = 2.38) {
   // traced strictly clockwise so Canvas2D nonzero fill covers the entire pill.
   const steps = 10;
   const invExp = 2 / exp;
-  ctx.beginPath();
   const corners = [
     [x + w - rr, y + rr, 1, -1, Math.PI * 0.5, 0],     // top-right: top -> right
     [x + w - rr, y + h - rr, 1, 1, 0, Math.PI * 0.5],  // bottom-right: right -> bottom
@@ -49,6 +62,11 @@ function squircleRectPath(ctx, x, y, w, h, r, exp = 2.38) {
     }
   }
   ctx.closePath();
+}
+
+function squircleRectPath(ctx, x, y, w, h, r, exp = SUPERELLIPSE_EXP) {
+  ctx.beginPath();
+  appendRoundedSubpath(ctx, x, y, w, h, r, exp);
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -235,7 +253,7 @@ function drawChevron(ctx, x, y, size, color, angleRad = 0) {
   ctx.translate(-size * 0.5, -size * 0.5);
   ctx.scale(size / 24, size / 24);
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.9;
+  ctx.lineWidth = 1.8;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.stroke(new Path2D("M19.5 8.25l-7.5 7.5-7.5-7.5"));
@@ -315,8 +333,7 @@ export class TriggerPainter {
     this.meta = { texCssW: 1, texCssH: 1, texShiftX: 0, texShiftY: 0 };
   }
 
-  captureBase(select, triggerRect) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  captureBase(select, triggerRect, dpr = Math.min(window.devicePixelRatio || 1, 2)) {
     const snap = snapBoxToDevicePixels(triggerRect, dpr);
     this.snap = snap;
     this.lastAngle = NaN;
@@ -391,8 +408,14 @@ export class TriggerPainter {
  * ::picker(select) .list (options, checked pill, icons, avatars, dots, sticky
  * optgroup legends, dividers, RTL layout, scrollTop, AND thin scrollbar thumb) into `slot`.
  */
-export function capturePickerContent(gl, slot, select, pickerRect, anchorY = 0) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+export function capturePickerContent(
+  gl,
+  slot,
+  select,
+  pickerRect,
+  anchorY = 0,
+  dpr = Math.min(window.devicePixelRatio || 1, 2),
+) {
   const snap = snapBoxToDevicePixels(pickerRect, dpr);
   const { snapX, snapY, texW, texH, texCssW, texCssH } = snap;
   if (pickerScratch.width !== texW || pickerScratch.height !== texH) {
@@ -471,11 +494,23 @@ export function capturePickerContent(gl, slot, select, pickerRect, anchorY = 0) 
       ctx.fill();
 
       if (opt.selected) {
+        // Exact geometric CSS `box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 28%)`:
+        // CSS inset shadows paint inside the padding-box (inset by border width b),
+        // following both the flat top edge and the curved inner shoulders.
+        const b = parseFloat(cs.borderTopWidth) || 0;
+        const ix = ox + b;
+        const iy = oy + b;
+        const iw = Math.max(0, r.width - b * 2);
+        const ih = Math.max(0, r.height - b * 2);
+        const ir = Math.max(0, rad - b);
         ctx.save();
-        squircleRectPath(ctx, ox + 1, oy + 1, r.width - 2, r.height - 2, Math.max(0, rad - 1));
+        squircleRectPath(ctx, ix, iy, iw, ih, ir);
         ctx.clip();
+        ctx.beginPath();
+        appendRoundedSubpath(ctx, ix, iy, iw, ih, ir);
+        appendRoundedSubpath(ctx, ix, iy + 1, iw, ih, ir);
         ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-        ctx.fillRect(ox + 1, oy + 1, r.width - 2, 1);
+        ctx.fill("evenodd");
         ctx.restore();
       }
     }
@@ -521,15 +556,17 @@ export function capturePickerContent(gl, slot, select, pickerRect, anchorY = 0) 
     ctx.restore();
   }
 
-  // Pass 3: Custom thin scrollbar thumb matching Chromium scrollbar-width: thin
-  if (list.scrollHeight > list.clientHeight + 1) {
+  // Pass 3: Custom thin scrollbar thumb — only when the browser actually reserves a
+  // visible scrollbar gutter (skips iOS & macOS trackpad overlay scrollbars where sbWidth === 0).
+  const sbWidth = list.offsetWidth - list.clientWidth;
+  if (list.scrollHeight > list.clientHeight + 1 && sbWidth > 0) {
     const stageEl = select.closest(".sl-stage") || document.documentElement;
     const thumbColor = getComputedStyle(stageEl)
       .getPropertyValue("--glass-scroll-thumb")
       .trim() || "rgba(15, 23, 42, 0.24)";
-    const thumbW = 6;
-    const insetV = 2;
-    const insetEdge = 2;
+    const thumbW = sbWidth >= 10 ? 7 : Math.min(6, sbWidth);
+    const insetV = sbWidth >= 10 ? 3 : 2;
+    const insetEdge = sbWidth >= 10 ? Math.max(2, (sbWidth - thumbW) * 0.5) : 2;
     const trackH = Math.max(1, listRect.height - insetV * 2);
     const thumbH = Math.max(24, (list.clientHeight / list.scrollHeight) * trackH);
     const maxScroll = Math.max(1, list.scrollHeight - list.clientHeight);
@@ -555,9 +592,10 @@ export class BackdropCapture {
   constructor(gl) {
     this.gl = gl;
     this.sharpCanvas = createScratchCanvas(2, 2);
-    this.sharpCtx = this.sharpCanvas.getContext("2d");
+    this.sharpCtx = this.sharpCanvas.getContext("2d", { willReadFrequently: true });
     this.blurCanvas = createScratchCanvas(2, 2);
     this.blurCtx = this.blurCanvas.getContext("2d");
+    this._blurTmp = null;
     this.sharpTex = this._makeTex();
     this.blurTex = this._makeTex();
     this.theme = "aurora";
@@ -643,12 +681,101 @@ export class BackdropCapture {
     ctx.restore();
   }
 
-  capture({ stage, theme, excludeSelect = null }) {
+  /**
+   * 3-pass separable sliding-window box blur approximating a Gaussian of radius `sigma`
+   * (Kovesi 2010: three passes of radii [5, 6, 6] yield sigma = 6.16px at 0.5x = CSS blur(12px)).
+   * Used on Safari / iOS Safari where CanvasRenderingContext2D.filter is unsupported.
+   */
+  _gaussianBlurFallback(w, h) {
+    const img = this.sharpCtx.getImageData(0, 0, w, h);
+    const src = img.data;
+    const needed = w * h * 4;
+    if (!this._blurTmp || this._blurTmp.length !== needed) {
+      this._blurTmp = new Uint8ClampedArray(needed);
+    }
+    const tmp = this._blurTmp;
+    const radii = [5, 6, 6];
+
+    for (let pass = 0; pass < radii.length; pass++) {
+      const r = radii[pass];
+      const diam = r * 2 + 1;
+      const inv = 1 / diam;
+
+      // Horizontal pass: src -> tmp (edge-clamped, matching CSS backdrop-filter)
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        const first = row * 4;
+        const last = (row + w - 1) * 4;
+        let sr = src[first] * (r + 1);
+        let sg = src[first + 1] * (r + 1);
+        let sb = src[first + 2] * (r + 1);
+        for (let i = 1; i <= r; i++) {
+          const idx = (row + (i < w ? i : w - 1)) * 4;
+          sr += src[idx];
+          sg += src[idx + 1];
+          sb += src[idx + 2];
+        }
+        for (let x = 0; x < w; x++) {
+          const out = (row + x) * 4;
+          tmp[out] = (sr * inv + 0.5) | 0;
+          tmp[out + 1] = (sg * inv + 0.5) | 0;
+          tmp[out + 2] = (sb * inv + 0.5) | 0;
+          tmp[out + 3] = 255;
+
+          const addX = x + r + 1;
+          const remX = x - r;
+          const addIdx = addX < w ? (row + addX) * 4 : last;
+          const remIdx = remX >= 0 ? (row + remX) * 4 : first;
+          sr += src[addIdx] - src[remIdx];
+          sg += src[addIdx + 1] - src[remIdx + 1];
+          sb += src[addIdx + 2] - src[remIdx + 2];
+        }
+      }
+
+      // Vertical pass: tmp -> src (edge-clamped)
+      const stride = w * 4;
+      for (let x = 0; x < w; x++) {
+        const col = x * 4;
+        const lastCol = (h - 1) * stride + col;
+        let sr = tmp[col] * (r + 1);
+        let sg = tmp[col + 1] * (r + 1);
+        let sb = tmp[col + 2] * (r + 1);
+        for (let i = 1; i <= r; i++) {
+          const idx = (i < h ? i : h - 1) * stride + col;
+          sr += tmp[idx];
+          sg += tmp[idx + 1];
+          sb += tmp[idx + 2];
+        }
+        for (let y = 0; y < h; y++) {
+          const out = y * stride + col;
+          src[out] = (sr * inv + 0.5) | 0;
+          src[out + 1] = (sg * inv + 0.5) | 0;
+          src[out + 2] = (sb * inv + 0.5) | 0;
+          src[out + 3] = 255;
+
+          const addY = y + r + 1;
+          const remY = y - r;
+          const addIdx = addY < h ? addY * stride + col : lastCol;
+          const remIdx = remY >= 0 ? remY * stride + col : col;
+          sr += tmp[addIdx] - tmp[remIdx];
+          sg += tmp[addIdx + 1] - tmp[remIdx + 1];
+          sb += tmp[addIdx + 2] - tmp[remIdx + 2];
+        }
+      }
+    }
+
+    this.blurCtx.putImageData(img, 0, 0);
+  }
+
+  capture({ stage, theme, excludeSelect = null, canvas = null }) {
     this.theme = theme;
-    // Match exact fixed-canvas viewport size (excluding any classic scrollbar width)
-    // so uTexBackdrop / uTexBackdropBlur align 0.00px with #glflip-glass-layer.
-    const vw = Math.max(1, document.documentElement.clientWidth || window.innerWidth);
-    const vh = Math.max(1, document.documentElement.clientHeight || window.innerHeight);
+    // Match exact GlassLayer canvas viewport rect (including any iOS Safari dynamic toolbar
+    // or overscroll offset) so uTexBackdrop / uTexBackdropBlur align 0.00px with vPoint.
+    const cr = canvas ? canvas.getBoundingClientRect() : null;
+    const offX = cr ? cr.left : 0;
+    const offY = cr ? cr.top : 0;
+    const vw = Math.max(1, (cr && cr.width > 0) ? cr.width : (document.documentElement.clientWidth || window.innerWidth));
+    const vh = Math.max(1, (cr && cr.height > 0) ? cr.height : (document.documentElement.clientHeight || window.innerHeight));
     const scale = 0.5;
     const sw = Math.max(2, Math.round(vw * scale));
     const sh = Math.max(2, Math.round(vh * scale));
@@ -668,6 +795,8 @@ export class BackdropCapture {
     ctx.fillRect(0, 0, vw, vh);
 
     if (!stage) return;
+    ctx.save();
+    ctx.translate(-offX, -offY);
     const sr = stage.getBoundingClientRect();
     const stageRadius = parseFloat(getComputedStyle(stage).borderTopLeftRadius) || 24;
 
@@ -684,7 +813,7 @@ export class BackdropCapture {
     const dock = stage.querySelector(".sl-dock");
     if (dock) {
       const dr = dock.getBoundingClientRect();
-      if (dr.bottom > 0 && dr.top < vh) {
+      if (dr.bottom > offY && dr.top < offY + vh) {
         const dcs = getComputedStyle(dock);
         ctx.save();
         roundRectPath(ctx, dr.left, dr.top, dr.width, dr.height, 24);
@@ -696,7 +825,7 @@ export class BackdropCapture {
 
         for (const el of dock.querySelectorAll(".sl-label, .sl-seg")) {
           const er = el.getBoundingClientRect();
-          if (er.bottom < 0 || er.top > vh) continue;
+          if (er.bottom < offY || er.top > offY + vh) continue;
           const ecs = getComputedStyle(el);
           if (el.classList.contains("sl-seg")) {
             const rad = Math.min(parseFloat(ecs.borderTopLeftRadius) || 999, er.height * 0.5);
@@ -711,7 +840,7 @@ export class BackdropCapture {
         const isDark = theme === "dark";
         for (const range of dock.querySelectorAll("input[type='range']")) {
           const rr = range.getBoundingClientRect();
-          if (rr.bottom < 0 || rr.top > vh) continue;
+          if (rr.bottom < offY || rr.top > offY + vh) continue;
           const min = parseFloat(range.min) || 0;
           const max = parseFloat(range.max) || 1;
           const val = parseFloat(range.value) || 0;
@@ -737,7 +866,7 @@ export class BackdropCapture {
 
     for (const card of stage.querySelectorAll(".sl-card")) {
       const r = card.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+      if (r.bottom < offY || r.top > offY + vh || r.right < offX || r.left > offX + vw) continue;
       const ccs = getComputedStyle(card);
       ctx.fillStyle = ccs.backgroundColor;
       roundRectPath(ctx, r.left, r.top, r.width, r.height, 24);
@@ -765,7 +894,7 @@ export class BackdropCapture {
     for (const sel of stage.querySelectorAll("select.nice-select")) {
       if (sel === excludeSelect) continue;
       const r = sel.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+      if (r.bottom < offY || r.top > offY + vh || r.right < offX || r.left > offX + vw) continue;
       const scs = getComputedStyle(sel);
       const rad = Math.min(parseFloat(scs.borderTopLeftRadius) || 20, r.height * 0.5);
       ctx.fillStyle = scs.backgroundColor;
@@ -794,7 +923,7 @@ export class BackdropCapture {
     const keys = stage.querySelector(".sl-keys");
     if (keys) {
       const kr = keys.getBoundingClientRect();
-      if (kr.bottom > 0 && kr.top < vh) {
+      if (kr.bottom > offY && kr.top < offY + vh) {
         const kcs = getComputedStyle(keys);
         ctx.save();
         ctx.globalAlpha = parseFloat(kcs.opacity) || 0.68;
@@ -802,6 +931,7 @@ export class BackdropCapture {
         ctx.restore();
       }
     }
+    ctx.restore();
     ctx.restore();
 
     // 4. Generate exact 12px CSS Gaussian-diffused backdrop cloud matching backdrop-filter: blur(12px)
@@ -811,11 +941,15 @@ export class BackdropCapture {
     }
     const bctx = this.blurCtx;
     bctx.setTransform(1, 0, 0, 1, 0, 0);
-    bctx.clearRect(0, 0, sw, sh);
-    bctx.drawImage(this.sharpCanvas, 0, 0, sw, sh);
-    bctx.filter = "blur(6px)";
-    bctx.drawImage(this.sharpCanvas, 0, 0, sw, sh);
-    bctx.filter = "none";
+    if ("filter" in bctx) {
+      bctx.clearRect(0, 0, sw, sh);
+      bctx.drawImage(this.sharpCanvas, 0, 0, sw, sh);
+      bctx.filter = "blur(6px)";
+      bctx.drawImage(this.sharpCanvas, 0, 0, sw, sh);
+      bctx.filter = "none";
+    } else {
+      this._gaussianBlurFallback(sw, sh);
+    }
 
     // 5. Upload both to WebGL2
     const gl = this.gl;
