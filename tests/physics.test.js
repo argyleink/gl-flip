@@ -79,3 +79,23 @@ test("identical axes share phase calculations until the timestep changes", t => 
   for (const card of cards) card.step(1 / 120);
   assert.equal(cos.mock.callCount(), 2);
 });
+
+test("Spring.reach() bounds every later excursion from the target", () => {
+  for (const name of ["snappy", "bouncy", "whip", "heavy", "fluid"]) {
+    const s = new Spring(0, PHYSICS_PRESETS[name]);
+    s.target = 400;
+    s.velocity = -2500; // thrown the wrong way first, then pulled to the target
+    let bound = s.reach();
+    for (let i = 0; i < 240; i++) {
+      s.step(1 / 60);
+      const away = Math.abs(s.value - s.target);
+      assert.ok(away <= bound + 1e-6, `${name} frame ${i}: ${away} > ${bound}`);
+      const next = s.reach();
+      assert.ok(next <= bound + 1e-6, `${name} frame ${i}: reach grew ${bound} -> ${next}`);
+      bound = next;
+    }
+    assert.ok(bound < 0.5, `${name} settles inside its reach`);
+  }
+  const rest = new Spring(12, PHYSICS_PRESETS.snappy);
+  assert.equal(rest.reach(), 0);
+});

@@ -182,6 +182,17 @@ export class Spring {
     return this.value;
   }
 
+  /**
+   * Upper bound on how far the value can still stray from its target. A damped
+   * spring never gains energy, so |value - target| stays within the amplitude
+   * its current energy allows: sqrt(u^2 + m v^2 / k).
+   */
+  reach() {
+    const u = this.value - this.target;
+    if (this.stiffness <= 0) return u === 0 && this.velocity === 0 ? 0 : Infinity;
+    return Math.sqrt(u * u + (this.mass * this.velocity * this.velocity) / this.stiffness);
+  }
+
   isResting(posEpsilon = 0.08, velEpsilon = 0.6) {
     return (
       Math.abs(this.value - this.target) < posEpsilon &&
