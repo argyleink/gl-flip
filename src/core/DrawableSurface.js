@@ -74,6 +74,18 @@ export class DrawableSurface {
     this._raf = 0;
     this._ro = new ResizeObserver(() => this._resize());
     this._ro.observe(stage);
+    // Springs only advance while the stage can be seen. A flight left running
+    // offscreen (a looping demo, a scroll away mid-flight) would otherwise
+    // repaint, re-layerize and commit the page every frame for nothing.
+    this._visible = true;
+    this._io = new IntersectionObserver((entries) => {
+      const visible = entries[entries.length - 1].isIntersecting;
+      if (visible === this._visible) return;
+      this._visible = visible;
+      // Resume from where it paused; dt is clamped, so it doesn't jump.
+      if (visible) this._wake();
+    }, { rootMargin: "64px" });
+    this._io.observe(stage);
     this._watchDpr();
     this._resize();
   }
@@ -267,6 +279,7 @@ export class DrawableSurface {
   }
 
   _wake() {
+    if (!this._visible) return;
     if (this.mode === "html-in-canvas") {
       this.canvas.requestPaint();
     } else if (!this._raf) {
@@ -381,7 +394,7 @@ export class DrawableSurface {
     }
 
     if (goo) this.stats.draws += this.pipeline.goo.draw(cssW, cssH);
-    if (!this.resting || (wanted && !wanted.ready)) this.canvas.requestPaint();
+    if (this._visible && (!this.resting || (wanted && !wanted.ready))) this.canvas.requestPaint();
   }
 
   /** Element border box -> drawn rect, in the stage's (= canvas's) CSS px. */
@@ -400,6 +413,7 @@ export class DrawableSurface {
   dispose() {
     cancelAnimationFrame(this._raf);
     this._ro.disconnect();
+    this._io.disconnect();
     this._mql.removeEventListener("change", this._onMql);
     for (const item of this.items.values()) {
       // The canvas can only clear geometry while it still owns the drawable.
