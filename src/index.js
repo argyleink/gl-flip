@@ -114,6 +114,7 @@ export class GlFlip {
     this._sleeping = true;
     this._layoutDirty = false;
     // Reusable per-frame scratch buffers to avoid GC churn inside _tick/_draw
+    this._reachBox = { x: 0, y: 0, w: 0, h: 0 };
     this._toRender = [];
     this._toReveal = [];
     this._toFinish = [];
@@ -590,6 +591,27 @@ export class GlFlip {
       rect.x + rect.w < -margin ||
       rect.x > vw + margin
     );
+  }
+
+  /**
+   * True when a free flight is offscreen now and its springs' remaining energy
+   * can never carry any part of its box back into view.
+   */
+  _outOfReach(track) {
+    if (track.dragging || track.hovered || track.keepAlive || track.cull === false) return false;
+    const s = track.spring;
+    if (this._isOnScreen(s.current, 0)) return false;
+    const rx = s.x.reach() + Math.abs(s.magX.target) + s.magX.reach();
+    const ry = s.y.reach() + Math.abs(s.magY.target) + s.magY.reach();
+    const w = s.w.target + s.w.reach();
+    const h = s.h.target + s.h.reach();
+    if (!Number.isFinite(rx + ry + w + h)) return false;
+    const b = this._reachBox;
+    b.x = s.x.target - rx;
+    b.y = s.y.target - ry;
+    b.w = w + 2 * rx;
+    b.h = h + 2 * ry;
+    return !this._isOnScreen(b, 0);
   }
 
   _isFixed(el) {
@@ -1378,6 +1400,19 @@ export class GlFlip {
         if (live && reconcileLive(track, el, live)) {
           resting = false;
         }
+      }
+
+      // A flight that can no longer reach the viewport (a card thrown off the
+      // edge) lands on its target now instead of springing out an invisible tail
+      if (!resting && !scrolled && this._outOfReach(track)) {
+        const s = track.spring;
+        s.x.snap(s.x.target);
+        s.y.snap(s.y.target);
+        s.w.snap(s.w.target);
+        s.h.snap(s.h.target);
+        s.radius.snap(s.radius.target);
+        live = null;
+        resting = true;
       }
 
       if (!resting) moving = true;
