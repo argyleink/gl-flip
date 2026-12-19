@@ -51,6 +51,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 15 | [Director’s Cut](./playground/#directors-cut) | Switch four looping videos mid-flight with `DrawableSurface`. Drag a feed onto the program for picture in picture or select it from the menu. Each video keeps its own timecode. |
 | 16 | Word Rack | type to spell: one element per letter tile travels rack ⇄ word row, every keystroke (letters, Backspace, Shuffle) retargets tiles still in the air; a found word is filed as a chip that grows out of the word row's rect; keyboard first, works in both tiers |
 | 17 | [iOS 27 Liquid Glass Select](./playground/#select-demo) | customizable `<select>` (`appearance: base-select`, Nice Select foundation) with unified WebGL2 Liquid Glass Goo morphing, calibrated iOS 27 open/close springs, aligned and pull-down placement, light/dark toggle, concentric sticky optgroup legends, and RTL support |
+| 18 | [Home Screen](./playground/#demo-home-screen) | one element per app icon across three places (home grid, a folder’s 3×3 preview, the open folder): drag to reorder with live neighbours, drop on an icon to make a folder or on a folder to file it, the folder’s backdrop and name morph tile ⇄ panel, drag an app out to put it back (a one-app folder dissolves); every tap, drop or Reset retargets what is in the air; keyboard: arrows, G to group, Delete to take out |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 

@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="./zoom.css" />
   <link rel="stylesheet" href="./rack.css" />
   <link rel="stylesheet" href="./select/select.css" />
+  <link rel="stylesheet" href="./home.css" />
 </head>
 <body>
   <header class="toolbar">
@@ -113,6 +114,7 @@
         <li><a href="#directors-cut"><span class="sidenav-num">15</span>Director’s Cut</a></li>
         <li><a href="#demo-word-rack"><span class="sidenav-num">16</span>Word Rack</a></li>
         <li><a href="#select-demo"><span class="sidenav-num">17</span>iOS 27 Liquid Glass Select</a></li>
+        <li><a href="#demo-home-screen"><span class="sidenav-num">18</span>Home Screen</a></li>
     </ol>
     <a class="sidenav-gh" href="https://github.com/argyleink/gl-flip" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>argyleink/gl-flip</span></a>
   </nav>
@@ -1405,6 +1407,38 @@
       </div>
       <output class="surface-readout" id="sl-status" aria-live="polite"></output>
     </section>
+    <!-- DEMO 18: Home screen, one element per icon across grid, folder preview and open folder -->
+    <section id="demo-home-screen" aria-labelledby="hs-title">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">18 &middot; Drag to Group &amp; Folder Morph</div>
+          <h2 id="hs-title">Home Screen</h2>
+          <p class="subtitle">
+            Every icon is one element wherever it lives: on the grid, shrunk into a folder&rsquo;s preview, or full size in
+            the open folder. Drag an icon and its neighbours make room; drop it on another icon to make a folder, or on a
+            folder to file it. Tap a folder and its backdrop, name and icons grow into the panel; drag one out of the panel
+            to put it back. Tap again mid-flight (or Reset) and everything in the air turns around.
+          </p>
+        </div>
+        <div class="hs-actions">
+          <button type="button" class="pill" id="hs-reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="hs-stage">
+        <div class="hs-screen" id="hs-screen" data-open="false">
+          <div class="hs-bar" aria-hidden="true"><span>9:41</span><span class="hs-batt"></span></div>
+          <div class="hs-grid" id="hs-grid" role="group" aria-label="Home screen" aria-describedby="hs-keys"></div>
+          <div class="hs-scrim" id="hs-scrim"></div>
+          <div class="hs-panel" id="hs-panel" role="dialog" hidden>
+            <div class="hs-ptitle" id="hs-ptitle"></div>
+            <div class="hs-pbox" id="hs-pbox"><div class="hs-pgrid" id="hs-pgrid" role="group" aria-label="Apps in this folder"></div></div>
+          </div>
+        </div>
+        <p class="hs-keys" id="hs-keys">Keyboard: arrows move the focused icon, G groups it with the next one, Enter opens a folder, Delete takes an app back out, Esc closes.</p>
+      </div>
+      <output class="surface-readout" id="hs-status" aria-live="polite"></output>
+    </section>
   </main>
 
   <div class="modal-backdrop" id="modal-backdrop"></div>
@@ -1419,5 +1453,6 @@
   <script type="module" src="./zoom.js"></script>
   <script type="module" src="./rack.js"></script>
   <script type="module" src="./select/demo.js"></script>
+  <script type="module" src="./home.js"></script>
 </body>
 </html>

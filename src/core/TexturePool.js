@@ -1039,9 +1039,17 @@ export class TexturePool {
     ctx.scale(sx, sy);
 
     for (const shape of svgEl.querySelectorAll("path, circle, rect, line, ellipse")) {
-      const fill = shape.getAttribute("fill") || getComputedStyle(shape).fill;
-      const stroke = shape.getAttribute("stroke");
-      const sw = parseFloat(shape.getAttribute("stroke-width") || "1");
+      // Stroke attributes are often set once on the <svg> or a <g> and inherited:
+      // fall back to the computed value so outline icons are not dropped
+      let cs = null;
+      const style = () => (cs ||= getComputedStyle(shape));
+      const fill = shape.getAttribute("fill") || style().fill;
+      const stroke = shape.getAttribute("stroke") || style().stroke;
+      const sw = parseFloat(shape.getAttribute("stroke-width") || (stroke && stroke !== "none" ? style().strokeWidth : "") || "1");
+      if (stroke && stroke !== "none") {
+        ctx.lineCap = shape.getAttribute("stroke-linecap") || style().strokeLinecap || "butt";
+        ctx.lineJoin = shape.getAttribute("stroke-linejoin") || style().strokeLinejoin || "miter";
+      }
       ctx.beginPath();
 
       if (shape.tagName === "circle") {

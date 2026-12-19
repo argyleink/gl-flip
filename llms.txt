@@ -85,6 +85,7 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 - [playground/inputs.js](./playground/inputs.js): `DrawableSurface`
 - [playground/reorder.js](./playground/reorder.js): live drag-to-reorder with `makeDraggable` + `transition`
 - [playground/notify.js](./playground/notify.js): stack/list layout swap, enter, swipe-to-dismiss via `onDrop`, expand in place
+- [playground/home.js](./playground/home.js): one element per icon across grid, folder preview and open folder; drag to group via `makeDraggable` `onDrop` + one `capture`/`play` commit
 
 ## Optional
 
