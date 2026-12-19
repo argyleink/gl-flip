@@ -96,7 +96,7 @@ function makeFolder(name, members) {
   byEl.set(el, f);
   f.btn.addEventListener("click", (e) => { if (!pointerClick(e)) tapEntry(f); });
   f.btn.addEventListener("keydown", (e) => onKey(e, f));
-  flip.makeDraggable(el, { handle: ".hs-fopen", vertexEffect: "cloth", fragmentEffect: "glassSheen", onDrop });
+  f.unbind = flip.makeDraggable(el, { handle: ".hs-fopen", vertexEffect: "cloth", fragmentEffect: "glassSheen", onDrop });
   folders.push(f);
   return f;
 }
@@ -136,6 +136,8 @@ function render(moving = new Set()) {
     f.bg.remove();
     f.fname.remove();
     byEl.delete(f.el);
+    // Utilities can come back on Reset; a folder made by grouping never does
+    if (f !== utilities) f.unbind?.();
     return false;
   });
   home.forEach((h) => { h.el.style.order = ""; });
@@ -157,6 +159,8 @@ function render(moving = new Set()) {
     a.el.className = `hs-app ${at === "home" ? "at-home" : at === "panel" ? "at-panel" : "at-mini"}`;
     a.el.inert = at.startsWith("mini");
   }
+  // The open folder owns the keyboard: the grid behind the scrim is out of reach
+  grid.inert = Boolean(open);
   panel.hidden = !open;
   screen.dataset.open = String(Boolean(open));
   if (open) panel.setAttribute("aria-label", `${open.name} folder`);
