@@ -38,6 +38,8 @@ const MIX = { stiffness: 185, damping: 23, mass: 1 };
 const MAGNET = { stiffness: 210, damping: 18, mass: 1 };
 // Max distance (CSS px) a resting SpringRect may still stray from its target
 const REST_REACH = 0.2;
+// Springs without stiffness have no energy bound: keep the old threshold pair
+const settled = (s) => (s.stiffness > 0 ? s.reach() < REST_REACH : s.isResting(0.14, 1.0));
 
 function coefficientsFor(config, k, c, m) {
   const cached = coefficients.get(config);
@@ -280,17 +282,25 @@ export class SpringRect {
     else if (targetEffect === 1 && this.effect > 0.996) this.effect = 1;
   }
 
-  isResting(keepEffect = false) {
-    // Geometry rests once its remaining energy can't carry it REST_REACH px
-    // from the target. A position + velocity threshold pair kept underdamped
-    // springs rendering an invisible sub-pixel wobble until a turning point
-    // happened to dip under both.
+  /**
+   * Box and radius rest once their remaining energy can't carry them
+   * REST_REACH px from the target. A position + velocity threshold pair kept
+   * underdamped springs rendering an invisible sub-pixel wobble until a
+   * turning point happened to dip under both.
+   */
+  geometryResting() {
     return (
-      this.x.reach() < REST_REACH &&
-      this.y.reach() < REST_REACH &&
-      this.w.reach() < REST_REACH &&
-      this.h.reach() < REST_REACH &&
-      this.radius.reach() < REST_REACH &&
+      settled(this.x) &&
+      settled(this.y) &&
+      settled(this.w) &&
+      settled(this.h) &&
+      settled(this.radius)
+    );
+  }
+
+  isResting(keepEffect = false) {
+    return (
+      this.geometryResting() &&
       this.mix.isResting(0.008, 0.05) &&
       this.magX.isResting(0.08, 0.8) &&
       this.magY.isResting(0.08, 0.8) &&

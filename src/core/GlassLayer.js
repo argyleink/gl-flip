@@ -461,9 +461,11 @@ export class GlassLayer {
     const vw = Math.abs(s.w.velocity);
     const vh = Math.abs(s.h.velocity);
     const speed = Math.max(Math.abs(s.x.velocity + s.magX.velocity), Math.abs(s.y.velocity + s.magY.velocity), vw, vh);
-    // Every spring under 1px/s (what SpringRect.isResting allows), so resting
-    // keepAlive or hovered tracks, which never snap to 0, get exact boxes too
-    const still = speed < 1 && mx < 1 && my < 1 && Math.abs(s.x.velocity) < 1 && Math.abs(s.y.velocity) < 1;
+    // Resting geometry (what SpringRect.isResting allows), so resting keepAlive
+    // or hovered tracks, which never snap to 0, get exact boxes too
+    const still = typeof s.geometryResting === "function"
+      ? mx < 1 && my < 1 && s.geometryResting()
+      : speed < 1 && mx < 1 && my < 1 && Math.abs(s.x.velocity) < 1 && Math.abs(s.y.velocity) < 1;
     if (speed > HIT_FAST) {
       x = s.x.target + s.magX.target - this._cssRect.left;
       y = s.y.target + s.magY.target - this._cssRect.top;
