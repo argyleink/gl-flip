@@ -99,3 +99,27 @@ test("Spring.reach() bounds every later excursion from the target", () => {
   const rest = new Spring(12, PHYSICS_PRESETS.snappy);
   assert.equal(rest.reach(), 0);
 });
+
+test("a resting rect stays within a fifth of a pixel and rests without a sub-pixel tail", () => {
+  for (const [name, config] of Object.entries(PHYSICS_PRESETS)) {
+    if (name === "debugSlow") continue;
+    const rect = new SpringRect(start, config);
+    rect.retarget({ ...end, radius: start.radius }, 400, -300);
+    let frames = 0;
+    let lastVisible = 0;
+    while (!rect.isResting() && frames < 2000) {
+      rect.step(1 / 60);
+      frames++;
+      const off = Math.max(...["x", "y", "w", "h"].map((k) => Math.abs(rect[k].value - rect[k].target)));
+      if (off >= 0.5) lastVisible = frames;
+    }
+    assert.ok(frames < 2000, `${name} never rested`);
+    // Rest comes soon after the last half-pixel of travel, not after a long wobble
+    assert.ok(frames - lastVisible <= 19, `${name}: ${frames - lastVisible} sub-pixel frames`);
+    // Left running (no snap), it never strays a fifth of a pixel again
+    for (let i = 0; i < 240; i++) {
+      rect.step(1 / 60);
+      for (const k of ["x", "y", "w", "h"]) assert.ok(Math.abs(rect[k].value - rect[k].target) < 0.2, `${name}.${k}`);
+    }
+  }
+});
