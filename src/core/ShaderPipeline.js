@@ -257,11 +257,16 @@ const flatVertex = (pad) => `#version 300 es
       in vec2 aPos;
       uniform vec2 uResolution;
       uniform vec4 uRect;
+      uniform vec2 uTurn;
       ${pad ? "uniform float uShadowPad;" : ""}
       out vec2 vUv;
       void main() {
         vec2 local = (aPos - 0.5) * (uRect.zw${pad ? " + vec2(uShadowPad * 2.0)" : ""});
         vUv = local / max(uRect.zw, vec2(1.0)) + 0.5;
+        // uTurn = (cos - 1, sin) of the box's CSS rotation (clockwise, y down),
+        // so the unset default (0, 0) is no rotation
+        float tc = uTurn.x + 1.0;
+        local = vec2(local.x * tc - local.y * uTurn.y, local.x * uTurn.y + local.y * tc);
         vec2 clip = (uRect.xy + uRect.zw * 0.5 + local) / uResolution * 2.0 - 1.0;
         gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
       }
@@ -465,6 +470,7 @@ export class ShaderPipeline {
       uniform vec4 uParams[2];
       uniform float uEffect;
       uniform float uShadowPad;
+      uniform vec2 uTurn;
       out vec2 vUv;
       out vec3 vNormal;
 
@@ -484,7 +490,9 @@ export class ShaderPipeline {
 
         float fov = 950.0;
         float perspective = fov / max(100.0, fov - p.z);
-        vec2 screenPx = center + p.xy * perspective;
+        vec2 q = p.xy * perspective;
+        float tc = uTurn.x + 1.0; // (cos - 1, sin): unset (0, 0) is no rotation
+        vec2 screenPx = center + vec2(q.x * tc - q.y * uTurn.y, q.x * uTurn.y + q.y * tc);
         vec2 clip = (screenPx / uResolution) * 2.0 - 1.0;
         gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
       }
@@ -630,6 +638,7 @@ export class ShaderPipeline {
       uTime: gl.getUniformLocation(entry.program, "uTime"),
       uRadius: gl.getUniformLocation(entry.program, "uRadius"),
       uCorners: gl.getUniformLocation(entry.program, "uCorners"),
+      uTurn: gl.getUniformLocation(entry.program, "uTurn"),
       uMotionBlur: gl.getUniformLocation(entry.program, "uMotionBlur"),
       uParams: gl.getUniformLocation(entry.program, "uParams"),
       uEffect: gl.getUniformLocation(entry.program, "uEffect"),
@@ -653,6 +662,7 @@ export class ShaderPipeline {
       mix: NaN,
       radius: NaN,
       c0: NaN, c1: NaN, c2: NaN, c3: NaN,
+      turn: NaN,
       effect: NaN,
       opacity: NaN,
       shadow: null,

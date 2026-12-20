@@ -7,6 +7,7 @@
 import { ShaderPipeline } from "./ShaderPipeline.js";
 import { TexturePool } from "./TexturePool.js";
 import { Parking, supportsHtmlInCanvas } from "./Parking.js";
+import { setRotatedMatrix } from "./Rotation.js";
 
 let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
@@ -19,6 +20,7 @@ const HIT_TRAIL = 2;
 const HIT_FAST = 480;
 // Where the hit box of a fully clipped element waits, off any screen
 const HIT_AWAY = -1e5;
+const TURN_RAD = Math.PI / 180;
 const _hitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
 
 export class GlassLayer {
@@ -426,6 +428,11 @@ export class GlassLayer {
           st.c0 = c0; st.c1 = c1; st.c2 = c2; st.c3 = c3;
         }
       }
+      const turn = r.angle || 0;
+      if (loc.uTurn !== null && st.turn !== turn) {
+        gl.uniform2f(loc.uTurn, Math.cos(turn * TURN_RAD) - 1, Math.sin(turn * TURN_RAD));
+        st.turn = turn;
+      }
       // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets
       if (loc.uParams !== null) gl.uniform4fv(loc.uParams, item.params || ZERO_PARAMS);
       if (st.effect !== eff) {
@@ -498,7 +505,9 @@ export class GlassLayer {
     const still = typeof s.geometryResting === "function"
       ? mx < 1 && my < 1 && s.geometryResting()
       : speed < 1 && mx < 1 && my < 1 && Math.abs(s.x.velocity) < 1 && Math.abs(s.y.velocity) < 1;
+    let angle = s.angle ? s.angle.value : 0;
     if (speed > HIT_FAST) {
+      angle = s.angle ? s.angle.target : 0;
       x = s.x.target + s.magX.target - this._cssRect.left;
       y = s.y.target + s.magY.target - this._cssRect.top;
       w = s.w.target;
@@ -522,10 +531,10 @@ export class GlassLayer {
         w = h = 1;
       }
     }
-    this._syncGeometryXYWH(item.el, x, y, w, h, still ? HIT_SLACK : HIT_TRAIL);
+    this._syncGeometryXYWH(item.el, x, y, w, h, still ? HIT_SLACK : HIT_TRAIL, angle);
   }
 
-  _syncGeometryXYWH(el, x, y, w, h, slack = HIT_SLACK) {
+  _syncGeometryXYWH(el, x, y, w, h, slack = HIT_SLACK, angle = 0) {
     const rec = this.parking.records.get(el);
     const size = rec?.size;
     if (!size) return;
@@ -538,18 +547,13 @@ export class GlassLayer {
     // lives on the park record, so every new park syncs on its first draw.
     const last = rec.hit;
     if (last && Math.abs(x - last.x) <= slack && Math.abs(y - last.y) <= slack &&
-        Math.abs(w - last.w) <= slack && Math.abs(h - last.h) <= slack) return;
-    const m = _hitMatrix || new DOMMatrix();
-    m.a = w / Math.max(1, size.w);
-    m.b = 0;
-    m.c = 0;
-    m.d = h / Math.max(1, size.h);
-    m.e = x;
-    m.f = y;
+        Math.abs(w - last.w) <= slack && Math.abs(h - last.h) <= slack &&
+        Math.abs(angle - last.angle) <= slack * 0.5) return;
+    const m = setRotatedMatrix(_hitMatrix || new DOMMatrix(), x, y, w, h, size.w, size.h, angle);
     try {
       this.canvas.updateElementGeometry(el, { canvasTransform: m });
-      if (last) { last.x = x; last.y = y; last.w = w; last.h = h; }
-      else rec.hit = { x, y, w, h };
+      if (last) { last.x = x; last.y = y; last.w = w; last.h = h; last.angle = angle; }
+      else rec.hit = { x, y, w, h, angle };
     } catch { /* element left the canvas this frame */ }
   }
 

@@ -10,6 +10,7 @@ import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
+import { unrotatedBox } from "./core/Rotation.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
 
@@ -583,22 +584,23 @@ export class GlFlip {
     return p || PHYSICS_PRESETS.fluid;
   }
 
+  /** Viewport box before rotation, plus its angle (see core/Rotation.js). */
   _measureBox(el) {
-    const r = el.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    return unrotatedBox(el);
   }
 
   _measure(el, existingRect = null, cs = getComputedStyle(el)) {
-    const r = existingRect || el.getBoundingClientRect();
-    const w = existingRect ? existingRect.w : r.width;
-    const h = existingRect ? existingRect.h : r.height;
+    const r = existingRect || this._measureBox(el);
+    const w = r.w;
+    const h = r.h;
     const rawRadius = radiusPx(cs.borderTopLeftRadius, w, h);
     const z = parseInt(cs.zIndex, 10);
     return {
-      x: existingRect ? existingRect.x : r.left,
-      y: existingRect ? existingRect.y : r.top,
+      x: r.x,
+      y: r.y,
       w,
       h,
+      angle: r.angle ?? 0,
       radius: Math.min(rawRadius, w * 0.5, h * 0.5),
       corners: cornerRadii(cs, w, h),
       shadow: parseBoxShadow(cs.boxShadow),
@@ -871,7 +873,7 @@ export class GlFlip {
         const cs = getComputedStyle(el);
         opacities.set(el, { cs, opacity: cs.opacity });
         const rawR = radiusPx(cs.borderTopLeftRadius, box.w, box.h);
-        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5), corners: cornerRadii(cs, box.w, box.h) };
+        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, angle: box.angle, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5), corners: cornerRadii(cs, box.w, box.h) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
         // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
         // Only snapshot here when contentChanged/forceUpload needs a pre-mutation capture.
@@ -981,7 +983,8 @@ export class GlFlip {
 
       const moved =
         Math.abs(box.x - info.rect.x) > 0.5 ||
-        Math.abs(box.y - info.rect.y) > 0.5;
+        Math.abs(box.y - info.rect.y) > 0.5 ||
+        Math.abs(box.angle - (info.rect.angle ?? 0)) > 0.05;
       const resized =
         Math.abs(box.w - info.rect.w) > 0.5 ||
         Math.abs(box.h - info.rect.h) > 0.5;
@@ -1491,7 +1494,7 @@ export class GlFlip {
 
   _targetRect(track) {
     const s = track.spring;
-    return { x: s.x.target, y: s.y.target, w: s.w.target, h: s.h.target, radius: s.radius.value };
+    return { x: s.x.target, y: s.y.target, w: s.w.target, h: s.h.target, radius: s.radius.value, angle: s.angle.target };
   }
 
   _cssFallbackFlip(el, from, to) {
@@ -1530,8 +1533,7 @@ export class GlFlip {
   /** Where a track's element really sits now: its slot when parked, else its own box. */
   _liveRect(track) {
     if (track.parked) return this.glass.parking?.slotRect(track.el) || null;
-    const r = track.el.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    return unrotatedBox(track.el);
   }
 
   _tick(now) {
@@ -1565,6 +1567,12 @@ export class GlFlip {
       const dy = live.y - s.y.target;
       const dw = live.w - s.w.target;
       const dh = live.h - s.h.target;
+      // The tilt changed under the element (its own rotate, or an ancestor's)
+      let turned = false;
+      if (live.angle !== undefined && Math.abs(live.angle - s.angle.target) > 0.05) {
+        s.angle.target = live.angle;
+        turned = true;
+      }
 
       if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
         if (track.parked) {
@@ -1603,9 +1611,9 @@ export class GlFlip {
           s.x.target = live.x;
           s.y.target = live.y;
         }
-        return Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
+        return turned || Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
       }
-      return false;
+      return turned;
     };
 
     for (const track of this.active.values()) {
@@ -1697,6 +1705,7 @@ export class GlFlip {
         s.w.snap(s.w.target);
         s.h.snap(s.h.target);
         s.snapRadii();
+        s.angle.snap(s.angle.target);
         live = null;
         resting = true;
       }

@@ -22,6 +22,7 @@
  */
 
 import { supportsHtmlInCanvas } from "./DrawableSurface.js";
+import { unrotatedBox } from "./Rotation.js";
 
 export { supportsHtmlInCanvas };
 
@@ -474,6 +475,13 @@ export class Parking {
     if (job.position === "relative" || job.position === "sticky") {
       s.setProperty("position", "relative", "important");
     }
+    // Transforms never move siblings, but they do move the slot's box: keep
+    // the element's own tilt/scale so slotRect() reports where it really sits
+    if (job.transformed) {
+      for (const p of ["transform", "transform-origin", "translate", "rotate", "scale"]) {
+        s.setProperty(p, job.cs.getPropertyValue(p), "important");
+      }
+    }
     return ph;
   }
 
@@ -572,8 +580,8 @@ export class Parking {
   slotRect(el) {
     const rec = this.records.get(el);
     if (!rec || rec.ph.style.display === "none") return null;
-    const r = rec.ph.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    // Rotation-aware: the slot wears the element's own transform (see _placeholderFor)
+    return unrotatedBox(rec.ph);
   }
 
   /** Border-box size the element was parked at (the snapshot's CSS size). */
@@ -607,6 +615,17 @@ export class Parking {
   _fingerprint(root) {
     const out = [];
     const rootBox = root.getBoundingClientRect();
+    // A turned slot (its own rotate or a rotated ancestor) skews every child's
+    // bounding box; the parked copy is drawn unturned. Compare child boxes in
+    // the root's own unrotated frame so tilted cards can still park.
+    const turn = unrotatedBox(root, rootBox);
+    const rad = turn.angle * Math.PI / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const ow = root.offsetWidth || turn.w;
+    const scale = turn.angle && Math.abs(turn.w / ow - 1) > 0.02 ? turn.w / ow : 1;
+    const midX = rootBox.left + rootBox.width * 0.5;
+    const midY = rootBox.top + rootBox.height * 0.5;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let node = root;
     let n = 0;
@@ -622,11 +641,21 @@ export class Parking {
       }
       if (node !== root) {
         const b = node.getBoundingClientRect();
-        // Unrounded: rounding first turns a 0.02px shift at x.5 into a 1px diff
-        vals[fLen] = b.left - rootBox.left;
-        vals[fLen + 1] = b.top - rootBox.top;
-        vals[fLen + 2] = b.width;
-        vals[fLen + 3] = b.height;
+        if (turn.angle) {
+          const u = unrotatedBox(node, b);
+          const dx = b.left + b.width * 0.5 - midX;
+          const dy = b.top + b.height * 0.5 - midY;
+          vals[fLen] = (dx * cos + dy * sin + (turn.w - u.w) * 0.5) / scale;
+          vals[fLen + 1] = (-dx * sin + dy * cos + (turn.h - u.h) * 0.5) / scale;
+          vals[fLen + 2] = u.w / scale;
+          vals[fLen + 3] = u.h / scale;
+        } else {
+          // Unrounded: rounding first turns a 0.02px shift at x.5 into a 1px diff
+          vals[fLen] = b.left - rootBox.left;
+          vals[fLen + 1] = b.top - rootBox.top;
+          vals[fLen + 2] = b.width;
+          vals[fLen + 3] = b.height;
+        }
       }
       out.push(vals);
       node = walker.nextNode();
