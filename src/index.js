@@ -1147,6 +1147,9 @@ export class GlFlip {
       } else {
         this._cancelHandoff(track);
         track.dragging = true;
+        // Held by the pointer now, not by the scroll container it flew in
+        track.scroller = null;
+        track.clipRect = null;
         track.idle = false;
         track.hovered = false;
         track.inTransition = false;
