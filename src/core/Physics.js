@@ -36,6 +36,8 @@ function smoothstep(edge0, edge1, x) {
 const coefficients = new WeakMap();
 const MIX = { stiffness: 185, damping: 23, mass: 1 };
 const MAGNET = { stiffness: 210, damping: 18, mass: 1 };
+// Max distance (CSS px) a resting SpringRect may still stray from its target
+const REST_REACH = 0.2;
 
 function coefficientsFor(config, k, c, m) {
   const cached = coefficients.get(config);
@@ -279,12 +281,16 @@ export class SpringRect {
   }
 
   isResting(keepEffect = false) {
+    // Geometry rests once its remaining energy can't carry it REST_REACH px
+    // from the target. A position + velocity threshold pair kept underdamped
+    // springs rendering an invisible sub-pixel wobble until a turning point
+    // happened to dip under both.
     return (
-      this.x.isResting(0.14, 1.0) &&
-      this.y.isResting(0.14, 1.0) &&
-      this.w.isResting(0.14, 1.0) &&
-      this.h.isResting(0.14, 1.0) &&
-      this.radius.isResting(0.15, 1.2) &&
+      this.x.reach() < REST_REACH &&
+      this.y.reach() < REST_REACH &&
+      this.w.reach() < REST_REACH &&
+      this.h.reach() < REST_REACH &&
+      this.radius.reach() < REST_REACH &&
       this.mix.isResting(0.008, 0.05) &&
       this.magX.isResting(0.08, 0.8) &&
       this.magY.isResting(0.08, 0.8) &&
