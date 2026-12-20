@@ -64,7 +64,6 @@ function layout() {
   for (const p of prints) place(p);
   stage.dataset.open = String(Boolean(open));
   btnTidy.textContent = tidy ? "Scatter" : "Tidy";
-  btnTidy.setAttribute("aria-pressed", String(tidy));
   btnShuffle.disabled = tidy;
 }
 
@@ -94,8 +93,9 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest?.(".pp-print");
   if (el && !stage.contains(el) && byEl.has(el)) toggleOpen(byEl.get(el));
 });
-stage.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && open) {
+// On the document: a focused print may be parked in the glass canvas mid-flight
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && open && (stage.contains(e.target) || byEl.has(e.target))) {
     e.preventDefault();
     const p = open;
     toggleOpen(p);
