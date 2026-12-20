@@ -264,6 +264,9 @@ export class GlassLayer {
     let lastTex0 = null;
     let lastTex1 = null;
     let draws = 0;
+    // Tracks inside a scroll container carry its padding box as clipRect
+    let lastClip = null;
+    const bufH = gl.drawingBufferHeight;
 
     for (let i = 0; i < count; i++) {
       const item = items[i];
@@ -278,6 +281,20 @@ export class GlassLayer {
           item.texEntry.texTo.texture, reach, item.glassGoo
         );
         continue;
+      }
+      const clip = item.clipRect || null;
+      if (clip !== lastClip) {
+        if (clip) {
+          if (!lastClip) gl.enable(gl.SCISSOR_TEST);
+          const x0 = Math.max(0, Math.floor((clip.x - offX) * dpr));
+          const y0 = Math.max(0, Math.floor((clip.y - offY) * dpr));
+          const x1 = Math.max(x0, Math.ceil((clip.x + clip.w - offX) * dpr));
+          const y1 = Math.max(y0, Math.ceil((clip.y + clip.h - offY) * dpr));
+          gl.scissor(x0, bufH - y1, x1 - x0, y1 - y0);
+        } else {
+          gl.disable(gl.SCISSOR_TEST);
+        }
+        lastClip = clip;
       }
       const r = item.spring.current;
       const v = item.spring.velocity;
@@ -425,6 +442,7 @@ export class GlassLayer {
       if (item.promotion) item.promotion.syncGeometry();
       else if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
     }
+    if (lastClip) gl.disable(gl.SCISSOR_TEST);
     if (this.pipeline.goo.count) draws += this.pipeline.goo.draw(resW, resH);
     if (this.pipeline.goo.glassCount) draws += this.pipeline.goo.drawGlass(resW, resH, nowSec);
     return draws;
