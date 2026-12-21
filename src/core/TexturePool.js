@@ -7,6 +7,8 @@
  * - Never loses inner elements when root is hidden via opacity: 0
  */
 
+import { cornerRadii } from "./ShaderPipeline.js";
+
 const FO_HTML_PROPS = [
   "display", "position", "top", "right", "bottom", "left",
   "width", "height", "min-width", "min-height", "max-width", "max-height",
@@ -795,7 +797,9 @@ export class TexturePool {
     if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 
     const cs = getComputedStyle(el);
-    const rootRadius = Math.min(parseFloat(cs.borderRadius) || 0, cssW * 0.5, cssH * 0.5);
+    // Four radii when the corners differ, so the border follows the mask
+    const rootRadius = cornerRadii(cs, cssW, cssH) ??
+      Math.min(parseFloat(cs.borderRadius) || 0, cssW * 0.5, cssH * 0.5);
 
     // Full-bleed background fill (analytical SDF in fragment shader handles exact border-radius)
     const gradAttr = el.dataset.glGrad;
@@ -812,13 +816,14 @@ export class TexturePool {
     ctx.fillRect(0, 0, cssW, cssH);
 
     const roundRect = (x, y, rw, rh, r) => {
-      const rr = Math.max(0, Math.min(r, rw / 2, rh / 2));
+      const fit = (v) => Math.max(0, Math.min(v, rw / 2, rh / 2));
+      const [tl, tr, br, bl] = Array.isArray(r) ? r.map(fit) : new Array(4).fill(fit(r));
       ctx.beginPath();
-      ctx.moveTo(x + rr, y);
-      ctx.arcTo(x + rw, y, x + rw, y + rh, rr);
-      ctx.arcTo(x + rw, y + rh, x, y + rh, rr);
-      ctx.arcTo(x, y + rh, x, y, rr);
-      ctx.arcTo(x, y, x + rw, y, rr);
+      ctx.moveTo(x + tl, y);
+      ctx.arcTo(x + rw, y, x + rw, y + rh, tr);
+      ctx.arcTo(x + rw, y + rh, x, y + rh, br);
+      ctx.arcTo(x, y + rh, x, y, bl);
+      ctx.arcTo(x, y, x + rw, y, tl);
       ctx.closePath();
     };
 
@@ -846,7 +851,9 @@ export class TexturePool {
       if (uniform) {
         const c = style.borderTopColor;
         if (!c || c === "rgba(0, 0, 0, 0)") return;
-        roundRect(x + btw * 0.5, y + btw * 0.5, rw - btw, rh - btw, Math.max(0, radius - btw * 0.5));
+        const inset = (v) => Math.max(0, v - btw * 0.5);
+        roundRect(x + btw * 0.5, y + btw * 0.5, rw - btw, rh - btw,
+          Array.isArray(radius) ? radius.map(inset) : inset(radius));
         ctx.strokeStyle = c;
         ctx.lineWidth = btw;
         ctx.stroke();

@@ -211,7 +211,7 @@ FRAGMENT_PRESETS.dim = `
 
 ### Driven tracks
 
-`drive()` replaces the built-in spring with your `body`, which must provide `step(dt)`, `isResting()`, `current` (`{x, y, w, h, radius}` in viewport px), `velocity` (`{vx, vy}`), `mix` (`{value}`), `shiftPosition(dx, dy)` and `setConfig()`. Driven tracks always use the rasterizer (Tier 2), and reduced motion is yours to handle. [`playground/carousel.js`](./playground/carousel.js) is the worked example.
+`drive()` replaces the built-in spring with your `body`, which must provide `step(dt)`, `isResting()`, `current` (`{x, y, w, h, radius}` in viewport px, plus optional `corners`: `[tl, tr, br, bl]` radii), `velocity` (`{vx, vy}`), `mix` (`{value}`), `shiftPosition(dx, dy)` and `setConfig()`. Driven tracks always use the rasterizer (Tier 2), and reduced motion is yours to handle. [`playground/carousel.js`](./playground/carousel.js) is the worked example.
 
 ### DrawableSurface
 

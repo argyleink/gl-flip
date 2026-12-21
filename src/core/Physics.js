@@ -213,12 +213,17 @@ export class SpringRect {
     this.w = new Spring(rect.w, config.w || config);
     this.h = new Spring(rect.h, config.h || config);
     this.radius = new Spring(rect.radius ?? 0, config.w || config);
+    // Per-corner radii [tl, tr, br, bl], only while either end of the flight
+    // has unequal corners (chat bubbles, sheets, tabs). null = use radius.
+    this.corners = null;
+    this._cornerCfg = config.w || config;
     this.mix = new Spring(1, MIX);
     this.magX = new Spring(0, MAGNET);
     this.magY = new Spring(0, MAGNET);
     // Smooth [0..1] shader effect envelope: starts at 0 for snap-free entry and decays to 0 before rest
     this.effect = 0;
-    this._cur = { x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: Math.max(1, rect.h), radius: Math.max(0, rect.radius ?? 0) };
+    this._cur = { x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: Math.max(1, rect.h), radius: Math.max(0, rect.radius ?? 0), corners: null };
+    if (rect.corners) this._setCorners(rect.corners, true);
     this._vel = { vx: 0, vy: 0 };
   }
 
@@ -230,6 +235,41 @@ export class SpringRect {
     this.w.setConfig(config.w || config);
     this.h.setConfig(config.h || config);
     this.radius.setConfig(config.w || config);
+    this._cornerCfg = config.w || config;
+    if (this.corners) for (const c of this.corners) c.setConfig(this._cornerCfg);
+  }
+
+  _setCorners(target, snap = false) {
+    if (!this.corners) {
+      // From the radius as drawn: a pill's raw 999px would overshoot to 0
+      const r = this.current.radius;
+      this.corners = [0, 1, 2, 3].map((i) => new Spring(snap ? target[i] : r, this._cornerCfg));
+      this._cur.corners = [0, 0, 0, 0];
+    }
+    for (let i = 0; i < 4; i++) {
+      if (snap) this.corners[i].snap(target[i]);
+      else this.corners[i].retarget(target[i]);
+    }
+  }
+
+  /**
+   * Target radius plus optional per-corner radii. `corners` undefined leaves
+   * the corners alone; null means all four follow `radius`.
+   */
+  setRadiusTarget(radius, corners) {
+    if (radius !== undefined) this.radius.retarget(radius);
+    if (corners === undefined) return;
+    if (corners) this._setCorners(corners);
+    else if (this.corners) {
+      // Same for the way back: springing to a raw 999px would snap to a pill
+      const r = Math.min(this.radius.target, this.w.target * 0.5, this.h.target * 0.5);
+      this._setCorners([r, r, r, r]);
+    }
+  }
+
+  snapRadii() {
+    this.radius.snap(this.radius.target);
+    if (this.corners) for (const c of this.corners) c.snap(c.target);
   }
 
   retarget(rect, vx = 0, vy = 0) {
@@ -237,7 +277,7 @@ export class SpringRect {
     this.y.retarget(rect.y, vy);
     this.w.retarget(rect.w);
     this.h.retarget(rect.h);
-    if (rect.radius !== undefined) this.radius.retarget(rect.radius);
+    this.setRadiusTarget(rect.radius, rect.corners);
   }
 
   shiftPosition(dx, dy) {
@@ -253,6 +293,7 @@ export class SpringRect {
     this.w.step(scaledDt);
     this.h.step(scaledDt);
     this.radius.step(scaledDt);
+    if (this.corners) for (const c of this.corners) c.step(scaledDt);
     this.mix.step(scaledDt);
     this.magX.step(scaledDt);
     this.magY.step(scaledDt);
@@ -294,7 +335,8 @@ export class SpringRect {
       settled(this.y) &&
       settled(this.w) &&
       settled(this.h) &&
-      settled(this.radius)
+      settled(this.radius) &&
+      (!this.corners || this.corners.every(settled))
     );
   }
 
@@ -317,6 +359,10 @@ export class SpringRect {
     // Resolve oversized CSS radii (e.g. 999px pills) against the current
     // bounds. Clamping each endpoint first loses the radius at mid-flight.
     c.radius = Math.max(0, Math.min(this.radius.value, c.w * 0.5, c.h * 0.5));
+    if (this.corners) {
+      const cap = Math.min(c.w, c.h) * 0.5;
+      for (let i = 0; i < 4; i++) c.corners[i] = Math.max(0, Math.min(this.corners[i].value, cap));
+    }
     return c;
   }
 

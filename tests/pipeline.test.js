@@ -6,7 +6,7 @@ import path from "node:path";
 import { parseTtf } from "../src/core/TtfParser.js";
 import { parseColor, packRGBA8 } from "../src/core/SlugRenderer.js";
 import { resolveChunks } from "../src/core/RenderGraph.js";
-import { ShaderPipeline, VERTEX_PRESETS, FRAGMENT_PRESETS } from "../src/core/ShaderPipeline.js";
+import { cornerRadii, ShaderPipeline, VERTEX_PRESETS, FRAGMENT_PRESETS } from "../src/core/ShaderPipeline.js";
 
 const buf = fs.readFileSync(path.resolve(import.meta.dirname, "assets/PlusJakartaSans.ttf"));
 const fontBuffer = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
@@ -38,14 +38,14 @@ const declared = (entry) => Object.keys(entry.loc).filter((k) => k !== "aPos" &&
 test("internal programs declare only the uniforms they read", () => {
   const pipeline = new ShaderPipeline(fakeGl());
 
-  assert.deepEqual(declared(pipeline.getInternal("plain")), ["uOpacity", "uRadius", "uRect", "uResolution", "uTexTo"]);
+  assert.deepEqual(declared(pipeline.getInternal("plain")), ["uCorners", "uOpacity", "uRect", "uResolution", "uTexTo"]);
   assert.deepEqual(declared(pipeline.getInternal("preserveFrame")),
-    ["uOpacity", "uParams", "uRadius", "uRect", "uResolution", "uShadowColor", "uShadowGeom", "uShadowPad"]);
-  assert.deepEqual(declared(pipeline.getInternal("preserveChild")), ["uOpacity", "uParams", "uRadius", "uRect", "uResolution", "uTexTo"]);
+    ["uCorners", "uOpacity", "uParams", "uRect", "uResolution", "uShadowColor", "uShadowGeom", "uShadowPad"]);
+  assert.deepEqual(declared(pipeline.getInternal("preserveChild")), ["uCorners", "uOpacity", "uParams", "uRect", "uResolution", "uTexTo"]);
 
   // A preset program keeps the full interface, so custom snippets can read any of it
   const preset = declared(pipeline.getProgram("cloth", "liquidGlass"));
-  for (const name of ["uVel", "uMix", "uTime", "uEffect", "uMotionBlur", "uParams", "uTexFrom", "uTexTo", "uShadowPad", "uShadowGeom", "uShadowColor"]) {
+  for (const name of ["uRadius", "uCorners", "uVel", "uMix", "uTime", "uEffect", "uMotionBlur", "uParams", "uTexFrom", "uTexTo", "uShadowPad", "uShadowGeom", "uShadowColor"]) {
     assert.ok(preset.includes(name), `${name} is declared for presets`);
   }
 
@@ -152,4 +152,15 @@ test("parseColor and packRGBA8 handle CSS strings and arrays", () => {
   assert.deepEqual(parseColor("rgba(255, 0, 128, 0.5)"), [1, 0, 128 / 255, 0.5]);
   assert.deepEqual(parseColor("transparent"), [0, 0, 0, 0]);
   assert.equal(packRGBA8(1, 0, 0, 1), 0xff0000ff);
+});
+
+test("unequal corner radii resolve the way CSS resolves them", () => {
+  const css = (tl, tr, br, bl) => ({
+    borderTopLeftRadius: tl, borderTopRightRadius: tr, borderBottomRightRadius: br, borderBottomLeftRadius: bl,
+  });
+  assert.equal(cornerRadii(css("8px", "8px", "8px", "8px"), 100, 40), null);
+  assert.deepEqual(cornerRadii(css("18px", "18px", "5px", "18px"), 100, 40), [18, 18, 5, 18]);
+  // Overlapping radii shrink together, not one by one
+  assert.deepEqual(cornerRadii(css("30px", "10px", "10px", "30px"), 100, 36), [18, 6, 6, 18]);
+  assert.deepEqual(cornerRadii(css("12px", "12px", "0px", "0px"), 100, 40), [12, 12, 0, 0]);
 });

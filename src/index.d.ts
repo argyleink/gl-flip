@@ -68,7 +68,7 @@ export class VelocityTracker {
 
 type Elements = HTMLElement | readonly HTMLElement[];
 export type Snapshot = Map<HTMLElement, {
-  rect: Rect & { radius: number };
+  rect: Rect & { radius: number; corners?: number[] | null };
   interrupted: boolean;
   fromReady: boolean;
   hadValidCache?: boolean;
@@ -100,7 +100,7 @@ export interface DragOptions<T extends HTMLElement = HTMLElement> extends Effect
 }
 
 export interface DrivenBody {
-  readonly current: Rect & { radius: number };
+  readonly current: Rect & { radius: number; corners?: number[] | null };
   readonly velocity: Velocity;
   readonly mix: { value: number };
   readonly effect?: number;

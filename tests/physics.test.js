@@ -123,3 +123,51 @@ test("a resting rect stays within a fifth of a pixel and rests without a sub-pix
     }
   }
 });
+
+test("per-corner radii spring from one shape to the other and rest with the box", () => {
+  const bubble = [18, 18, 4, 18];
+  const joined = [18, 4, 4, 18];
+  const rect = new SpringRect({ ...start, radius: 18, corners: bubble }, PHYSICS_PRESETS.snappy);
+  assert.deepEqual(rect.current.corners, bubble);
+  rect.retarget({ ...end, radius: 18, corners: joined });
+  rect.step(1 / 60);
+  const mid = rect.current.corners[1];
+  assert.ok(mid < 18 && mid > 4, `top-right corner in flight: ${mid}`);
+  assert.equal(rect.current.corners[0], 18);
+  for (let i = 0; i < 600 && !rect.geometryResting(); i++) rect.step(1 / 60);
+  assert.ok(rect.geometryResting());
+  rect.snapRadii();
+  assert.deepEqual(rect.current.corners, joined);
+  // A uniform target folds all four corners back to the radius
+  rect.retarget({ ...start, radius: 10, corners: null });
+  for (let i = 0; i < 600 && !rect.geometryResting(); i++) rect.step(1 / 60);
+  rect.snapRadii();
+  assert.deepEqual(rect.current.corners, [10, 10, 10, 10]);
+  // A uniform rect grows corner springs mid-flight, starting from its radius
+  const chip = new SpringRect({ ...start, radius: 17 }, PHYSICS_PRESETS.snappy);
+  chip.retarget({ ...end, radius: 18, corners: [18, 5, 18, 18] });
+  assert.deepEqual(chip.current.corners, [17, 17, 17, 17]);
+  for (let i = 0; i < 600 && !chip.geometryResting(); i++) chip.step(1 / 60);
+  chip.snapRadii();
+  assert.deepEqual(chip.current.corners, [18, 5, 18, 18]);
+  // A uniform flight never grows corner springs
+  assert.equal(new SpringRect(start).corners, null);
+});
+
+test("a pill and an unequal shape morph through every radius between them", () => {
+  const box = { x: 0, y: 0, w: 100, h: 36 };
+  // An interrupted pill still carries its raw CSS radius (999px)
+  const pill = new SpringRect({ ...box, radius: 18 }, PHYSICS_PRESETS.fluid);
+  pill.radius.snap(999);
+  pill.retarget({ ...box, x: 200, radius: 18, corners: [18, 5, 18, 18] });
+  for (let i = 0; i < 90; i++) {
+    pill.step(1 / 60);
+    const [tl, tr] = pill.current.corners;
+    assert.ok(tl > 17.5, `top-left stays round: ${tl}`);
+    assert.ok(tr > 3, `top-right never goes square: ${tr}`);
+  }
+  const joined = new SpringRect({ ...box, radius: 18, corners: [18, 5, 18, 18] }, PHYSICS_PRESETS.fluid);
+  joined.retarget({ ...box, x: 200, radius: 999, corners: null });
+  joined.step(1 / 60);
+  assert.ok(joined.current.corners[1] < 8, `no snap to a pill: ${joined.current.corners[1]}`);
+});

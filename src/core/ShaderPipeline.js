@@ -17,6 +17,19 @@ export function radiusPx(value, w, h) {
   return value.endsWith("%") ? n * Math.min(w, h) / 100 : n;
 }
 
+// Per-corner radii [tl, tr, br, bl] in CSS px, or null when all four corners
+// match (the single uRadius path covers those). Radii that overlap along an edge
+// shrink together, as CSS does it: 30 10 10 30 on a 40px tall box is 20 6.7 6.7 20.
+export function cornerRadii(cs, w, h) {
+  const tl = cs.borderTopLeftRadius, tr = cs.borderTopRightRadius;
+  const br = cs.borderBottomRightRadius, bl = cs.borderBottomLeftRadius;
+  if (tl === tr && tl === br && tl === bl) return null;
+  const r = [tl, tr, br, bl].map((v) => radiusPx(v, w, h));
+  const f = Math.min(1, w / (r[0] + r[1]), w / (r[3] + r[2]), h / (r[0] + r[3]), h / (r[1] + r[2]));
+  const cap = Math.min(w, h) * 0.5; // the mask rounds within one quadrant
+  return r.map((v) => Math.min(v * f, cap));
+}
+
 const flat = `
   vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
     normal = vec3(0.0, 0.0, 1.0);
@@ -202,13 +215,17 @@ const sdRoundedBox = `
         vec2 q = abs(p) - b + vec2(r);
         return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
       }
+      // rc = tl, tr, br, bl; each pixel takes the corner of its own quadrant
+      float cornerAt(vec2 p, vec4 rc) {
+        return p.x < 0.0 ? (p.y < 0.0 ? rc.x : rc.w) : (p.y < 0.0 ? rc.y : rc.z);
+      }
 `;
 
 const cardMask = `
         vec2 halfSize = uRect.zw * 0.5;
         vec2 localPx = (vUv - 0.5) * uRect.zw;
-        float r = min(uRadius, min(halfSize.x, halfSize.y));
-        float sdf = sdRoundedBox(localPx, halfSize, r);
+        vec4 rc = min(uCorners, vec4(min(halfSize.x, halfSize.y)));
+        float sdf = sdRoundedBox(localPx, halfSize, cornerAt(localPx, rc));
 
         // Crisp physical-pixel anti-aliased analytical corner mask
         float aa = max(fwidth(sdf) * 0.65, 0.25);
@@ -219,7 +236,8 @@ const dropShadow = `
         vec4 shadowCol = vec4(0.0);
         if (uShadowColor.a > 0.001 && mask < 0.999) {
           vec2 shadowHalf = max(vec2(0.0), halfSize + vec2(uShadowGeom.w));
-          float shadowR = max(0.0, r + uShadowGeom.w);
+          // The offset shadow has its own quadrants, not the card's
+          float shadowR = max(0.0, cornerAt(localPx - uShadowGeom.xy, rc) + uShadowGeom.w);
           float shadowSdf = sdRoundedBox(localPx - uShadowGeom.xy, shadowHalf, shadowR);
           float blur = max(0.5, uShadowGeom.z);
           float sigma = max(0.5, blur * 0.5);
@@ -253,7 +271,7 @@ const material = (uniforms, body) => `#version 300 es
       precision highp float;
       in vec2 vUv;
       uniform vec4 uRect;
-      uniform float uRadius;
+      uniform vec4 uCorners;
       uniform float uOpacity;
       ${uniforms}
       out vec4 fragColor;
@@ -483,6 +501,7 @@ export class ShaderPipeline {
       uniform float uMix;
       uniform float uTime;
       uniform float uRadius;
+      uniform vec4 uCorners;
       uniform float uMotionBlur;
       uniform vec4 uParams[2];
       uniform float uEffect;
@@ -610,6 +629,7 @@ export class ShaderPipeline {
       uMix: gl.getUniformLocation(entry.program, "uMix"),
       uTime: gl.getUniformLocation(entry.program, "uTime"),
       uRadius: gl.getUniformLocation(entry.program, "uRadius"),
+      uCorners: gl.getUniformLocation(entry.program, "uCorners"),
       uMotionBlur: gl.getUniformLocation(entry.program, "uMotionBlur"),
       uParams: gl.getUniformLocation(entry.program, "uParams"),
       uEffect: gl.getUniformLocation(entry.program, "uEffect"),
@@ -632,6 +652,7 @@ export class ShaderPipeline {
       vx: NaN, vy: NaN,
       mix: NaN,
       radius: NaN,
+      c0: NaN, c1: NaN, c2: NaN, c3: NaN,
       effect: NaN,
       opacity: NaN,
       shadow: null,
