@@ -311,26 +311,35 @@ export class Parking {
         // An inline-level box on the baseline sits by its content's baseline,
         // but an empty slot's baseline is its bottom edge, so the slot would
         // shift the line (and be rejected). Measured below, then the slot is
-        // lowered by the box's depth under the baseline.
-        descent: !outOfFlow && INLINE_BOX.test(display) && cs.verticalAlign === "baseline" ? 0 : null,
+        // lowered by the box's depth under the baseline. Not for sticky (its
+        // current offset is unknown) or vertical text (the line runs down).
+        descent: !outOfFlow && position !== "sticky" && INLINE_BOX.test(display) &&
+          cs.verticalAlign === "baseline" && cs.writingMode === "horizontal-tb" ? 0 : null,
         marginBottom: parseFloat(cs.marginBottom) || 0,
+        // The rect includes a relative offset, the line does not
+        offsetTop: position === "relative" ? parseFloat(cs.top) || 0 : 0,
       });
     }
 
     // 1b. Baselines, only if an inline box needs one: a 0x0 inline-block
     //     probe sits with its bottom edge on the line's baseline (one layout).
+    //     It goes after the box: before one that starts a line, it would stay
+    //     at the end of the previous line.
     const inline = jobs.filter((j) => j.descent !== null && !j.transformed);
     if (inline.length) {
       const probes = inline.map((j) => {
         const probe = document.createElement("glflip-slot");
-        probe.style.cssText = "display:inline-block!important;width:0!important;height:0!important;" +
-          "margin:0!important;padding:0!important;border:0!important;vertical-align:baseline!important";
-        j.el.parentNode.insertBefore(probe, j.el);
+        // `all` keeps author rules like `.row > *` from sizing or moving it
+        probe.style.cssText = "all:initial!important;display:inline-block!important;" +
+          "width:0!important;height:0!important";
+        j.el.after(probe);
         return probe;
       });
       for (let i = 0; i < inline.length; i++) {
         const j = inline[i];
-        j.descent = j.rect.bottom + j.marginBottom - probes[i].getBoundingClientRect().top;
+        // Rects are in viewport px, the slot's styles in local px (scaled ancestors)
+        const scale = j.rect.height / j.size.h || 1;
+        j.descent = (j.rect.bottom - probes[i].getBoundingClientRect().top) / scale + j.marginBottom - j.offsetTop;
       }
       for (const probe of probes) probe.remove();
     }
