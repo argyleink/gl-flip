@@ -15,7 +15,7 @@ flip.transition(elements, () => {            // elements: one or an array
 });
 ```
 
-Calling it again mid-flight retargets and keeps velocity.
+Calling it again mid-flight retargets and keeps velocity. Opacity changed in the callback fades with the move; don't also put a CSS `transition` on `opacity`.
 
 ## API
 

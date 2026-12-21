@@ -134,6 +134,10 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 
 Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive` and the resize options below. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
 
+An element's own opacity flies with its move: change it in `mutate()` (class or inline) and it fades from what was on screen to the new value, also when interrupted. Don't put a CSS `transition` on `opacity` for the same element, or the flight reads the transition's start value as its end. An element that ends below full opacity is drawn by the raster tier.
+
+If the mutation shortens the page and the browser clamps the window scroll, first positions move with the page. A scroll you make yourself in `mutate()` is left alone: elements fly from where they were on screen.
+
 For vertex effects choose `cloth`, `jelly`, `goo`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand` or `none`. For fragment effects choose `liquidGlass`, `glassSheen`, `dissolve`, `refraction`, `holo`, `ripple`, `glitch` or `none`.
 
 `attachMagnetic` and `makeDraggable` default to `cloth` + `liquidGlass`, not the instance's effects, and do nothing without WebGL2 (a draggable element does not drag there).

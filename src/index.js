@@ -6,6 +6,8 @@ import { GlassLayer } from "./core/GlassLayer.js";
 import { SpringRect, VelocityTracker, PHYSICS_PRESETS } from "./core/Physics.js";
 import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx } from "./core/ShaderPipeline.js";
 import { DebugHUD } from "./core/DebugHUD.js";
+import { Spring } from "./core/Physics.js";
+import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
 
@@ -300,12 +302,20 @@ export class GlFlip {
     if (track.hidden) return;
     track.hidden = true;
     track.prevOpacity = track.el.style.opacity;
-    track.el.style.opacity = "0";
+    // The priority marks this value as ours: an author write replaces it
+    track.el.style.setProperty("opacity", "0", "important");
+  }
+
+  /** Keeps an inline opacity the author set while the element was hidden. */
+  _adoptOpacity(track) {
+    const { style } = track.el;
+    if (!style.getPropertyPriority("opacity")) track.prevOpacity = style.opacity;
   }
 
   _unhide(track) {
     if (!track.hidden) return;
     track.hidden = false;
+    this._adoptOpacity(track);
     track.el.style.opacity = track.prevOpacity || "";
   }
 
@@ -614,6 +624,57 @@ export class GlFlip {
     return !this._isOnScreen(b, 0);
   }
 
+  /**
+   * Opacity is a flight property: from the snapshot (or the live fade of a track
+   * being retargeted) to the element's own computed opacity after the mutation.
+   * Returns null while both ends are fully opaque.
+   */
+  _readFade(el, first) {
+    const track = this.active.get(el);
+    // Untracked: the declaration capture() read is live, no new lookup
+    const last = (first?.cs ?? getComputedStyle(el)).opacity;
+    if (!track && first && last === first.opacity && last === "1") return null;
+    const from = first ? parseFloat(first.opacity) : track?.fade ? track.fade.value : 1;
+    const to = parseFloat(last);
+    if (!Number.isFinite(to) || (!track?.fade && from >= 0.999 && to >= 0.999)) return null;
+    return { from, to, changed: Math.abs(to - from) > 0.01 };
+  }
+
+  _cssFallbackFade(el, { from, to }) {
+    this._cssFallbackRun(el, [{ opacity: from }, { opacity: to }], {
+      duration: this.reducedMotion ? 120 : 420,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      composite: "replace",
+    });
+  }
+
+  _cssFallbackRun(el, keyframes, timing) {
+    const running = CSS_FLIGHTS.get(el) || [];
+    running.push(el.animate(keyframes, timing));
+    CSS_FLIGHTS.set(el, running);
+  }
+
+  /** Moves flying tracks along with a page that scrolled under them. */
+  _carryScroll(dx, dy) {
+    if (!dx && !dy) return;
+    for (const t of this.active.values()) {
+      if (!t.idle && !t.dragging && !t.isFixed) t.spring.shiftPosition(-dx, -dy);
+    }
+  }
+
+  /** Window scroll lost to a page that got shorter, since `from`. */
+  _scrollClamp(from) {
+    const x = window.scrollX;
+    const y = window.scrollY;
+    // position: fixed on <body> is a scroll lock: the content stays where it was
+    if ((x === from.x && y === from.y) || getComputedStyle(document.body).position === "fixed") return { dx: 0, dy: 0 };
+    const page = document.scrollingElement || document.documentElement;
+    return {
+      dx: clampShift(from.x, x, page.scrollWidth - page.clientWidth),
+      dy: clampShift(from.y, y, page.scrollHeight - page.clientHeight),
+    };
+  }
+
   _isFixed(el) {
     return getComputedStyle(el).position === "fixed" || this._hasFixedAncestor(el);
   }
@@ -660,6 +721,11 @@ export class GlFlip {
       }
     }
     if (homedIdle) this._coverNow();
+    // Scrolling since the last tick moved the page under the flying elements
+    this._carryScroll(window.scrollX - this._lastScrollX, window.scrollY - this._lastScrollY);
+    this._lastScrollX = window.scrollX;
+    this._lastScrollY = window.scrollY;
+    const opacities = new Map();
 
     for (const el of list) {
       const existing = this.active.get(el);
@@ -679,6 +745,7 @@ export class GlFlip {
         const box = this._measureBox(el);
         if (box.w === 0 || box.h === 0) continue;
         const cs = getComputedStyle(el);
+        opacities.set(el, { cs, opacity: cs.opacity });
         const rawR = radiusPx(cs.borderTopLeftRadius, box.w, box.h);
         const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
@@ -700,6 +767,7 @@ export class GlFlip {
         snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache, authoredRadius, content });
       }
     }
+    SNAP_META.set(snapshot, { x: window.scrollX, y: window.scrollY, opacities });
     return snapshot;
   }
 
@@ -717,6 +785,46 @@ export class GlFlip {
     for (const el of snapshot.keys()) {
       const t = this.active.get(el);
       if (t?.parked) this._homeTrack(t, { keepFlying: true });
+    }
+    // Flying elements are hidden with an inline opacity: 0. Show their own
+    // opacity for the reads below (one style pass), hide them again after. A CSS
+    // transition on opacity would hold those reads at 0, so it is off meanwhile.
+    const fades = new Map();
+    const reveal = [];
+    for (const el of snapshot.keys()) {
+      const t = this.active.get(el);
+      if (t?.hidden) reveal.push({ el, t, eased: /[1-9]/.test(getComputedStyle(el).transitionDuration) });
+    }
+    for (const r of reveal) {
+      const { style } = r.el;
+      this._adoptOpacity(r.t);
+      if (r.eased) {
+        r.transition = [style.getPropertyValue("transition"), style.getPropertyPriority("transition")];
+        style.setProperty("transition", "none", "important");
+      }
+      style.opacity = r.t.prevOpacity || "";
+    }
+    // Without WebGL the flight is an animation on the element itself: end the
+    // last one, or its transform and opacity end up in the reads below
+    if (!this.glass.isWebGL2) {
+      for (const el of snapshot.keys()) {
+        for (const a of CSS_FLIGHTS.get(el) || []) a.cancel();
+        CSS_FLIGHTS.delete(el);
+      }
+    }
+    // A mutation that shortens the page clamps its scroll between capture and
+    // play: carry first positions along, or everything flies from the old offset
+    const s0 = SNAP_META.get(snapshot);
+    const lost = s0 ? this._scrollClamp(s0) : { dx: 0, dy: 0 };
+    const lostLive = this._scrollClamp({ x: this._lastScrollX, y: this._lastScrollY });
+    this._carryScroll(lostLive.dx, lostLive.dy);
+    if (lost.dx || lost.dy || lostLive.dx || lostLive.dy) {
+      for (const [el, info] of snapshot) {
+        const t = this.active.get(el);
+        const { dx, dy } = t ? lostLive : lost;
+        if (t ? t.isFixed || t.dragging : this._isFixed(el)) continue;
+        info.rect = { ...info.rect, x: info.rect.x - dx, y: info.rect.y - dy };
+      }
     }
 
     // Sync viewport & scroll baseline AFTER DOM mutation so any scroll clamping
@@ -751,20 +859,23 @@ export class GlFlip {
         Math.abs(box.w - info.rect.w) > 0.5 ||
         Math.abs(box.h - info.rect.h) > 0.5;
 
-      // Stationary culling: skip getComputedStyle and WebGL texture work for unmoved siblings
-      if (!moved && !resized && !contentChanged && !info.interrupted) {
+      // Stationary culling: skip WebGL texture work for unmoved siblings whose opacity holds
+      const fade = this._readFade(el, s0?.opacities.get(el));
+      if (!moved && !resized && !contentChanged && !info.interrupted && !fade?.changed) {
         continue;
       }
 
       if (!this.glass.isWebGL2) {
-        cssFallbacks.push({ el, from: info.rect, to: box });
+        cssFallbacks.push({ el, from: info.rect, to: box, fade });
         continue;
       }
 
       // Single getComputedStyle pass for radius, boxShadow, opacity, fixed, and zIndex
       const cs = getComputedStyle(el);
       const targetRect = this._measure(el, box, cs);
-      const useHic = Boolean(hic && hic.canTry(el));
+      // A parked element draws with its own opacity: one fading out would draw nothing
+      const useHic = Boolean(hic && hic.canTry(el)) && !(fade && fade.to < 0.999);
+      if (fade) fades.set(el, fade);
       const keepRadius = resized && autoRadius && info.authoredRadius !== undefined && uniformRadius(cs);
       if (keepRadius) {
         targetRect.radius = parseFloat(cs.borderTopLeftRadius);
@@ -811,6 +922,8 @@ export class GlFlip {
         zIndex: opts.zIndex ?? targetRect.zIndex,
       });
     }
+
+    for (const { el } of reveal) el.style.setProperty("opacity", "0", "important");
 
     // Phase 2: style writes, batched
     for (const t of toCleanup) this._finishTrack(t);
@@ -876,6 +989,11 @@ export class GlFlip {
         };
         this.active.set(el, track);
       }
+      const fade = fades.get(el);
+      if (fade) {
+        if (!track.fade) track.fade = new Spring(fade.from, FADE);
+        track.fade.target = fade.to;
+      }
       track.gooDistance = opts.gooDistance;
       if (useHic) {
         if (plan) plans.set(track, plan);
@@ -888,6 +1006,19 @@ export class GlFlip {
 
     for (const fb of cssFallbacks) {
       this._cssFallbackFlip(fb.el, fb.from, fb.to);
+      if (fb.fade?.changed) this._cssFallbackFade(fb.el, fb.fade);
+    }
+
+    const eased = reveal.filter((r) => r.eased);
+    if (eased.length) {
+      // Settle hidden (or shown, if about to park) before the transitions come
+      // back, or they would run. Parking saves the style, so this goes first.
+      for (const t of toPark) this._unhide(t);
+      for (const { el } of eased) getComputedStyle(el).opacity;
+      for (const { el, transition: [value, priority] } of eased) {
+        if (value) el.style.setProperty("transition", value, priority);
+        else el.style.removeProperty("transition");
+      }
     }
 
     // Parked after every measurement is done, in one batch
@@ -1219,7 +1350,8 @@ export class GlFlip {
     const dy = from.y - to.y;
     const sx = from.w / Math.max(1, to.w);
     const sy = from.h / Math.max(1, to.h);
-    el.animate(
+    this._cssFallbackRun(
+      el,
       [
         { transformOrigin: "top left", transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
         { transformOrigin: "top left", transform: "none" },
@@ -1382,12 +1514,14 @@ export class GlFlip {
 
       const keepEffect = track.dragging || track.hovered || track.keepAlive;
       track.spring.step(dt, { keepEffect });
+      if (track.fade) track.fade.step(dt * track.spring.timeScale);
 
       // keepAlive tracks only sleep once their held effect has fully ramped in
       let resting =
         !track.dragging &&
         !track.hovered &&
         track.spring.isResting(keepEffect) &&
+        (!track.fade || track.fade.isResting(0.004, 0.05)) &&
         (!keepEffect || track.spring.effect >= 1);
 
       // Final exact placement check before resting (catches unannounced layout shifts)
@@ -1441,7 +1575,8 @@ export class GlFlip {
           } else {
             toFinish.push(track);
           }
-        } else if (track.opaqueBg) {
+        } else if (track.opaqueBg && !(track.fade?.target < 0.999)) {
+          // (See-through elements skip it: overlay plus DOM would read denser)
           track.inHandoff = true;
           track.handoffOpacity = 1;
           moving = true;
@@ -1533,3 +1668,10 @@ export function createGlFlip(options) {
 // Live interactive HTML drawn through the shader stack (WICG HTML-in-Canvas, CSS fallback)
 export { DrawableSurface, supportsHtmlInCanvas } from "./core/DrawableSurface.js";
 export { Parking } from "./core/Parking.js";
+
+// Opacity in flight: near-critically damped, so a fade never overshoots past its ends
+const FADE = { stiffness: 170, damping: 25, mass: 1 };
+// Per snapshot: window scroll and each newly captured element's own opacity (with its live style)
+const SNAP_META = new WeakMap();
+// Running animations of the no-WebGL fallback, per element
+const CSS_FLIGHTS = new WeakMap();

@@ -55,7 +55,10 @@ export class GlassLayer {
     });
 
     this.isWebGL2 = Boolean(this.gl);
-    if (!this.isWebGL2) return;
+    if (!this.isWebGL2) {
+      this._cssRect = null; // no canvas to measure: culling uses the window
+      return;
+    }
 
     this.pipeline = new ShaderPipeline(this.gl);
     this.pool = new TexturePool(this.gl, this.canvas, {
@@ -284,7 +287,8 @@ export class GlassLayer {
       const sh = item.inHandoff ? null : item.shadow;
       const rawEff = item.spring.effect;
       const eff = rawEff === undefined ? 1 : (rawEff < 0 ? 0 : rawEff > 1 ? 1 : rawEff);
-      const rawOp = item.handoffOpacity;
+      // Track fade (opacity in flight) times the settle dissolve
+      const rawOp = item.fade === undefined ? item.handoffOpacity : (item.handoffOpacity ?? 1) * item.fade.value;
       const opacity = rawOp === undefined ? 1 : (rawOp < 0 ? 0 : rawOp > 1 ? 1 : rawOp);
       const rawMix = item.spring.mix.value;
       const mixVal = rawMix < 0 ? 0 : rawMix > 1 ? 1 : rawMix;
