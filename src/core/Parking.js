@@ -101,6 +101,7 @@ export class Parking {
   constructor(canvas, { onLost } = {}) {
     this.canvas = canvas;
     this.onLost = onLost || null;
+    this._slotOwner = new WeakMap(); // placeholder -> parked element
     this.records = new Map(); // parked el -> record
     this._placeholders = new WeakMap(); // el -> reusable placeholder element
     // el -> Map(className -> { ok, reason }). One verdict per look, so an element
@@ -138,6 +139,17 @@ export class Parking {
 
   isParked(el) {
     return this.records.has(el);
+  }
+
+  /**
+   * The parked element a placeholder stands in for, else the node itself. A
+   * list built from DOM children mid-flight (button.firstChild, li.children)
+   * picks up the slot; parking that would pull the slot into the canvas and
+   * send the real element "home" into the canvas, where nothing draws it.
+   */
+  owner(node) {
+    const el = node && this._slotOwner.get(node);
+    return el && this.records.has(el) ? el : node;
   }
 
   /** Cheap pre-check, before any measuring: can this element be parked at all? */
@@ -387,6 +399,7 @@ export class Parking {
       ph.setAttribute("aria-hidden", "true");
       ph.inert = true;
       this._placeholders.set(job.el, ph);
+      this._slotOwner.set(ph, job.el);
     }
     const s = ph.style;
     s.cssText = "";

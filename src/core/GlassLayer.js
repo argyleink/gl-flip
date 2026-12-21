@@ -395,6 +395,14 @@ export class GlassLayer {
         gl.uniform1f(loc.uRadius, r.radius);
         st.radius = r.radius;
       }
+      if (loc.uCorners !== null) {
+        const k = r.corners;
+        const c0 = k ? k[0] : r.radius, c1 = k ? k[1] : r.radius, c2 = k ? k[2] : r.radius, c3 = k ? k[3] : r.radius;
+        if (st.c0 !== c0 || st.c1 !== c1 || st.c2 !== c2 || st.c3 !== c3) {
+          gl.uniform4f(loc.uCorners, c0, c1, c2, c3);
+          st.c0 = c0; st.c1 = c1; st.c2 = c2; st.c3 = c3;
+        }
+      }
       // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets
       if (loc.uParams !== null) gl.uniform4fv(loc.uParams, item.params || ZERO_PARAMS);
       if (st.effect !== eff) {

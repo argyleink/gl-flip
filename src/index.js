@@ -4,7 +4,7 @@
 
 import { GlassLayer } from "./core/GlassLayer.js";
 import { SpringRect, VelocityTracker, PHYSICS_PRESETS } from "./core/Physics.js";
-import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx } from "./core/ShaderPipeline.js";
+import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx, cornerRadii } from "./core/ShaderPipeline.js";
 import { DebugHUD } from "./core/DebugHUD.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
@@ -566,6 +566,7 @@ export class GlFlip {
       w,
       h,
       radius: Math.min(rawRadius, w * 0.5, h * 0.5),
+      corners: cornerRadii(cs, w, h),
       shadow: parseBoxShadow(cs.boxShadow),
       opaqueBg: Boolean(el.dataset.glGrad) || isOpaqueColor(cs.backgroundColor),
       isFixed: cs.position === "fixed" || this._hasFixedAncestor(el),
@@ -638,7 +639,10 @@ export class GlFlip {
    * element in its slot.
    */
   capture(elements, opts = {}) {
-    const list = (Array.isArray(elements) ? elements : [elements]).filter(Boolean);
+    let list = (Array.isArray(elements) ? elements : [elements]).filter(Boolean);
+    // Slots read back from the DOM mid-flight stand for their parked element
+    const parking = this.glass.parking;
+    if (parking?.count) list = [...new Set(list.map((el) => parking.owner(el)))];
     const snapshot = new Map();
     const pool = this.glass.isWebGL2 ? this.glass.pool : null;
     const wantPreSnapshot = Boolean(opts.contentChanged || opts.forceUpload);
@@ -667,7 +671,7 @@ export class GlFlip {
         // Keep current GPU texture safely copied into texFrom so retargeting never loses content
         if (pool && !interrupted.has(el)) pool.snapshotToFrom(el);
         snapshot.set(el, {
-          rect: { ...existing.spring.current },
+          rect: { ...existing.spring.current, corners: existing.spring.current.corners?.slice() ?? null },
           authoredRadius: existing.spring.radius?.value,
           content: interrupted.get(el) ?? (preserve && !existing.inTransition && !existing.driven
             ? measureContent(el, this._measureBox(el), getComputedStyle(el)) : null),
@@ -680,7 +684,7 @@ export class GlFlip {
         if (box.w === 0 || box.h === 0) continue;
         const cs = getComputedStyle(el);
         const rawR = radiusPx(cs.borderTopLeftRadius, box.w, box.h);
-        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5) };
+        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5), corners: cornerRadii(cs, box.w, box.h) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
         // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
         // Only snapshot here when contentChanged/forceUpload needs a pre-mutation capture.
@@ -1296,7 +1300,7 @@ export class GlFlip {
           s.y.target = measured.y;
           s.w.target = measured.w;
           s.h.target = measured.h;
-          s.radius.target = measured.radius;
+          s.setRadiusTarget(measured.radius, measured.corners);
           track.shadow = measured.shadow;
           track.opaqueBg = measured.opaqueBg;
           if (track.inHandoff) {
@@ -1410,7 +1414,7 @@ export class GlFlip {
         s.y.snap(s.y.target);
         s.w.snap(s.w.target);
         s.h.snap(s.h.target);
-        s.radius.snap(s.radius.target);
+        s.snapRadii();
         live = null;
         resting = true;
       }

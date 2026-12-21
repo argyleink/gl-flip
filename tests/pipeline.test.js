@@ -38,14 +38,14 @@ const declared = (entry) => Object.keys(entry.loc).filter((k) => k !== "aPos" &&
 test("internal programs declare only the uniforms they read", () => {
   const pipeline = new ShaderPipeline(fakeGl());
 
-  assert.deepEqual(declared(pipeline.getInternal("plain")), ["uOpacity", "uRadius", "uRect", "uResolution", "uTexTo"]);
+  assert.deepEqual(declared(pipeline.getInternal("plain")), ["uCorners", "uOpacity", "uRect", "uResolution", "uTexTo"]);
   assert.deepEqual(declared(pipeline.getInternal("preserveFrame")),
-    ["uOpacity", "uParams", "uRadius", "uRect", "uResolution", "uShadowColor", "uShadowGeom", "uShadowPad"]);
-  assert.deepEqual(declared(pipeline.getInternal("preserveChild")), ["uOpacity", "uParams", "uRadius", "uRect", "uResolution", "uTexTo"]);
+    ["uCorners", "uOpacity", "uParams", "uRect", "uResolution", "uShadowColor", "uShadowGeom", "uShadowPad"]);
+  assert.deepEqual(declared(pipeline.getInternal("preserveChild")), ["uCorners", "uOpacity", "uParams", "uRect", "uResolution", "uTexTo"]);
 
   // A preset program keeps the full interface, so custom snippets can read any of it
   const preset = declared(pipeline.getProgram("cloth", "liquidGlass"));
-  for (const name of ["uVel", "uMix", "uTime", "uEffect", "uMotionBlur", "uParams", "uTexFrom", "uTexTo", "uShadowPad", "uShadowGeom", "uShadowColor"]) {
+  for (const name of ["uRadius", "uCorners", "uVel", "uMix", "uTime", "uEffect", "uMotionBlur", "uParams", "uTexFrom", "uTexTo", "uShadowPad", "uShadowGeom", "uShadowColor"]) {
     assert.ok(preset.includes(name), `${name} is declared for presets`);
   }
 

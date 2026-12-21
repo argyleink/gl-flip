@@ -386,6 +386,12 @@ export class DrawableSurface {
         gl.uniform1f(loc.uRadius, s.radius.value);
         st.radius = s.radius.value;
       }
+      // The mask reads uCorners; a surface has one radius for all four
+      const r = s.radius.value;
+      if (loc.uCorners !== null && (st.c0 !== r || st.c1 !== r || st.c2 !== r || st.c3 !== r)) {
+        gl.uniform4f(loc.uCorners, r, r, r, r);
+        st.c0 = st.c1 = st.c2 = st.c3 = r;
+      }
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       this.stats.draws++;
 

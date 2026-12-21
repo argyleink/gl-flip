@@ -17,6 +17,16 @@ export function radiusPx(value, w, h) {
   return value.endsWith("%") ? n * Math.min(w, h) / 100 : n;
 }
 
+// Per-corner radii [tl, tr, br, bl] in CSS px, or null when all four corners
+// match (the single uRadius path covers those).
+export function cornerRadii(cs, w, h) {
+  const tl = cs.borderTopLeftRadius, tr = cs.borderTopRightRadius;
+  const br = cs.borderBottomRightRadius, bl = cs.borderBottomLeftRadius;
+  if (tl === tr && tl === br && tl === bl) return null;
+  const cap = Math.min(w, h) * 0.5; // as the single radius is clamped at capture
+  return [tl, tr, br, bl].map((v) => Math.min(radiusPx(v, w, h), cap));
+}
+
 const flat = `
   vec3 applyVertexEffect(vec2 aPos, vec2 local, vec2 size, vec2 vel, float mixVal, float time, float effect, out vec3 normal) {
     normal = vec3(0.0, 0.0, 1.0);
@@ -207,7 +217,9 @@ const sdRoundedBox = `
 const cardMask = `
         vec2 halfSize = uRect.zw * 0.5;
         vec2 localPx = (vUv - 0.5) * uRect.zw;
-        float r = min(uRadius, min(halfSize.x, halfSize.y));
+        // uCorners = tl, tr, br, bl; each pixel takes its own quadrant's corner
+        vec4 rc = min(uCorners, vec4(min(halfSize.x, halfSize.y)));
+        float r = localPx.x < 0.0 ? (localPx.y < 0.0 ? rc.x : rc.w) : (localPx.y < 0.0 ? rc.y : rc.z);
         float sdf = sdRoundedBox(localPx, halfSize, r);
 
         // Crisp physical-pixel anti-aliased analytical corner mask
@@ -253,7 +265,7 @@ const material = (uniforms, body) => `#version 300 es
       precision highp float;
       in vec2 vUv;
       uniform vec4 uRect;
-      uniform float uRadius;
+      uniform vec4 uCorners;
       uniform float uOpacity;
       ${uniforms}
       out vec4 fragColor;
@@ -483,6 +495,7 @@ export class ShaderPipeline {
       uniform float uMix;
       uniform float uTime;
       uniform float uRadius;
+      uniform vec4 uCorners;
       uniform float uMotionBlur;
       uniform vec4 uParams[2];
       uniform float uEffect;
@@ -610,6 +623,7 @@ export class ShaderPipeline {
       uMix: gl.getUniformLocation(entry.program, "uMix"),
       uTime: gl.getUniformLocation(entry.program, "uTime"),
       uRadius: gl.getUniformLocation(entry.program, "uRadius"),
+      uCorners: gl.getUniformLocation(entry.program, "uCorners"),
       uMotionBlur: gl.getUniformLocation(entry.program, "uMotionBlur"),
       uParams: gl.getUniformLocation(entry.program, "uParams"),
       uEffect: gl.getUniformLocation(entry.program, "uEffect"),
@@ -632,6 +646,7 @@ export class ShaderPipeline {
       vx: NaN, vy: NaN,
       mix: NaN,
       radius: NaN,
+      c0: NaN, c1: NaN, c2: NaN, c3: NaN,
       effect: NaN,
       opacity: NaN,
       shadow: null,
