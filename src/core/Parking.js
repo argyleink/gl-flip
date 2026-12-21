@@ -49,14 +49,18 @@ const FINGERPRINT_MAX_NODES = 24;
 
 // getComputedStyle resolves a unitless line-height to px. Pinning that px on a
 // parked root would hand children with their own font-size the root's line
-// height instead of their own ratio (a fingerprint reject, then a raster).
-function unitlessLineHeight(el, px) {
-  try {
-    const v = el.computedStyleMap?.().get("line-height");
-    if (v && v.unit === "number") return String(v.value);
-  } catch { /* no Typed OM */ }
-  return px;
+// height instead of their own ratio (a fingerprint reject, then a raster), and
+// a ratio and a length that resolve alike would look equal to body's.
+export function inheritedValue(el, cs, prop) {
+  if (prop === "line-height") {
+    try {
+      const v = el.computedStyleMap?.().get(prop);
+      if (v && v.unit === "number") return String(v.value);
+    } catch { /* no Typed OM */ }
+  }
+  return cs.getPropertyValue(prop);
 }
+
 // Distinct classNames remembered per element (oldest dropped first)
 const VERDICTS_PER_EL = 8;
 // Subpixel slack for the fingerprint compare. The canvas parks an element at a
@@ -272,7 +276,7 @@ export class Parking {
     // 1. Reads (layout is already clean: the caller just measured)
     // Cache body's inherited styles once per batch so we only copy properties that actually differ
     const bodyCs = getComputedStyle(document.body);
-    const bodyInherited = INHERITED.map((p) => bodyCs.getPropertyValue(p));
+    const bodyInherited = INHERITED.map((p) => inheritedValue(document.body, bodyCs, p));
     // Read now, while layout is clean: re-parked elements get pinned to their slot below
     const canvasBox = els.length ? this.canvas.getBoundingClientRect() : null;
 
@@ -293,8 +297,8 @@ export class Parking {
       const inherited = [];
       for (let i = 0; i < INHERITED.length; i++) {
         const p = INHERITED[i];
-        const val = cs.getPropertyValue(p);
-        if (val && val !== bodyInherited[i]) inherited.push([p, p === "line-height" ? unitlessLineHeight(el, val) : val]);
+        const val = inheritedValue(el, cs, p);
+        if (val && val !== bodyInherited[i]) inherited.push([p, val]);
       }
       const layout = outOfFlow ? null : [];
       if (layout) {
@@ -336,7 +340,6 @@ export class Parking {
     //    copy still compute the same styles?
     const tc = performance.now();
     let checked = 0;
-    const bounced = [];
     for (const job of jobs) {
       const rec = this.records.get(job.el);
       if (!rec) continue;
@@ -355,21 +358,11 @@ export class Parking {
         perLook = true;
         this._setVerdict(job.el, !reason, reason);
       }
-      if (!reason) continue;
-      // A slot that moved shifts its later siblings: free it before they are
-      // read. A look mismatch can't (the parked copy is out of flow), so its
-      // home waits until every read is done instead of forcing a layout each.
-      if (perLook) bounced.push([job.el, reason, perLook]);
-      else {
+      if (reason) {
         this.home(job.el);
         this._reject(job.el, reason, perLook);
         rejected.add(job.el);
       }
-    }
-    for (const [el, reason, perLook] of bounced) {
-      this.home(el);
-      this._reject(el, reason, perLook);
-      rejected.add(el);
     }
     if (checked) {
       this.stats.checks += checked;
