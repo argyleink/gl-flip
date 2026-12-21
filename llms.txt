@@ -22,7 +22,7 @@ Calling it again mid-flight retargets and keeps velocity.
 Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `gooDistance: 24`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
 
 - `transition(els, mutate, opts)`, or `capture(els, opts)` then `play(snapshot, opts)`
-- Per-call opts: `contentChanged` (cross-fade old to new), `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive` and the resize options below
+- Per-call opts: `contentChanged` (cross-fade old to new), `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive`, `scrollClip` (default true: a flight within one scroll container is clipped to it) and the resize options below
 - `attachMagnetic(el, { strength: 12 })` returns an unbind function
 - `makeDraggable(el, { handle, onDrop(el, { x, y, vx, vy }) })` returns an unbind function. `onDrop` is where you move the element in the DOM
 - `drive(el, body, opts)`, `release(el)`, `wake()`: custom physics body, see README

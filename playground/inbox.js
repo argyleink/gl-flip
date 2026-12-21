@@ -120,16 +120,22 @@ function togglePin(m) {
 
 function archive(m) {
   if (m.archived) return;
-  const next = order()[order().indexOf(m) + 1];
+  const live = order();
+  const at = live.indexOf(m);
+  const next = live[at + 1] ?? live[at - 1];
   commit(() => { m.archived = true; m.pinned = false; m.archivedAt = ++archiveSeq; }, { travel: [m] });
-  // Keep keyboard focus in the list: hand it to the next row's archive button
-  if (next && document.activeElement === document.body) next.el.querySelector(".ib-arch").focus({ preventScroll: true });
+  // Keep keyboard focus in the list: hand it to a neighbor's archive button,
+  // or to the chip when that was the last message
+  if (document.activeElement === document.body) (next ? next.el.querySelector(".ib-arch") : m.el).focus({ preventScroll: true });
   say(`Archived "${m.subject}"`);
 }
 
 function restore(m) {
   if (!m.archived) return;
+  const focused = document.activeElement === m.el;
   commit(() => { m.archived = false; }, { travel: [m] });
+  // The row itself is not focusable in the list: hand focus to its pin button
+  if (focused) m.el.querySelector(".ib-pin").focus({ preventScroll: true });
   say(`Restored "${m.subject}"`);
 }
 

@@ -79,7 +79,8 @@ export class Goo {
     return this.glass.draw(width, height, timeSec);
   }
 
-  add(x, y, w, h, radius, texture, distance) {
+  /** `clip` (optional) is the item's scroll container box, offset from the canvas by offX/offY. */
+  add(x, y, w, h, radius, texture, distance, clip = null, offX = 0, offY = 0) {
     if (!(distance > 0) || !Number.isFinite(distance)) return;
     const box = this.boxes[this.count] ??= {};
     this.count++;
@@ -90,6 +91,10 @@ export class Goo {
     box.r = Math.max(0, Math.min(radius, box.w, box.h));
     box.texture = texture;
     box.distance = distance;
+    box.x0 = clip ? clip.x - offX : -Infinity;
+    box.y0 = clip ? clip.y - offY : -Infinity;
+    box.x1 = clip ? clip.x - offX + clip.w : Infinity;
+    box.y1 = clip ? clip.y - offY + clip.h : Infinity;
   }
 
   draw(width, height) {
@@ -121,11 +126,12 @@ function drawPairs(pipeline, boxes, count, width, height) {
       const dy = Math.max(0, Math.abs(a.y - b.y) - a.h - b.h + radii);
       if (dx * dx + dy * dy >= (radii + pad) ** 2) continue;
       // The surface extends at most k/4 beyond the nearer edge. Clip the
-      // padded intersection to that envelope and to the viewport.
-      const x = Math.max(0, lowerBound(a.x - a.w, b.x - b.w, pad));
-      const y = Math.max(0, lowerBound(a.y - a.h, b.y - b.h, pad));
-      const w = Math.min(width, -lowerBound(-a.x - a.w, -b.x - b.w, pad)) - x;
-      const h = Math.min(height, -lowerBound(-a.y - a.h, -b.y - b.h, pad)) - y;
+      // padded intersection to that envelope, to the viewport and to any
+      // scroll container the pair flies in.
+      const x = Math.max(0, a.x0, b.x0, lowerBound(a.x - a.w, b.x - b.w, pad));
+      const y = Math.max(0, a.y0, b.y0, lowerBound(a.y - a.h, b.y - b.h, pad));
+      const w = Math.min(width, a.x1, b.x1, -lowerBound(-a.x - a.w, -b.x - b.w, pad)) - x;
+      const h = Math.min(height, a.y1, b.y1, -lowerBound(-a.y - a.h, -b.y - b.h, pad)) - y;
       if (w <= 0 || h <= 0) continue;
       if (!loc) {
         const prog = pipeline.getGooProgram();

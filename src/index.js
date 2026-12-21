@@ -144,9 +144,10 @@ export class GlFlip {
         if (this._homeIdle(() => true)) this._renderNow();
       } else if (e.target instanceof Element) {
         // A nested scroller moved: idle parked elements inside it would stay
-        // drawn where their slots were. Same as the document: go home.
-        const sc = e.target;
-        if (this._homeIdle((t) => t.scroller != null && (t.scroller === sc || sc.contains(t.scroller)))) this._renderNow();
+        // drawn where their slots were. Same as the document: go home. Asks the
+        // slot, so hovered and dropped elements count too, not only flights.
+        const records = this.glass.parking?.records;
+        if (records && this._homeIdle((t) => e.target.contains(records.get(t.el)?.ph ?? null))) this._renderNow();
       }
       if (this._hasMoving()) this._wake();
     };
@@ -605,22 +606,33 @@ export class GlFlip {
     return false;
   }
 
+  /** The next box out that can scroll or clip `el`: an absolute one skips to its containing block. */
+  _clipParent(el, cs) {
+    return cs.position === "absolute" ? el.offsetParent : el.parentElement;
+  }
+
   /**
-   * Nearest scroll container (overflow auto/scroll) around an element in the
-   * DOM, or null. `memo` shares the walk between siblings in one call.
+   * Nearest scroll container (overflow auto/scroll) that scrolls an element in
+   * the DOM, or null. `memo` shares the walk between relatives in one call.
    */
-  _scrollerOf(el, memo) {
-    const parent = el.parentElement;
+  _scrollerOf(el, cs, memo) {
+    if (cs.position === "fixed") return null;
+    const parent = this._clipParent(el, cs);
     if (!parent || parent === this.glass.canvas) return null;
-    if (memo?.has(parent)) return memo.get(parent);
     let found = null;
-    for (let cur = parent; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
-      const cs = getComputedStyle(cur);
-      if (SCROLLS.has(cs.overflowY) || SCROLLS.has(cs.overflowX)) { found = cur; break; }
+    let cur = parent;
+    const walked = [];
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (memo.has(cur)) { found = memo.get(cur); break; }
+      walked.push(cur);
+      const s = getComputedStyle(cur);
+      if (SCROLLS.has(s.overflowY) || SCROLLS.has(s.overflowX)) { found = cur; break; }
       // A fixed box is not scrolled or clipped by the containers around it
-      if (cs.position === "fixed") break;
+      if (s.position === "fixed") break;
+      cur = this._clipParent(cur, s);
     }
-    memo?.set(parent, found);
+    // Keyed by where a walk enters: the container itself answers for its children
+    for (const box of walked) memo.set(box, found);
     return found;
   }
 
@@ -630,42 +642,62 @@ export class GlFlip {
     return r.x >= c.x && r.y >= c.y && r.x + r.w <= c.x + c.w && r.y + r.h <= c.y + c.h ? 1 : 0.5;
   }
 
-  /** A scroll container's padding box (what it clips to), in viewport px. */
+  /**
+   * A scroll container's padding box (what it clips to), in viewport px. sx/sy
+   * are viewport px per layout px, not 1 under a scaled or zoomed ancestor.
+   */
   _clipRectOf(sc) {
     const r = sc.getBoundingClientRect();
-    return { x: r.left + sc.clientLeft, y: r.top + sc.clientTop, w: sc.clientWidth, h: sc.clientHeight };
+    // offsetWidth is rounded: under 1px apart is a fractional size, not a scale
+    const sx = Math.abs(r.width - sc.offsetWidth) < 1 ? 1 : r.width / sc.offsetWidth;
+    const sy = Math.abs(r.height - sc.offsetHeight) < 1 ? 1 : r.height / sc.offsetHeight;
+    return {
+      x: r.left + sc.clientLeft * sx, y: r.top + sc.clientTop * sy,
+      w: sc.clientWidth * sx, h: sc.clientHeight * sy, sx, sy,
+    };
+  }
+
+  /**
+   * The scroll container an in-flight element can be clipped to if it is
+   * retargeted now. One flying in from outside (or dropped by a drag) is not
+   * inside it yet: clipping it would make it vanish mid-air.
+   */
+  _clippedIn(track, memo) {
+    // Hover tracks never looked theirs up; they sit in their slot
+    if (track.scroller === undefined) return this._scrollerOf(track.el, getComputedStyle(track.el), memo);
+    if (!track.scroller || track.clipRect) return track.scroller;
+    return this._clipCover(track.spring.current, this._clipRectOf(track.scroller)) === 1 ? track.scroller : null;
   }
 
   /**
    * A track whose element lives in a scroll container rides that container's
    * scroll (like a transform inside it would) and, when it started in the
    * same container, is clipped to it. Runs only when layout or scroll changed.
+   * Returns true when the container scrolled.
    */
   _followScroller(track, clips) {
     if (track.dragging) {
       // A dragged element is held by the pointer, not by its old list
       track.scroller = null;
       track.clipRect = null;
-      return;
+      return false;
     }
     const sc = track.scroller;
     if (!sc.isConnected) {
       track.scroller = null;
       track.clipRect = null;
-      return;
+      return false;
     }
+    let c = clips.get(sc);
+    if (!c) clips.set(sc, (c = this._clipRectOf(sc)));
+    if (track.clipRect) track.clipRect = c;
     const dl = sc.scrollLeft - track.scrollL;
     const dt = sc.scrollTop - track.scrollT;
-    if (dl !== 0 || dt !== 0) {
-      track.spring.shiftPosition(-dl, -dt);
-      track.scrollL += dl;
-      track.scrollT += dt;
-    }
-    if (track.clipRect) {
-      let c = clips.get(sc);
-      if (!c) clips.set(sc, (c = this._clipRectOf(sc)));
-      track.clipRect = c;
-    }
+    if (dl === 0 && dt === 0) return false;
+    track.spring.shiftPosition(-dl * c.sx, -dt * c.sy);
+    track.scrollL += dl;
+    track.scrollT += dt;
+    return true;
   }
 
   _isOnScreen(rect, margin = 48) {
@@ -760,7 +792,7 @@ export class GlFlip {
             ? measureContent(el, this._measureBox(el), getComputedStyle(el)) : null),
           interrupted: true,
           fromReady: Boolean(pool && !interrupted.has(el) && pool.hasTexture(el)),
-          scroller: existing.scroller ?? null,
+          scroller: this._clippedIn(existing, scrollers),
         });
       } else {
         // Light capture read: skip parseBoxShadow/isOpaqueColor/ancestor walk for unmoved siblings
@@ -785,7 +817,7 @@ export class GlFlip {
         }
         const authoredRadius = uniformRadius(cs) ? rawR : undefined;
         const content = preserve && cs.opacity === "1" ? measureContent(el, box, cs) : null;
-        const scroller = this._scrollerOf(el, scrollers);
+        const scroller = this._scrollerOf(el, cs, scrollers);
         snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache, authoredRadius, content, scroller });
       }
     }
@@ -869,7 +901,7 @@ export class GlFlip {
       }
       // Flights inside one scroll container stay inside it: clipped to its
       // padding box and carried by its scroll. Leaving or entering one flies free.
-      const scroller = targetRect.isFixed ? null : this._scrollerOf(el, scrollers);
+      const scroller = this._scrollerOf(el, cs, scrollers);
       let clipRect = null;
       if (scroller && info.scroller === scroller && opts.scrollClip !== false) {
         clipRect = clips.get(scroller);
@@ -1141,6 +1173,7 @@ export class GlFlip {
           inHandoff: false,
           handoffOpacity: 1,
           keepAlive: false,
+          scroller: null, // held by the pointer, not by its list
         };
         this.active.set(el, track);
         this._parkOrRaster(track);
@@ -1388,7 +1421,7 @@ export class GlFlip {
     const clips = this._clipMemo;
     clips.clear();
 
-    const reconcileLive = (track, el, live) => {
+    const reconcileLive = (track, el, live, rode = scrolled) => {
       const s = track.spring;
       const dx = live.x - s.x.target;
       const dy = live.y - s.y.target;
@@ -1424,8 +1457,8 @@ export class GlFlip {
         return true;
       }
       if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
-        if (scrolled) {
-          // Keep locked to scrolling page even across subpixel/rubber-band rounding
+        if (rode) {
+          // Keep locked to scrolling page (or list) even across subpixel/rubber-band rounding
           s.shiftPosition(dx, dy);
         } else {
           // Smoothly retarget to updated layout / iOS dynamic toolbar position
@@ -1448,7 +1481,7 @@ export class GlFlip {
       if (scrolled && !track.dragging && !track.isFixed) {
         track.spring.shiftPosition(-scrollDx, -scrollDy);
       }
-      if (needLiveCheck && track.scroller) this._followScroller(track, clips);
+      const rode = (needLiveCheck && track.scroller && this._followScroller(track, clips)) || scrolled;
 
       // Custom-driven bodies (drive()) own their geometry: no live reconcile or handoff
       if (track.driven) {
@@ -1470,7 +1503,7 @@ export class GlFlip {
           toFinish.push(track);
           continue;
         }
-        if (live) reconcileLive(track, el, live);
+        if (live) reconcileLive(track, el, live, rode);
       }
 
       // Settle dissolve: the live DOM is already visible underneath; fade the

@@ -132,7 +132,7 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `setDebug(bool)`, `setReducedMotionOverride(bool)` | HUD; force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
 
-Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive` and the resize options below. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
+Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`, `scrollClip` and the resize options below. Elements that start and land in the same scroll container are clipped to it in flight and ride its scroll; `scrollClip: false` lets them fly over its edges. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
 
 For vertex effects choose `cloth`, `jelly`, `goo`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand` or `none`. For fragment effects choose `liquidGlass`, `glassSheen`, `dissolve`, `refraction`, `holo`, `ripple`, `glitch` or `none`.
 
@@ -304,7 +304,7 @@ For `transition`, `attachMagnetic` and `makeDraggable`, GlFlip picks the best ti
 - **Reused, not redone:** the GL context, shaders, mesh, textures, placeholder and measured geometry. The fidelity verdict is cached per element and class name. A texture is re-uploaded only when the snapshot changed (the canvas `paint` event lists changed elements, plus a MutationObserver/ResizeObserver mark). A warm re-upload of 12 cards costs about 0.5 ms in total.
 - **The element goes home only for a measured reason:**
   - A promoted resize settled, or a flat snapshot stayed settled for `parkIdleMs`.
-  - The page scrolls or resizes. A parked element is fixed in the canvas, so it would need a redraw every scroll frame.
+  - The page or a scroll container around it scrolls, or the page resizes. A parked element is fixed in the canvas, so it would need a redraw every scroll frame.
   - The author mutates it, or the pointer or focus lands on page content it covers.
   - The WebGL context is lost.
   - A new `capture()` needs its real layout.
