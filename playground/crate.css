@@ -8,6 +8,13 @@
   border-radius: var(--radius);
   background: var(--surface-alt);
   padding: 20px;
+  /* Records pinned where they left must not widen or lengthen the page */
+  overflow: clip;
+}
+
+/* Without WebGL the cards themselves fly, from outside the shrunken stage */
+.cr-stage.is-css {
+  overflow: clip visible;
 }
 
 .cr-controls {

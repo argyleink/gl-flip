@@ -55,7 +55,10 @@ export class GlassLayer {
     });
 
     this.isWebGL2 = Boolean(this.gl);
-    if (!this.isWebGL2) return;
+    if (!this.isWebGL2) {
+      this._cssRect = null; // no canvas to measure: culling uses the window
+      return;
+    }
 
     this.pipeline = new ShaderPipeline(this.gl);
     this.pool = new TexturePool(this.gl, this.canvas, {

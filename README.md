@@ -52,6 +52,7 @@ Open `http://localhost:8080/playground/` to explore the demos. The toolbar switc
 | 16 | Word Rack | type to spell: one element per letter tile travels rack ⇄ word row, every keystroke (letters, Backspace, Shuffle) retargets tiles still in the air; a found word is filed as a chip that grows out of the word row's rect; keyboard first, works in both tiers |
 | 17 | [iOS 27 Liquid Glass Select](./playground/#select-demo) | customizable `<select>` (`appearance: base-select`, Nice Select foundation) with unified WebGL2 Liquid Glass Goo morphing, calibrated iOS 27 open/close springs, aligned and pull-down placement, light/dark toggle, concentric sticky optgroup legends, and RTL support |
 | 18 | [Home Screen](./playground/#demo-home-screen) | one element per app icon across three places (home grid, a folder’s 3×3 preview, the open folder): drag to reorder with live neighbours, drop on an icon to make a folder or on a folder to file it, the folder’s backdrop and name morph tile ⇄ panel, drag an app out to put it back (a one-app folder dissolves); every tap, drop or Reset retargets what is in the air; keyboard: arrows, G to group, Delete to take out |
+| 22 | [Crate Digging](./playground/#demo-crate-digging) | filter with presence: records that stop matching fade out where they stand while the rest close ranks, and fade back in on the way to their new slot; opacity flies with the move and turns around mid-flight |
 
 To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo also works without it.
 
@@ -133,6 +134,10 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `dispose()` | Homes every element and removes listeners. |
 
 Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive` and the resize options below. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
+
+An element's own opacity flies with its move: change it in `mutate()` (class or inline) and it fades from what was on screen to the new value, also when interrupted. Don't put a CSS `transition` on `opacity` for the same element, or the flight reads the transition's start value as its end. An element that ends below full opacity is drawn by the raster tier.
+
+If the mutation shortens the page and the browser clamps the window scroll, first positions move with the page. A scroll you make yourself in `mutate()` is left alone: elements fly from where they were on screen.
 
 For vertex effects choose `cloth`, `jelly`, `goo`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand` or `none`. For fragment effects choose `liquidGlass`, `glassSheen`, `dissolve`, `refraction`, `holo`, `ripple`, `glitch` or `none`.
 

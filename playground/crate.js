@@ -26,6 +26,7 @@ const grid = document.getElementById("cr-grid");
 const search = document.getElementById("cr-search");
 const status = document.getElementById("cr-status");
 const undoBtn = document.getElementById("cr-undo");
+document.querySelector(".cr-stage").classList.toggle("is-css", !flip.glass.isWebGL2);
 const chips = [...document.querySelectorAll("[data-cr-genre]")];
 
 let genre = "All";
@@ -92,6 +93,8 @@ function render() {
   });
   const shown = cards.filter(matches).length;
   status.textContent = `${shown} of ${cards.length} records` + (pulled.length ? `, ${pulled.length} pulled` : "");
+  // A disabled button drops focus: hand it to the search box first
+  if (!pulled.length && document.activeElement === undoBtn) search.focus({ preventScroll: true });
   undoBtn.disabled = pulled.length === 0;
 }
 
