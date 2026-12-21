@@ -153,3 +153,21 @@ test("per-corner radii spring from one shape to the other and rest with the box"
   // A uniform flight never grows corner springs
   assert.equal(new SpringRect(start).corners, null);
 });
+
+test("a pill and an unequal shape morph through every radius between them", () => {
+  const box = { x: 0, y: 0, w: 100, h: 36 };
+  // An interrupted pill still carries its raw CSS radius (999px)
+  const pill = new SpringRect({ ...box, radius: 18 }, PHYSICS_PRESETS.fluid);
+  pill.radius.snap(999);
+  pill.retarget({ ...box, x: 200, radius: 18, corners: [18, 5, 18, 18] });
+  for (let i = 0; i < 90; i++) {
+    pill.step(1 / 60);
+    const [tl, tr] = pill.current.corners;
+    assert.ok(tl > 17.5, `top-left stays round: ${tl}`);
+    assert.ok(tr > 3, `top-right never goes square: ${tr}`);
+  }
+  const joined = new SpringRect({ ...box, radius: 18, corners: [18, 5, 18, 18] }, PHYSICS_PRESETS.fluid);
+  joined.retarget({ ...box, x: 200, radius: 999, corners: null });
+  joined.step(1 / 60);
+  assert.ok(joined.current.corners[1] < 8, `no snap to a pill: ${joined.current.corners[1]}`);
+});

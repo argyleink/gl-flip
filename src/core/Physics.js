@@ -241,7 +241,8 @@ export class SpringRect {
 
   _setCorners(target, snap = false) {
     if (!this.corners) {
-      const r = this.radius.value;
+      // From the radius as drawn: a pill's raw 999px would overshoot to 0
+      const r = this.current.radius;
       this.corners = [0, 1, 2, 3].map((i) => new Spring(snap ? target[i] : r, this._cornerCfg));
       this._cur.corners = [0, 0, 0, 0];
     }
@@ -259,7 +260,11 @@ export class SpringRect {
     if (radius !== undefined) this.radius.retarget(radius);
     if (corners === undefined) return;
     if (corners) this._setCorners(corners);
-    else if (this.corners) this._setCorners([0, 1, 2, 3].map(() => this.radius.target));
+    else if (this.corners) {
+      // Same for the way back: springing to a raw 999px would snap to a pill
+      const r = Math.min(this.radius.target, this.w.target * 0.5, this.h.target * 0.5);
+      this._setCorners([r, r, r, r]);
+    }
   }
 
   snapRadii() {

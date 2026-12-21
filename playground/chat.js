@@ -56,6 +56,8 @@ function chip() {
   b.type = "button";
   b.className = "qr-chip";
   b.dataset.i = i;
+  // Its text leaves for the canvas mid-flight; the button keeps its name
+  b.setAttribute("aria-label", REPLIES[i]);
   const bub = bubble("chip", REPLIES[i]);
   b.append(bub);
   b.addEventListener("click", () => send(b, bub));

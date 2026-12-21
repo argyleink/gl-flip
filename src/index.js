@@ -1188,6 +1188,7 @@ export class GlFlip {
 
   /** Return a driven (or any active) element to plain DOM rendering. */
   release(el) {
+    el = this.glass.parking?.owner(el) ?? el; // a slot read back from the DOM
     const track = this.active.get(el);
     if (!track) return;
     this._finishTrack(track);
@@ -1197,6 +1198,7 @@ export class GlFlip {
 
   /** Release an element and drop its cached textures before permanent removal. */
   forget(el) {
+    el = this.glass.parking?.owner(el) ?? el;
     this.release(el);
     this.glass.pool?.unregister(el);
   }
