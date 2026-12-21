@@ -76,6 +76,8 @@ function sameFingerprintValue(a, b) {
   return true;
 }
 
+// Atomic inline boxes: an empty inline-block slot does not share their baseline
+const INLINE_BOX = /^inline-(block|flex|grid)$/;
 const LAYOUT_SKIP_VALS = new Set(["", "0px", "auto", "none", "normal", "baseline", "0"]);
 
 const UNCLONABLE = /^(video|audio|iframe|canvas|object|embed|frame|frameset|portal|dialog)$/;
@@ -306,7 +308,31 @@ export class Parking {
         inherited,
         layout,
         before: verify ? this._fingerprint(el) : null,
+        // An inline-level box on the baseline sits by its content's baseline,
+        // but an empty slot's baseline is its bottom edge, so the slot would
+        // shift the line (and be rejected). Measured below, then the slot is
+        // lowered by the box's depth under the baseline.
+        descent: !outOfFlow && INLINE_BOX.test(display) && cs.verticalAlign === "baseline" ? 0 : null,
+        marginBottom: parseFloat(cs.marginBottom) || 0,
       });
+    }
+
+    // 1b. Baselines, only if an inline box needs one: a 0x0 inline-block
+    //     probe sits with its bottom edge on the line's baseline (one layout).
+    const inline = jobs.filter((j) => j.descent !== null && !j.transformed);
+    if (inline.length) {
+      const probes = inline.map((j) => {
+        const probe = document.createElement("glflip-slot");
+        probe.style.cssText = "display:inline-block!important;width:0!important;height:0!important;" +
+          "margin:0!important;padding:0!important;border:0!important;vertical-align:baseline!important";
+        j.el.parentNode.insertBefore(probe, j.el);
+        return probe;
+      });
+      for (let i = 0; i < inline.length; i++) {
+        const j = inline[i];
+        j.descent = j.rect.bottom + j.marginBottom - probes[i].getBoundingClientRect().top;
+      }
+      for (const probe of probes) probe.remove();
     }
 
     // 2. Writes
@@ -407,6 +433,7 @@ export class Parking {
     s.setProperty("border", "0", "important");
     s.setProperty("pointer-events", "none", "important");
     if (job.layout) for (const [p, v] of job.layout) s.setProperty(p, v, "important");
+    if (job.descent) s.setProperty("vertical-align", `${-job.descent}px`, "important");
     if (job.position === "relative" || job.position === "sticky") {
       s.setProperty("position", "relative", "important");
     }
