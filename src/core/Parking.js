@@ -46,6 +46,21 @@ const FINGERPRINT = [
   "opacity", "text-transform", "gap", "flex-direction", "grid-template-columns",
 ];
 const FINGERPRINT_MAX_NODES = 24;
+
+// getComputedStyle resolves a unitless line-height to px. Pinning that px on a
+// parked root would hand children with their own font-size the root's line
+// height instead of their own ratio (a fingerprint reject, then a raster), and
+// a ratio and a length that resolve alike would look equal to body's.
+export function inheritedValue(el, cs, prop) {
+  if (prop === "line-height") {
+    try {
+      const v = el.computedStyleMap?.().get(prop);
+      if (v && v.unit === "number") return String(v.value);
+    } catch { /* no Typed OM */ }
+  }
+  return cs.getPropertyValue(prop);
+}
+
 // Distinct classNames remembered per element (oldest dropped first)
 const VERDICTS_PER_EL = 8;
 // Subpixel slack for the fingerprint compare. The canvas parks an element at a
@@ -261,7 +276,7 @@ export class Parking {
     // 1. Reads (layout is already clean: the caller just measured)
     // Cache body's inherited styles once per batch so we only copy properties that actually differ
     const bodyCs = getComputedStyle(document.body);
-    const bodyInherited = INHERITED.map((p) => bodyCs.getPropertyValue(p));
+    const bodyInherited = INHERITED.map((p) => inheritedValue(document.body, bodyCs, p));
     // Read now, while layout is clean: re-parked elements get pinned to their slot below
     const canvasBox = els.length ? this.canvas.getBoundingClientRect() : null;
 
@@ -282,7 +297,7 @@ export class Parking {
       const inherited = [];
       for (let i = 0; i < INHERITED.length; i++) {
         const p = INHERITED[i];
-        const val = cs.getPropertyValue(p);
+        const val = inheritedValue(el, cs, p);
         if (val && val !== bodyInherited[i]) inherited.push([p, val]);
       }
       const layout = outOfFlow ? null : [];
