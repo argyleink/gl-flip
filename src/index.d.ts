@@ -86,6 +86,12 @@ export interface TransitionOptions extends Effects, ResizeOptions, Partial<Veloc
   forceUpload?: boolean;
   zIndex?: number;
   keepAlive?: boolean;
+  /**
+   * Elements that start and land inside the same scroll container (overflow
+   * auto/scroll) are clipped to its padding box in flight, like the DOM would.
+   * Set false to let them fly over its edges. Default true.
+   */
+  scrollClip?: boolean;
 }
 
 export interface DragOptions<T extends HTMLElement = HTMLElement> extends Effects {

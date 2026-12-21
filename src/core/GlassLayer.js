@@ -17,6 +17,8 @@ const HIT_SLACK = 0.5;
 // and above HIT_FAST px/s (any edge) it sits at the landing spot (see _syncHit)
 const HIT_TRAIL = 2;
 const HIT_FAST = 480;
+// Where the hit box of a fully clipped element waits, off any screen
+const HIT_AWAY = -1e5;
 const _hitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
 
 export class GlassLayer {
@@ -267,6 +269,9 @@ export class GlassLayer {
     let lastTex0 = null;
     let lastTex1 = null;
     let draws = 0;
+    // Tracks inside a scroll container carry its padding box as clipRect
+    let lastClip = null;
+    const bufH = gl.drawingBufferHeight;
 
     for (let i = 0; i < count; i++) {
       const item = items[i];
@@ -281,6 +286,20 @@ export class GlassLayer {
           item.texEntry.texTo.texture, reach, item.glassGoo
         );
         continue;
+      }
+      const clip = item.clipRect || null;
+      if (clip !== lastClip) {
+        if (clip) {
+          if (!lastClip) gl.enable(gl.SCISSOR_TEST);
+          const x0 = Math.max(0, Math.floor((clip.x - offX) * dpr));
+          const y0 = Math.max(0, Math.floor((clip.y - offY) * dpr));
+          const x1 = Math.max(x0, Math.ceil((clip.x + clip.w - offX) * dpr));
+          const y1 = Math.max(y0, Math.ceil((clip.y + clip.h - offY) * dpr));
+          gl.scissor(x0, bufH - y1, x1 - x0, y1 - y0);
+        } else {
+          gl.disable(gl.SCISSOR_TEST);
+        }
+        lastClip = clip;
       }
       const r = item.spring.current;
       const v = item.spring.velocity;
@@ -383,7 +402,7 @@ export class GlassLayer {
       }
 
       if (goo && gooDistance !== null) {
-        this.pipeline.goo.add(rx, ry, rw, rh, r.radius, texTo, eff * (item.gooDistance ?? gooDistance));
+        this.pipeline.goo.add(rx, ry, rw, rh, r.radius, texTo, eff * (item.gooDistance ?? gooDistance), clip, offX, offY);
       }
       gl.uniform4f(loc.uRect, rx, ry, rw, rh);
       if (loc.uVel !== null && (st.vx !== v.vx || st.vy !== v.vy)) {
@@ -429,6 +448,7 @@ export class GlassLayer {
       if (item.promotion) item.promotion.syncGeometry();
       else if (item.parked && this.parking) this._syncHit(item, rx, ry, rw, rh);
     }
+    if (lastClip) gl.disable(gl.SCISSOR_TEST);
     if (this.pipeline.goo.count) draws += this.pipeline.goo.draw(resW, resH);
     if (this.pipeline.goo.glassCount) draws += this.pipeline.goo.drawGlass(resW, resH, nowSec);
     return draws;
@@ -475,6 +495,24 @@ export class GlassLayer {
       y = s.y.target + s.magY.target - this._cssRect.top;
       w = s.w.target;
       h = s.h.target;
+    }
+    const c = item.clipRect;
+    if (c) {
+      // Pixels its scroll container cuts off must not catch clicks either: fit
+      // the box to the visible part, or move it away when there is none
+      const cx = c.x - this._cssRect.left;
+      const cy = c.y - this._cssRect.top;
+      const x1 = Math.min(x + w, cx + c.w);
+      const y1 = Math.min(y + h, cy + c.h);
+      x = Math.max(x, cx);
+      y = Math.max(y, cy);
+      if (x1 > x && y1 > y) {
+        w = x1 - x;
+        h = y1 - y;
+      } else {
+        x = y = HIT_AWAY;
+        w = h = 1;
+      }
     }
     this._syncGeometryXYWH(item.el, x, y, w, h, still ? HIT_SLACK : HIT_TRAIL);
   }
