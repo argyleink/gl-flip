@@ -56,6 +56,7 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 - `attachMagnetic` and `makeDraggable` do nothing without WebGL2, so provide another way to do any essential action (keyboard included: the library adds no keyboard dragging).
 - `prefers-reduced-motion` is handled for transitions and `DrawableSurface`, not for `drive()` bodies.
 - The glass canvas is `position: fixed; z-index: 900; pointer-events: none`.
+- Turned elements (`rotate`, a rotating `transform`, or a turned ancestor) fly at their real angle. Mirrors, shears and 3D turns are drawn flat, as is a flight that starts from a box whose bounds match its unturned size (a square at 90 degrees, anything at 180). The CSS fallback does not animate the turn, and turned cards always use a single layer.
 
 ## Docs
 
@@ -71,6 +72,7 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 - [src/core/DrawableSurface.js](./src/core/DrawableSurface.js): live surfaces, feature detection
 - [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets, shader uniforms and the layer's internal programs
 - [src/core/Physics.js](./src/core/Physics.js): springs and presets
+- [src/core/Rotation.js](./src/core/Rotation.js): unrotated boxes and angles of turned elements
 - [src/core/TexturePool.js](./src/core/TexturePool.js): rasterizer and texture cache
 - [src/core/GlassLayer.js](./src/core/GlassLayer.js): shared canvas
 - [src/core/TtfParser.js](./src/core/TtfParser.js): lazy TrueType parser with `GPOS` kerning and variable-font tables

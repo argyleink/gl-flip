@@ -41,6 +41,8 @@ function textRun(el, box, range) {
 // capture() doesn't know which siblings will resize. Reject cheap cases first
 // and defer per-child style checks until play() confirms an actual resize.
 export function measureContent(el, box, cs) {
+  // Child rects are viewport bounds: they say nothing useful inside a turned box
+  if (box.angle) return null;
   if (el.shadowRoot || el.childElementCount > MAX_LAYERS || !uniformRadius(cs)) return null;
   if (!el.childElementCount && !el.matches("div,article,section,aside,span")) return null;
   const fill = SOLID.exec(cs.backgroundColor);

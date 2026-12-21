@@ -56,6 +56,8 @@ export interface GlFlipOptions extends Effects, ResizeOptions {
 interface Point { x: number; y: number }
 interface Size { w: number; h: number }
 interface Rect extends Point, Size {}
+/** `angle`: degrees clockwise about the centre of the box, whose x/y/w/h are measured before the turn. */
+interface TurnedRect extends Rect { angle?: number }
 interface Velocity { vx: number; vy: number }
 
 export class VelocityTracker {
@@ -68,7 +70,7 @@ export class VelocityTracker {
 
 type Elements = HTMLElement | readonly HTMLElement[];
 export type Snapshot = Map<HTMLElement, {
-  rect: Rect & { radius: number; corners?: number[] | null };
+  rect: TurnedRect & { radius: number; corners?: number[] | null };
   interrupted: boolean;
   fromReady: boolean;
   hadValidCache?: boolean;
@@ -100,7 +102,7 @@ export interface DragOptions<T extends HTMLElement = HTMLElement> extends Effect
 }
 
 export interface DrivenBody {
-  readonly current: Rect & { radius: number; corners?: number[] | null };
+  readonly current: TurnedRect & { radius: number; corners?: number[] | null };
   readonly velocity: Velocity;
   readonly mix: { value: number };
   readonly effect?: number;
@@ -195,9 +197,9 @@ export class Parking {
   canTry(el: HTMLElement): boolean;
   /** Returns the elements that were not parked. */
   parkMany(elements: readonly HTMLElement[]): Set<HTMLElement>;
-  slotRect(el: HTMLElement): Rect | null;
+  slotRect(el: HTMLElement): TurnedRect | null;
   parkedSize(el: HTMLElement): Size | null;
-  ghost(el: HTMLElement, rect: Rect): boolean;
+  ghost(el: HTMLElement, rect: TurnedRect): boolean;
   alignGhosts(): void;
   hasGhost(el: HTMLElement): boolean;
   dropGhost(el: HTMLElement): void;

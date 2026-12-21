@@ -9,6 +9,8 @@
  * - Pointer velocity tracking for flick/throw gestures
  */
 
+import { nearestTurn } from "./Rotation.js";
+
 export const PHYSICS_PRESETS = {
   snappy:    { stiffness: 290, damping: 26, mass: 1.0, timeScale: 1.0 },
   fluid:     { stiffness: 155, damping: 17, mass: 1.0, timeScale: 1.0 },
@@ -281,7 +283,7 @@ export class SpringRect {
     this.w.retarget(rect.w);
     this.h.retarget(rect.h);
     this.setRadiusTarget(rect.radius, rect.corners);
-    if (rect.angle !== undefined) this.angle.retarget(rect.angle);
+    if (rect.angle !== undefined) this.angle.retarget(nearestTurn(rect.angle, this.angle.value));
   }
 
   shiftPosition(dx, dy) {

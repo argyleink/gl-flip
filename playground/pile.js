@@ -79,27 +79,23 @@ function move(mutate, say) {
 function toggleOpen(p) {
   const closing = open === p;
   move(() => { open = closing ? null : p; }, closing ? `${p.title} back to the ${tidy ? "grid" : "pile"}` : `${p.title} in the lightbox`);
-  if (!closing) p.el.focus({ preventScroll: true });
+  // Re-appending the print dropped its focus, whichever way it went
+  p.el.focus({ preventScroll: true });
 }
 
-stage.addEventListener("click", (e) => {
-  const el = e.target.closest?.(".pp-print");
-  const p = el && byEl.get(el);
+// One listener on the document: a parked print sits in the glass canvas, outside
+// the stage. A second one on the stage would toggle twice, because the click that
+// opens a print parks it and then keeps bubbling.
+document.addEventListener("click", (e) => {
+  const p = byEl.get(e.target.closest?.(".pp-print"));
   if (p) toggleOpen(p);
   else if (open && e.target === light) toggleOpen(open);
-});
-// A parked print sits in the glass canvas, outside the stage: catch its clicks too
-document.addEventListener("click", (e) => {
-  const el = e.target.closest?.(".pp-print");
-  if (el && !stage.contains(el) && byEl.has(el)) toggleOpen(byEl.get(el));
 });
 // On the document: a focused print may be parked in the glass canvas mid-flight
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && open && (stage.contains(e.target) || byEl.has(e.target))) {
     e.preventDefault();
-    const p = open;
-    toggleOpen(p);
-    p.el.focus({ preventScroll: true });
+    toggleOpen(open);
   }
 });
 

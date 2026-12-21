@@ -8,6 +8,7 @@
  */
 
 import { cornerRadii } from "./ShaderPipeline.js";
+import { TurnedFrame, unrotatedBox } from "./Rotation.js";
 
 const FO_HTML_PROPS = [
   "display", "position", "top", "right", "bottom", "left",
@@ -233,10 +234,10 @@ export class TexturePool {
       for (const item of items) {
         const entry = this.entries.get(item.target);
         if (!entry) continue;
-        const rect = item.target.getBoundingClientRect();
+        const box = unrotatedBox(item.target);
         if (
-          Math.abs(rect.width - entry.lastCssW) > 0.5 ||
-          Math.abs(rect.height - entry.lastCssH) > 0.5
+          Math.abs(box.w - entry.lastCssW) > 0.5 ||
+          Math.abs(box.h - entry.lastCssH) > 0.5
         ) {
           this.markDirty(item.target);
         }
@@ -561,12 +562,12 @@ export class TexturePool {
 
   _runForeignObjectUpgrade(el, entry, version) {
     if (this.gl.isContextLost()) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return;
+    const box = unrotatedBox(el);
+    if (box.w < 1 || box.h < 1) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const cssW = rect.width;
-    const cssH = rect.height;
+    const cssW = box.w;
+    const cssH = box.h;
     const targetW = Math.max(1, Math.round(cssW * dpr));
     const targetH = Math.max(1, Math.round(cssH * dpr));
 
@@ -775,8 +776,16 @@ export class TexturePool {
    */
   _rasterizeDomCard(el, dpr = Math.min(window.devicePixelRatio || 1, 2)) {
     const rect = el.getBoundingClientRect();
-    const cssW = Math.max(1, rect.width);
-    const cssH = Math.max(1, rect.height);
+    const box = unrotatedBox(el, rect);
+    // Drawn upright (the layer turns the quad), so child bounds have to be too
+    const frame = box.angle ? new TurnedFrame(rect, box) : null;
+    const origin = frame ? { left: 0, top: 0 } : rect;
+    const boundsOf = (node) => {
+      const r = node.getBoundingClientRect();
+      return (frame && r.width && r.height && frame.element(node, r)) || (frame ? frame.around(r, r.width, r.height) : r);
+    };
+    const cssW = Math.max(1, box.w);
+    const cssH = Math.max(1, box.h);
     const targetW = Math.max(1, Math.round(cssW * dpr));
     const targetH = Math.max(1, Math.round(cssH * dpr));
 
@@ -897,8 +906,9 @@ export class TexturePool {
         fm = { ascent, lineBoxH: ascent + descent };
         fontMetricsCache.set(fontKey, fm);
       }
-      const baselineY = tr.top - rect.top + (tr.height - fm.lineBoxH) * 0.5 + fm.ascent;
-      ctx.fillText(transformed, tr.left - rect.left, baselineY);
+      if (frame) tr = frame.line(tr, fm.lineBoxH * box.w / Math.max(1, el.offsetWidth));
+      const baselineY = tr.top - origin.top + (tr.height - fm.lineBoxH) * 0.5 + fm.ascent;
+      ctx.fillText(transformed, tr.left - origin.left, baselineY);
     };
 
     const hasLetterSpacing = "letterSpacing" in ctx;
@@ -973,18 +983,18 @@ export class TexturePool {
           const prevAlpha = ctx.globalAlpha;
           const sOp = parseFloat(sStyle.opacity);
           if (Number.isFinite(sOp) && sOp < 1) ctx.globalAlpha = prevAlpha * sOp;
-          this._drawInlineSvgHint(ctx, child, rect);
+          this._drawInlineSvgHint(ctx, child, boundsOf(child), origin);
           ctx.globalAlpha = prevAlpha;
           continue;
         }
 
         const cStyle = getComputedStyle(child);
         if (cStyle.display === "none") continue;
-        const cRect = child.getBoundingClientRect();
+        const cRect = boundsOf(child);
         if (cRect.width === 0 || cRect.height === 0) continue;
 
-        const cx = cRect.left - rect.left;
-        const cy = cRect.top - rect.top;
+        const cx = cRect.left - origin.left;
+        const cy = cRect.top - origin.top;
         const rawCr = parseFloat(cStyle.borderRadius) || 0;
         const cr = rawCr > 0 ? Math.min(rawCr, cRect.width * 0.5, cRect.height * 0.5) : 0;
         const cOp = cStyle.opacity === "1" ? 1 : (parseFloat(cStyle.opacity) || 1);
@@ -1032,8 +1042,7 @@ export class TexturePool {
     return { canvas: off, width: targetW, height: targetH, cssW, cssH };
   }
 
-  _drawInlineSvgHint(ctx, svgEl, rootRect) {
-    const r = svgEl.getBoundingClientRect();
+  _drawInlineSvgHint(ctx, svgEl, r, rootRect) {
     if (r.width === 0 || r.height === 0) return;
     const ox = r.left - rootRect.left;
     const oy = r.top - rootRect.top;

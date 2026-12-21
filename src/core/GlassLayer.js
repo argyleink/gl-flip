@@ -407,10 +407,16 @@ export class GlassLayer {
         this.pipeline.goo.add(rx, ry, rw, rh, r.radius, texTo, eff * (item.gooDistance ?? gooDistance), clip, offX, offY);
       }
       gl.uniform4f(loc.uRect, rx, ry, rw, rh);
-      if (loc.uVel !== null && (st.vx !== v.vx || st.vy !== v.vy)) {
-        gl.uniform2f(loc.uVel, v.vx, v.vy);
-        st.vx = v.vx;
-        st.vy = v.vy;
+      // Effects run in the box's own frame, before the vertex shader turns it
+      const turn = r.angle || 0;
+      const cos = turn ? Math.cos(turn * TURN_RAD) : 1;
+      const sin = turn ? Math.sin(turn * TURN_RAD) : 0;
+      const vx = turn ? v.vx * cos + v.vy * sin : v.vx;
+      const vy = turn ? v.vy * cos - v.vx * sin : v.vy;
+      if (loc.uVel !== null && (st.vx !== vx || st.vy !== vy)) {
+        gl.uniform2f(loc.uVel, vx, vy);
+        st.vx = vx;
+        st.vy = vy;
       }
       if (st.mix !== mixVal) {
         gl.uniform1f(loc.uMix, mixVal);
@@ -428,9 +434,8 @@ export class GlassLayer {
           st.c0 = c0; st.c1 = c1; st.c2 = c2; st.c3 = c3;
         }
       }
-      const turn = r.angle || 0;
       if (loc.uTurn !== null && st.turn !== turn) {
-        gl.uniform2f(loc.uTurn, Math.cos(turn * TURN_RAD) - 1, Math.sin(turn * TURN_RAD));
+        gl.uniform2f(loc.uTurn, cos - 1, sin);
         st.turn = turn;
       }
       // Optional per-item custom shader params (vec4 uParams[2]); unused by built-in presets

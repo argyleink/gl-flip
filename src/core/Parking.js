@@ -22,7 +22,7 @@
  */
 
 import { supportsHtmlInCanvas } from "./DrawableSurface.js";
-import { unrotatedBox } from "./Rotation.js";
+import { netMatrix, TurnedFrame, turnedSize, unrotatedBox } from "./Rotation.js";
 
 export { supportsHtmlInCanvas };
 
@@ -104,6 +104,8 @@ function hasCustomElement(el) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.localName.includes("-")) return true;
   return false;
 }
+
+const TRANSFORM_COPY = ["transform", "transform-origin", "translate", "rotate", "scale"];
 
 const LAYOUT_COPY = [
   "margin-top", "margin-right", "margin-bottom", "margin-left",
@@ -198,8 +200,6 @@ export class Parking {
     const s = g.style;
     const { w, h } = rec.size;
     s.setProperty("position", "fixed", "important");
-    s.setProperty("left", `${rect.x}px`, "important");
-    s.setProperty("top", `${rect.y}px`, "important");
     s.setProperty("right", "auto", "important");
     s.setProperty("bottom", "auto", "important");
     s.setProperty("margin", "0", "important");
@@ -209,7 +209,17 @@ export class Parking {
     s.setProperty("max-width", "none", "important");
     s.setProperty("max-height", "none", "important");
     s.setProperty("transform-origin", "0 0", "important");
-    s.setProperty("transform", `scale(${rect.w / w}, ${rect.h / h})`, "important");
+    const rad = (rect.angle || 0) * Math.PI / 180;
+    const sx = rect.w / w;
+    const sy = rect.h / h;
+    // [a, b, c, d]: how the first GL frame draws the box, in viewport space
+    const draw = [Math.cos(rad) * sx, Math.sin(rad) * sx, -Math.sin(rad) * sy, Math.cos(rad) * sy];
+    // Turns and scales about its top left: put that where the box's corner lands
+    rec.ghostLeft = rect.x + (rect.w - draw[0] * w - draw[2] * h) * 0.5;
+    rec.ghostTop = rect.y + (rect.h - draw[1] * w - draw[3] * h) * 0.5;
+    s.setProperty("left", `${rec.ghostLeft}px`, "important");
+    s.setProperty("top", `${rec.ghostTop}px`, "important");
+    s.setProperty("transform", `matrix(${draw.join()}, 0, 0)`, "important");
     s.setProperty("translate", "none", "important");
     s.setProperty("rotate", "none", "important");
     s.setProperty("scale", "none", "important");
@@ -218,24 +228,43 @@ export class Parking {
     rec.ph.parentNode.appendChild(g);
     rec.ghost = g;
     rec.ghostRect = rect;
+    rec.ghostDraw = draw;
     this.stats.ghosts++;
     return true;
   }
 
-  /** Corrects ghosts whose fixed position is relative to a transformed ancestor (one read). */
+  /** Corrects ghosts drawn through a transformed ancestor (one read). */
   alignGhosts() {
     const fixes = [];
     for (const rec of this.records.values()) {
       if (!rec.ghost || rec.ghostAligned) continue;
       rec.ghostAligned = true;
       const r = rec.ghost.getBoundingClientRect();
-      const dx = rec.ghostRect.x - r.left;
-      const dy = rec.ghostRect.y - r.top;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) fixes.push([rec, dx, dy]);
+      const { ghostRect: want, ghostDraw: d } = rec;
+      const bounds = turnedSize(want.w, want.h, want.angle || 0);
+      const dx = want.x + want.w * 0.5 - r.left - r.width * 0.5;
+      const dy = want.y + want.h * 0.5 - r.top - r.height * 0.5;
+      if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5 &&
+          Math.abs(r.width - bounds.w) <= 0.5 && Math.abs(r.height - bounds.h) <= 0.5) continue;
+      const p = netMatrix(rec.ghost.parentElement);
+      const det = p[0] * p[3] - p[1] * p[2];
+      if (Math.abs(det) < 1e-6) continue;
+      // Ancestors apply `p` to the ghost: hand it p⁻¹ of what it should show
+      const inv = (x, y) => [(p[3] * x - p[2] * y) / det, (p[0] * y - p[1] * x) / det];
+      // Top left to centre is p * m as drawn now, m once corrected
+      const mx = (d[0] * rec.size.w + d[2] * rec.size.h) * 0.5;
+      const my = (d[1] * rec.size.w + d[3] * rec.size.h) * 0.5;
+      const [ox, oy] = inv(
+        dx + p[0] * mx + p[2] * my - mx,
+        dy + p[1] * mx + p[3] * my - my
+      );
+      fixes.push([rec, ox, oy, [...inv(d[0], d[1]), ...inv(d[2], d[3])]]);
     }
-    for (const [rec, dx, dy] of fixes) {
-      rec.ghost.style.setProperty("left", `${rec.ghostRect.x + dx}px`, "important");
-      rec.ghost.style.setProperty("top", `${rec.ghostRect.y + dy}px`, "important");
+    for (const [rec, ox, oy, m] of fixes) {
+      const s = rec.ghost.style;
+      s.setProperty("left", `${rec.ghostLeft + ox}px`, "important");
+      s.setProperty("top", `${rec.ghostTop + oy}px`, "important");
+      s.setProperty("transform", `matrix(${m.join()}, 0, 0)`, "important");
     }
   }
 
@@ -325,13 +354,13 @@ export class Parking {
       }
       jobs.push({
         el,
-        cs,
         display,
         size: this._borderBoxSize(el, cs),
         rect: box,
         position,
         outOfFlow,
-        transformed: cs.transform !== "none" || cs.translate !== "none" || cs.scale !== "none" || cs.rotate !== "none",
+        transformed: cs.transform !== "none" || cs.translate !== "none" || cs.scale !== "none" || cs.rotate !== "none"
+          ? TRANSFORM_COPY.map((p) => [p, cs.getPropertyValue(p)]) : null,
         pointerEvents: cs.pointerEvents,
         inherited,
         layout,
@@ -478,9 +507,7 @@ export class Parking {
     // Transforms never move siblings, but they do move the slot's box: keep
     // the element's own tilt/scale so slotRect() reports where it really sits
     if (job.transformed) {
-      for (const p of ["transform", "transform-origin", "translate", "rotate", "scale"]) {
-        s.setProperty(p, job.cs.getPropertyValue(p), "important");
-      }
+      for (const [p, v] of job.transformed) s.setProperty(p, v, "important");
     }
     return ph;
   }
@@ -577,11 +604,11 @@ export class Parking {
   }
 
   /** Where the element sits in its slot right now (CSS px, viewport). */
-  slotRect(el) {
+  slotRect(el, turned = false) {
     const rec = this.records.get(el);
     if (!rec || rec.ph.style.display === "none") return null;
     // Rotation-aware: the slot wears the element's own transform (see _placeholderFor)
-    return unrotatedBox(rec.ph);
+    return unrotatedBox(rec.ph, undefined, turned);
   }
 
   /** Border-box size the element was parked at (the snapshot's CSS size). */
@@ -619,13 +646,10 @@ export class Parking {
     // bounding box; the parked copy is drawn unturned. Compare child boxes in
     // the root's own unrotated frame so tilted cards can still park.
     const turn = unrotatedBox(root, rootBox);
-    const rad = turn.angle * Math.PI / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const ow = root.offsetWidth || turn.w;
-    const scale = turn.angle && Math.abs(turn.w / ow - 1) > 0.02 ? turn.w / ow : 1;
-    const midX = rootBox.left + rootBox.width * 0.5;
-    const midY = rootBox.top + rootBox.height * 0.5;
+    const frame = turn.angle ? new TurnedFrame(rootBox, turn) : null;
+    const size = frame && this._borderBoxSize(root, getComputedStyle(root));
+    const scaleX = frame ? turn.w / size.w : 1;
+    const scaleY = frame ? turn.h / size.h : 1;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let node = root;
     let n = 0;
@@ -641,14 +665,13 @@ export class Parking {
       }
       if (node !== root) {
         const b = node.getBoundingClientRect();
-        if (turn.angle) {
-          const u = unrotatedBox(node, b);
-          const dx = b.left + b.width * 0.5 - midX;
-          const dy = b.top + b.height * 0.5 - midY;
-          vals[fLen] = (dx * cos + dy * sin + (turn.w - u.w) * 0.5) / scale;
-          vals[fLen + 1] = (-dx * sin + dy * cos + (turn.h - u.h) * 0.5) / scale;
-          vals[fLen + 2] = u.w / scale;
-          vals[fLen + 3] = u.h / scale;
+        if (frame) {
+          // Null where the upright box can't be recovered: _diff() skips it
+          const u = frame.element(node, b);
+          vals[fLen] = u && u.left / scaleX;
+          vals[fLen + 1] = u && u.top / scaleY;
+          vals[fLen + 2] = u && u.width / scaleX;
+          vals[fLen + 3] = u && u.height / scaleY;
         } else {
           // Unrounded: rounding first turns a 0.02px shift at x.5 into a 1px diff
           vals[fLen] = b.left - rootBox.left;
@@ -670,7 +693,7 @@ export class Parking {
       const pa = a[i];
       const pb = b[i];
       for (let k = 0; k < pa.length; k++) {
-        if (pa[k] === pb[k]) continue;
+        if (pa[k] === pb[k] || pa[k] === null) continue;
         const prop = FINGERPRINT[k] || ["left", "top", "width", "height"][k - FINGERPRINT.length];
         const slack = !FINGERPRINT[k] || FINGERPRINT_LAYOUT_RESOLVED.has(prop);
         if (slack && sameFingerprintValue(pa[k], pb[k])) continue;
