@@ -266,21 +266,24 @@ function playStaggered(snaps, opts) {
 // as plain chrome; the tab pill slides on snappy. Every plan and label passes
 // contentChanged: a bar, a block, a dot and a row are different pictures of
 // the same element.
-function commit(mutate) {
+function commit(mutate, next = view) {
   // Anything still waiting its turn is picked up where it is held, like the rest
   waits.forEach(clearTimeout);
   waits = [];
   const where = new Map(plans.map((p) => [p, p.el.parentNode]));
   const homeOf = new Map(labels.map((el) => [el, el.parentNode]));
   // Labels keep one size from week to day, so there they glide as plain DOM (see
-  // glideLabels) and the text is never re-drawn by the glass; month changes their size
-  const glide = ["week", "day"].includes(view) && !labels.some((el) => flip.active.has(el));
-  const before = glide ? new Map(labels.map((el) => [el, el.getBoundingClientRect()])) : null;
+  // glideLabels) and the text is never re-drawn by the glass; month changes their
+  // size. The target view is known before the capture, so a label that will glide
+  // is not captured at all: capture(contentChanged) rasterises a picture the glide
+  // never reads (7 labels on every week/day switch).
+  const glides = ["week", "day"].includes(view) && ["week", "day"].includes(next)
+    && !labels.some((el) => flip.active.has(el));
+  const before = glides ? new Map(labels.map((el) => [el, el.getBoundingClientRect()])) : null;
   const sPlans = flip.capture(plans.map((p) => p.el), { contentChanged: true });
-  const sLabels = flip.capture(labels, { contentChanged: true });
+  const sLabels = glides ? before : flip.capture(labels, { contentChanged: true });
   const sPill = flip.capture(pill);
   mutate();
-  const glides = glide && ["week", "day"].includes(view);
   for (const el of labels) el.getAnimations().forEach((a) => a.cancel());
   render();
   const travel = new Map();
@@ -344,7 +347,7 @@ function setView(next, { toDay = day, plan = null } = {}) {
   const from = view;
   const had = document.activeElement;
   const hadFocus = had instanceof Element && (stage.contains(had) || had.closest(".zc-ev, .zc-dl"));
-  commit(() => { view = next; day = toDay; picked = plan; });
+  commit(() => { view = next; day = toDay; picked = plan; }, next);
   // Re-parenting blurs, and the control that had focus may now sit in a hidden
   // zoom level or be a dot: put focus back on it if it is still a visible
   // control, else on the same day in the new zoom level
