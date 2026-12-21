@@ -12,11 +12,6 @@ import { Promotion } from "./core/Promotion.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
 
-// Opacity in flight: near-critically damped, so a fade never overshoots past its ends
-const FADE = { stiffness: 170, damping: 25, mass: 1 };
-// Window scroll at capture time, per snapshot
-const SNAP_SCROLL = new WeakMap();
-
 function parseBoxShadow(str) {
   if (!str || str === "none") return null;
   // Split top-level comma-separated shadows (ignoring commas inside rgb()/rgba())
@@ -625,9 +620,9 @@ export class GlFlip {
    * being retargeted) to the element's own computed opacity after the mutation.
    * Returns null while both ends are fully opaque.
    */
-  _readFade(el, info) {
+  _readFade(el, captured) {
     const track = this.active.get(el);
-    const from = info.rect.opacity ?? (track?.fade ? track.fade.value : 1);
+    const from = captured ?? (track?.fade ? track.fade.value : 1);
     const to = parseFloat(getComputedStyle(el).opacity);
     if (!Number.isFinite(to) || (!track?.fade && from >= 0.999 && to >= 0.999)) return null;
     return { from, to, changed: Math.abs(to - from) > 0.01 };
@@ -687,6 +682,7 @@ export class GlFlip {
       }
     }
     if (homedIdle) this._coverNow();
+    const opacities = new Map();
 
     for (const el of list) {
       const existing = this.active.get(el);
@@ -706,8 +702,9 @@ export class GlFlip {
         const box = this._measureBox(el);
         if (box.w === 0 || box.h === 0) continue;
         const cs = getComputedStyle(el);
+        opacities.set(el, parseFloat(cs.opacity));
         const rawR = radiusPx(cs.borderTopLeftRadius, box.w, box.h);
-        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5), opacity: parseFloat(cs.opacity) };
+        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
         // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
         // Only snapshot here when contentChanged/forceUpload needs a pre-mutation capture.
@@ -727,7 +724,7 @@ export class GlFlip {
         snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache, authoredRadius, content });
       }
     }
-    SNAP_SCROLL.set(snapshot, { x: window.scrollX, y: window.scrollY });
+    SNAP_META.set(snapshot, { x: window.scrollX, y: window.scrollY, opacities });
     return snapshot;
   }
 
@@ -759,7 +756,7 @@ export class GlFlip {
     }
     // A mutation that shortens the page clamps its scroll between capture and
     // play: carry first positions along, or everything flies from the old offset
-    const s0 = SNAP_SCROLL.get(snapshot);
+    const s0 = SNAP_META.get(snapshot);
     const tdx = window.scrollX - this._lastScrollX;
     const tdy = window.scrollY - this._lastScrollY;
     for (const [el, info] of snapshot) {
@@ -805,7 +802,7 @@ export class GlFlip {
         Math.abs(box.h - info.rect.h) > 0.5;
 
       // Stationary culling: skip WebGL texture work for unmoved siblings whose opacity holds
-      const fade = this._readFade(el, info);
+      const fade = this._readFade(el, s0?.opacities.get(el));
       if (!moved && !resized && !contentChanged && !info.interrupted && !fade?.changed) {
         continue;
       }
@@ -1599,3 +1596,8 @@ export function createGlFlip(options) {
 // Live interactive HTML drawn through the shader stack (WICG HTML-in-Canvas, CSS fallback)
 export { DrawableSurface, supportsHtmlInCanvas } from "./core/DrawableSurface.js";
 export { Parking } from "./core/Parking.js";
+
+// Opacity in flight: near-critically damped, so a fade never overshoots past its ends
+const FADE = { stiffness: 170, damping: 25, mass: 1 };
+// Per snapshot: window scroll and each newly captured element's own opacity
+const SNAP_META = new WeakMap();
