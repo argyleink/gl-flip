@@ -9,6 +9,8 @@
  * - Pointer velocity tracking for flick/throw gestures
  */
 
+import { nearestTurn } from "./Rotation.js";
+
 export const PHYSICS_PRESETS = {
   snappy:    { stiffness: 290, damping: 26, mass: 1.0, timeScale: 1.0 },
   fluid:     { stiffness: 155, damping: 17, mass: 1.0, timeScale: 1.0 },
@@ -217,12 +219,14 @@ export class SpringRect {
     // has unequal corners (chat bubbles, sheets, tabs). null = use radius.
     this.corners = null;
     this._cornerCfg = config.w || config;
+    // Degrees about the box centre (rotated elements and rotated ancestors)
+    this.angle = new Spring(rect.angle ?? 0, config.w || config);
     this.mix = new Spring(1, MIX);
     this.magX = new Spring(0, MAGNET);
     this.magY = new Spring(0, MAGNET);
     // Smooth [0..1] shader effect envelope: starts at 0 for snap-free entry and decays to 0 before rest
     this.effect = 0;
-    this._cur = { x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: Math.max(1, rect.h), radius: Math.max(0, rect.radius ?? 0), corners: null };
+    this._cur = { x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: Math.max(1, rect.h), radius: Math.max(0, rect.radius ?? 0), corners: null, angle: rect.angle ?? 0 };
     if (rect.corners) this._setCorners(rect.corners, true);
     this._vel = { vx: 0, vy: 0 };
   }
@@ -235,6 +239,7 @@ export class SpringRect {
     this.w.setConfig(config.w || config);
     this.h.setConfig(config.h || config);
     this.radius.setConfig(config.w || config);
+    this.angle.setConfig(config.w || config);
     this._cornerCfg = config.w || config;
     if (this.corners) for (const c of this.corners) c.setConfig(this._cornerCfg);
   }
@@ -278,6 +283,7 @@ export class SpringRect {
     this.w.retarget(rect.w);
     this.h.retarget(rect.h);
     this.setRadiusTarget(rect.radius, rect.corners);
+    if (rect.angle !== undefined) this.angle.retarget(nearestTurn(rect.angle, this.angle.value));
   }
 
   shiftPosition(dx, dy) {
@@ -294,6 +300,7 @@ export class SpringRect {
     this.h.step(scaledDt);
     this.radius.step(scaledDt);
     if (this.corners) for (const c of this.corners) c.step(scaledDt);
+    this.angle.step(scaledDt);
     this.mix.step(scaledDt);
     this.magX.step(scaledDt);
     this.magY.step(scaledDt);
@@ -308,7 +315,8 @@ export class SpringRect {
         Math.abs(this.x.value - this.x.target) + Math.abs(this.magX.value - this.magX.target),
         Math.abs(this.y.value - this.y.target) + Math.abs(this.magY.value - this.magY.target),
         Math.abs(this.w.value - this.w.target),
-        Math.abs(this.h.value - this.h.target)
+        Math.abs(this.h.value - this.h.target),
+        Math.abs(this.angle.value - this.angle.target)
       );
       const mixVal = Math.max(0, Math.min(1, this.mix.value));
       const morphArc = Math.sin(mixVal * Math.PI);
@@ -336,6 +344,7 @@ export class SpringRect {
       settled(this.w) &&
       settled(this.h) &&
       settled(this.radius) &&
+      settled(this.angle) &&
       (!this.corners || this.corners.every(settled))
     );
   }
@@ -363,6 +372,7 @@ export class SpringRect {
       const cap = Math.min(c.w, c.h) * 0.5;
       for (let i = 0; i < 4; i++) c.corners[i] = Math.max(0, Math.min(this.corners[i].value, cap));
     }
+    c.angle = this.angle.value;
     return c;
   }
 

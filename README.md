@@ -211,7 +211,7 @@ FRAGMENT_PRESETS.dim = `
 
 ### Driven tracks
 
-`drive()` replaces the built-in spring with your `body`, which must provide `step(dt)`, `isResting()`, `current` (`{x, y, w, h, radius}` in viewport px, plus optional `corners`: `[tl, tr, br, bl]` radii), `velocity` (`{vx, vy}`), `mix` (`{value}`), `shiftPosition(dx, dy)` and `setConfig()`. Driven tracks always use the rasterizer (Tier 2), and reduced motion is yours to handle. [`playground/carousel.js`](./playground/carousel.js) is the worked example.
+`drive()` replaces the built-in spring with your `body`, which must provide `step(dt)`, `isResting()`, `current` (`{x, y, w, h, radius}` in viewport px, plus optional `corners`: `[tl, tr, br, bl]` radii, and `angle` in degrees), `velocity` (`{vx, vy}`), `mix` (`{value}`), `shiftPosition(dx, dy)` and `setConfig()`. Driven tracks always use the rasterizer (Tier 2), and reduced motion is yours to handle. [`playground/carousel.js`](./playground/carousel.js) is the worked example.
 
 ### DrawableSurface
 
@@ -380,6 +380,7 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 | :--- | :--- |
 | `src/index.js` | Public `GlFlip` controller (`capture`, `play`, `transition`, `attachMagnetic`, `makeDraggable`, `drive`), offscreen/stationary culling, scroll-delta sync, and `prefers-reduced-motion` handling. |
 | `src/core/GlassLayer.js` | Strict singleton fixed full-screen WebGL2 `<canvas>` (`z-index: 900`), premultiplied alpha blending, shared 28×28 subdivided mesh, z-index draw sorting, and `webglcontextlost` recovery. |
+| `src/core/Rotation.js` | Measure turned elements: the box before rotation, plus its angle. |
 | `src/core/ContentFit.js` | Match child geometry across layouts, choose layers and resolve axis timing. |
 | `src/core/Promotion.js` | Manage nested drawables, texture updates, clipping, hit testing and restoration. |
 | `src/core/TexturePool.js` | LRU VRAM cache (128 MB budget), persistent scratch `<canvas>`, reusable copy FBO, `texSubImage2D` storage reuse, `Range`-accurate text layout, and per-element observer cleanup. |

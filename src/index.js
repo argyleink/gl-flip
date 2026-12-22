@@ -10,6 +10,7 @@ import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
+import { boundsOf, nearestTurn, unrotatedBox } from "./core/Rotation.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
 
@@ -583,22 +584,23 @@ export class GlFlip {
     return p || PHYSICS_PRESETS.fluid;
   }
 
-  _measureBox(el) {
-    const r = el.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  /** Viewport box before rotation, plus its angle (see core/Rotation.js). */
+  _measureBox(el, turned = false) {
+    return unrotatedBox(el, undefined, turned);
   }
 
   _measure(el, existingRect = null, cs = getComputedStyle(el)) {
-    const r = existingRect || el.getBoundingClientRect();
-    const w = existingRect ? existingRect.w : r.width;
-    const h = existingRect ? existingRect.h : r.height;
+    const r = existingRect || this._measureBox(el);
+    const w = r.w;
+    const h = r.h;
     const rawRadius = radiusPx(cs.borderTopLeftRadius, w, h);
     const z = parseInt(cs.zIndex, 10);
     return {
-      x: existingRect ? existingRect.x : r.left,
-      y: existingRect ? existingRect.y : r.top,
+      x: r.x,
+      y: r.y,
       w,
       h,
+      angle: r.angle ?? 0,
       radius: Math.min(rawRadius, w * 0.5, h * 0.5),
       corners: cornerRadii(cs, w, h),
       shadow: parseBoxShadow(cs.boxShadow),
@@ -647,8 +649,9 @@ export class GlFlip {
     return found;
   }
 
-  /** 0 when `r` is fully outside clip box `c`, 1 when fully inside, else 0.5. */
-  _clipCover(r, c) {
+  /** 0 when `box` (as turned) is fully outside clip box `c`, 1 when fully inside, else 0.5. */
+  _clipCover(box, c) {
+    const r = boundsOf(box);
     if (r.y + r.h <= c.y || r.y >= c.y + c.h || r.x + r.w <= c.x || r.x >= c.x + c.w) return 0;
     return r.x >= c.x && r.y >= c.y && r.x + r.w <= c.x + c.w && r.y + r.h <= c.y + c.h ? 1 : 0.5;
   }
@@ -714,12 +717,8 @@ export class GlFlip {
   _isOnScreen(rect, margin = 48) {
     const vw = this.glass?._cssRect?.width || window.innerWidth;
     const vh = this.glass?._cssRect?.height || window.innerHeight;
-    return !(
-      rect.y + rect.h < -margin ||
-      rect.y > vh + margin ||
-      rect.x + rect.w < -margin ||
-      rect.x > vw + margin
-    );
+    const { x, y, w, h } = boundsOf(rect);
+    return !(y + h < -margin || y > vh + margin || x + w < -margin || x > vw + margin);
   }
 
   /**
@@ -730,10 +729,12 @@ export class GlFlip {
     if (track.dragging || track.hovered || track.keepAlive || track.cull === false) return false;
     const s = track.spring;
     if (this._isOnScreen(s.current, 0)) return false;
-    const rx = s.x.reach() + Math.abs(s.magX.target) + s.magX.reach();
-    const ry = s.y.reach() + Math.abs(s.magY.target) + s.magY.reach();
     const w = s.w.target + s.w.reach();
     const h = s.h.target + s.h.reach();
+    // Turned at any point of the flight: no corner gets past the half diagonal
+    const turn = s.angle.value || s.angle.target ? (Math.hypot(w, h) - Math.min(w, h)) * 0.5 : 0;
+    const rx = s.x.reach() + Math.abs(s.magX.target) + s.magX.reach() + turn;
+    const ry = s.y.reach() + Math.abs(s.magY.target) + s.magY.reach() + turn;
     if (!Number.isFinite(rx + ry + w + h)) return false;
     const b = this._reachBox;
     b.x = s.x.target - rx;
@@ -871,7 +872,7 @@ export class GlFlip {
         const cs = getComputedStyle(el);
         opacities.set(el, { cs, opacity: cs.opacity });
         const rawR = radiusPx(cs.borderTopLeftRadius, box.w, box.h);
-        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5), corners: cornerRadii(cs, box.w, box.h) };
+        const rect = { x: box.x, y: box.y, w: box.w, h: box.h, angle: box.angle, radius: Math.min(rawR, box.w * 0.5, box.h * 0.5), corners: cornerRadii(cs, box.w, box.h) };
         // Cross-fade source: avoid copying texTo -> texFrom in capture() for ordinary
         // moves; texTo still holds the pre-mutation pixels until play() overwrites it.
         // Only snapshot here when contentChanged/forceUpload needs a pre-mutation capture.
@@ -966,7 +967,7 @@ export class GlFlip {
     const clips = new Map();
 
     for (const [el, info] of snapshot.entries()) {
-      const box = this._measureBox(el);
+      const box = this._measureBox(el, Boolean(info.rect.angle));
       const hiddenOrOffscreen =
         box.w === 0 ||
         box.h === 0 ||
@@ -981,7 +982,8 @@ export class GlFlip {
 
       const moved =
         Math.abs(box.x - info.rect.x) > 0.5 ||
-        Math.abs(box.y - info.rect.y) > 0.5;
+        Math.abs(box.y - info.rect.y) > 0.5 ||
+        Math.abs(nearestTurn(box.angle, info.rect.angle ?? 0) - (info.rect.angle ?? 0)) > 0.05;
       const resized =
         Math.abs(box.w - info.rect.w) > 0.5 ||
         Math.abs(box.h - info.rect.h) > 0.5;
@@ -1491,7 +1493,7 @@ export class GlFlip {
 
   _targetRect(track) {
     const s = track.spring;
-    return { x: s.x.target, y: s.y.target, w: s.w.target, h: s.h.target, radius: s.radius.value };
+    return { x: s.x.target, y: s.y.target, w: s.w.target, h: s.h.target, radius: s.radius.value, angle: s.angle.target };
   }
 
   _cssFallbackFlip(el, from, to) {
@@ -1529,9 +1531,9 @@ export class GlFlip {
 
   /** Where a track's element really sits now: its slot when parked, else its own box. */
   _liveRect(track) {
-    if (track.parked) return this.glass.parking?.slotRect(track.el) || null;
-    const r = track.el.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    const turned = Boolean(track.spring.angle.value || track.spring.angle.target);
+    if (track.parked) return this.glass.parking?.slotRect(track.el, turned) || null;
+    return this._measureBox(track.el, turned);
   }
 
   _tick(now) {
@@ -1565,6 +1567,13 @@ export class GlFlip {
       const dy = live.y - s.y.target;
       const dw = live.w - s.w.target;
       const dh = live.h - s.h.target;
+      // The tilt changed under the element (its own rotate, or an ancestor's)
+      let turned = false;
+      const angle = nearestTurn(live.angle, s.angle.target);
+      if (Math.abs(angle - s.angle.target) > 0.05) {
+        s.angle.target = angle;
+        turned = true;
+      }
 
       if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
         if (track.parked) {
@@ -1603,9 +1612,9 @@ export class GlFlip {
           s.x.target = live.x;
           s.y.target = live.y;
         }
-        return Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
+        return turned || Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
       }
-      return false;
+      return turned;
     };
 
     for (const track of this.active.values()) {
@@ -1652,6 +1661,7 @@ export class GlFlip {
           track.spring.y.snap(live.y);
           track.spring.w.snap(live.w);
           track.spring.h.snap(live.h);
+          track.spring.angle.snap(track.spring.angle.target);
         }
         track.spring.effect = 0;
         moving = true;
@@ -1697,6 +1707,7 @@ export class GlFlip {
         s.w.snap(s.w.target);
         s.h.snap(s.h.target);
         s.snapRadii();
+        s.angle.snap(s.angle.target);
         live = null;
         resting = true;
       }
@@ -1711,6 +1722,7 @@ export class GlFlip {
           track.spring.y.snap(live.y);
           track.spring.w.snap(live.w);
           track.spring.h.snap(live.h);
+          track.spring.angle.snap(track.spring.angle.target);
         }
         track.spring.magX.snap(0);
         track.spring.magY.snap(0);
