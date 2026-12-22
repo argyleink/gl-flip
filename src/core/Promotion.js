@@ -1,4 +1,5 @@
 import { layoutContent } from "./ContentFit.js";
+import { HIT_TRAIL, hitSlack } from "./GlassLayer.js";
 
 // The shader treats the frame and its children as a single group of plain
 // quads. The frame draws first and needs no snapshot of the decorated root.
@@ -72,6 +73,9 @@ function clipChild(part, box, border, x, y, sx, sy) {
   }
 }
 
+const near = (a, b, slack) => Math.abs(a.x - b.x) <= slack && Math.abs(a.y - b.y) <= slack &&
+  Math.abs(a.w - b.w) <= slack && Math.abs(a.h - b.h) <= slack;
+
 export class Promotion {
   constructor(track, plan, glass) {
     this.track = track;
@@ -93,6 +97,7 @@ export class Promotion {
         !!p.el.querySelector("input,button,a,select,textarea,[tabindex]");
       if (p.resize || (plan.last.clip && p.interactive)) this.liveLayout = true;
       p.hit = { canvasTransform: new DOMMatrix() };
+      p.synced = null; // the box last handed to updateElementGeometry()
       if (plan.last.clip) p.hit.canvasClip = {};
       else if (p.text) {
         // Empty space in the text layer must not intercept clicks.
@@ -173,19 +178,56 @@ export class Promotion {
     return this.plan.layers.every((p) => p.item.texEntry.texTo.w > 1);
   }
 
+  /** Gives a layer the hit shape it has in the final layout, and returns its box there. */
+  _land({ surface, hit }, box) {
+    const { last } = this.plan;
+    hit.canvasTransform.a = hit.canvasTransform.d = 1;
+    if (last.clip) {
+      const clip = hit.canvasClip;
+      clip.x = last.border - surface.x;
+      clip.y = last.border - surface.y;
+      clip.width = last.w - 2 * last.border;
+      clip.height = last.h - 2 * last.border;
+    }
+    return { x: box.x + surface.x, y: box.y + surface.y, w: surface.w, h: surface.h };
+  }
+
   syncGeometry() {
     // A decoration-only shell keeps the glass layer's usual hit-test budget.
     if (!this.plan.layers.length) return this.glass.syncGeometry(this.track);
-    const { canvas, _cssRect: offset } = this.glass;
-    const r = this.frame.spring.current;
+    const { canvas, parking, _cssRect: offset } = this.glass;
+    const rec = parking.records.get(this.root);
+    // So does a card with layers: on its landing spot while it moves fast, then
+    // trailing the drawn boxes by a few px (GlassLayer._syncHit says why). All
+    // or none, because every call also raises its target in hit order. Fields
+    // that resize and curved clips repaint each frame anyway and stay exact.
+    // A card retargeted to another size has no measured landing layout.
+    const { track: { spring: s }, plan: { last } } = this;
+    const slack = hitSlack(s);
+    const landing = !slack && !this.liveLayout &&
+      Math.abs(s.w.target - last.w) < 1 && Math.abs(s.h.target - last.h) < 1;
+    const r = landing
+      ? { x: s.x.target + s.magX.target, y: s.y.target + s.magY.target, w: s.w.target, h: s.h.target }
+      : this.frame.spring.current;
+    const boxes = this.plan.layers.map((p) => (landing ? this._land(p, r) : p.item.spring.current));
+    if (!this.liveLayout && rec?.hit && near(r, rec.hit, slack || HIT_TRAIL) &&
+        this.plan.layers.every((p, i) => p.synced && near(boxes[i], p.synced, slack || HIT_TRAIL))) return;
     const m = this.matrix;
-    m.a = r.w / this.plan.last.w;
-    m.d = r.h / this.plan.last.h;
+    m.a = r.w / last.w;
+    m.d = r.h / last.h;
     m.e = r.x - offset.left;
     m.f = r.y - offset.top;
     try {
       canvas.updateElementGeometry(this.root, { canvasTransform: m });
-      for (const p of this.plan.layers) canvas.updateElementGeometry(p.el, p.hit);
+      if (rec) rec.hit = { x: r.x, y: r.y, w: r.w, h: r.h, angle: 0 };
+      this.plan.layers.forEach((p, i) => {
+        const { x, y, w, h } = boxes[i];
+        // The canvas may have moved since update()
+        p.hit.canvasTransform.e = x - offset.left;
+        p.hit.canvasTransform.f = y - offset.top;
+        canvas.updateElementGeometry(p.el, p.hit);
+        p.synced = { x, y, w, h };
+      });
     } catch {
       // A removed child or a browser that only supports direct drawables.
       this.invalidate();
