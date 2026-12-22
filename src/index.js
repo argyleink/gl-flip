@@ -10,7 +10,7 @@ import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
-import { nearestTurn, turnedSize, unrotatedBox } from "./core/Rotation.js";
+import { boundsOf, nearestTurn, unrotatedBox } from "./core/Rotation.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
 
@@ -649,8 +649,9 @@ export class GlFlip {
     return found;
   }
 
-  /** 0 when `r` is fully outside clip box `c`, 1 when fully inside, else 0.5. */
-  _clipCover(r, c) {
+  /** 0 when `box` (as turned) is fully outside clip box `c`, 1 when fully inside, else 0.5. */
+  _clipCover(box, c) {
+    const r = boundsOf(box);
     if (r.y + r.h <= c.y || r.y >= c.y + c.h || r.x + r.w <= c.x || r.x >= c.x + c.w) return 0;
     return r.x >= c.x && r.y >= c.y && r.x + r.w <= c.x + c.w && r.y + r.h <= c.y + c.h ? 1 : 0.5;
   }
@@ -716,14 +717,7 @@ export class GlFlip {
   _isOnScreen(rect, margin = 48) {
     const vw = this.glass?._cssRect?.width || window.innerWidth;
     const vh = this.glass?._cssRect?.height || window.innerHeight;
-    let { x, y, w, h } = rect;
-    if (rect.angle) {
-      const b = turnedSize(w, h, rect.angle);
-      x += (w - b.w) * 0.5;
-      y += (h - b.h) * 0.5;
-      w = b.w;
-      h = b.h;
-    }
+    const { x, y, w, h } = boundsOf(rect);
     return !(y + h < -margin || y > vh + margin || x + w < -margin || x > vw + margin);
   }
 

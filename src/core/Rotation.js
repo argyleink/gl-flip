@@ -93,6 +93,13 @@ export function turnedSize(w, h, angle) {
   return { w: w * c + h * s, h: w * s + h * c };
 }
 
+/** Axis-aligned bounds of a { x, y, w, h, angle } box; the box itself when it isn't turned. */
+export function boundsOf(box) {
+  if (!box.angle) return box;
+  const b = turnedSize(box.w, box.h, box.angle);
+  return { x: box.x + (box.w - b.w) * 0.5, y: box.y + (box.h - b.h) * 0.5, w: b.w, h: b.h };
+}
+
 /** Border-box layout size: offsetWidth/Height, unrounded where the used size says so. */
 function layoutSize(el) {
   const cs = getComputedStyle(el);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { GlFlip } from "../src/index.js";
+import { GlassLayer } from "../src/core/GlassLayer.js";
 import { SpringRect } from "../src/core/Physics.js";
 import { nearestTurn, netMatrix, TurnedFrame, turnedSize, turnOf, unrotatedBox } from "../src/core/Rotation.js";
 
@@ -71,4 +73,34 @@ test("a retarget across 180 degrees takes the short way round", () => {
   const spring = new SpringRect({ x: 0, y: 0, w: 10, h: 10, angle: 170 });
   spring.retarget({ x: 0, y: 0, w: 10, h: 10, angle: -170 });
   assert.equal(spring.angle.target, 190);
+});
+
+test("scroll clipping reads the turned bounds of a tilted box", () => {
+  const { _clipCover } = GlFlip.prototype;
+  const clip = { x: 0, y: 0, w: 200, h: 200 };
+  // A flat 100 x 20 strip below the clip box reaches into it once turned upright
+  const strip = { x: 50, y: 205, w: 100, h: 20 };
+  assert.equal(_clipCover(strip, clip), 0);
+  assert.equal(_clipCover({ ...strip, angle: 90 }, clip), 0.5);
+  assert.equal(_clipCover({ x: 0, y: 0, w: 200, h: 100 }, clip), 1);
+  assert.equal(_clipCover({ x: 0, y: 0, w: 200, h: 100, angle: 20 }, clip), 0.5, "corners stick out");
+});
+
+test("the hit box of a tilted card stays inside its scroll container", () => {
+  const glass = Object.assign(Object.create(GlassLayer.prototype), { _cssRect: { left: 0, top: 0 } });
+  let hit;
+  glass._syncGeometryXYWH = (el, x, y, w, h, slack, angle) => { hit = { x, y, w, h, angle }; };
+  const sync = (y) => {
+    const spring = new SpringRect({ x: 50, y, w: 100, h: 20, angle: 90 });
+    glass._syncHit({ spring, clipRect: { x: 0, y: 0, w: 200, h: 200 } }, 50, y, 100, 20);
+    return hit;
+  };
+  assert.deepEqual(sync(100), { x: 50, y: 100, w: 100, h: 20, angle: 90 }, "uncut: follows the tilt");
+  const cut = sync(170);
+  near(cut.x, 90);
+  near(cut.y, 130);
+  near(cut.w, 20);
+  near(cut.h, 70);
+  assert.equal(cut.angle, 0);
+  assert.ok(sync(400).x < -1000, "fully cut: moved away");
 });

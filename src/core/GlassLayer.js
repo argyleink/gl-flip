@@ -7,7 +7,7 @@
 import { ShaderPipeline } from "./ShaderPipeline.js";
 import { TexturePool } from "./TexturePool.js";
 import { Parking, supportsHtmlInCanvas } from "./Parking.js";
-import { setRotatedMatrix } from "./Rotation.js";
+import { boundsOf, setRotatedMatrix } from "./Rotation.js";
 
 let _singleton = null;
 const ZERO_PARAMS = new Float32Array(8);
@@ -524,16 +524,25 @@ export class GlassLayer {
       // the box to the visible part, or move it away when there is none
       const cx = c.x - this._cssRect.left;
       const cy = c.y - this._cssRect.top;
-      const x1 = Math.min(x + w, cx + c.w);
-      const y1 = Math.min(y + h, cy + c.h);
-      x = Math.max(x, cx);
-      y = Math.max(y, cy);
-      if (x1 > x && y1 > y) {
-        w = x1 - x;
-        h = y1 - y;
-      } else {
-        x = y = HIT_AWAY;
-        w = h = 1;
+      const b = angle ? boundsOf({ x, y, w, h, angle }) : null;
+      const inside = b && b.x >= cx && b.y >= cy && b.x + b.w <= cx + c.w && b.y + b.h <= cy + c.h;
+      if (!inside) {
+        // A cut tilted box is no longer a box: use the visible part of its bounds
+        if (b) {
+          ({ x, y, w, h } = b);
+          angle = 0;
+        }
+        const x1 = Math.min(x + w, cx + c.w);
+        const y1 = Math.min(y + h, cy + c.h);
+        x = Math.max(x, cx);
+        y = Math.max(y, cy);
+        if (x1 > x && y1 > y) {
+          w = x1 - x;
+          h = y1 - y;
+        } else {
+          x = y = HIT_AWAY;
+          w = h = 1;
+        }
       }
     }
     this._syncGeometryXYWH(item.el, x, y, w, h, still ? HIT_SLACK : HIT_TRAIL, angle);
