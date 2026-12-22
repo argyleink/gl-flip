@@ -48,7 +48,6 @@ export interface GlFlipOptions extends Effects, ResizeOptions {
   motionBlur?: number;
   segments?: number;
   maxVramMB?: number;
-  debug?: boolean;
   htmlInCanvas?: boolean;
   parkIdleMs?: number;
 }
@@ -152,7 +151,6 @@ export class GlFlip {
   setEffects(effects?: Effects): void;
   setPhysics(physics: Physics): void;
   setMotionBlur(amount: number): void;
-  setDebug(enabled: boolean): void;
   setReducedMotionOverride(enabled: boolean): void;
   dispose(): void;
 }
