@@ -2,6 +2,7 @@
 // with --enable-features=CanvasDrawElement. ?baseline expects the old flat
 // default without changing the animation options. ?stretch tests the opt-out.
 import { createGlFlip, supportsHtmlInCanvas } from "../src/index.js";
+import { hitSlack } from "../src/core/GlassLayer.js";
 
 const params = new URLSearchParams(location.search);
 const preserve = !params.has("baseline") && !params.has("stretch");
@@ -28,9 +29,35 @@ function check(ok, message) {
   if (!ok) throw Error(message);
 }
 
-function compare(nodes, first, last = first, progress = 1, led = false) {
+// Where the glass draws a part. box() reads its hit geometry, which trails the
+// drawn layer or already sits at the landing spot (Promotion.syncGeometry).
+function drawnBox(track, node) {
+  const rect = box(node);
+  const { layers } = track.preserve.plan;
+  const p = layers.find((layer) => layer.el === node) ?? layers.find((layer) => layer.el.contains(node));
+  if (!p?.synced) return rect;
+  const { x, y, w, h } = p.item.spring.current;
+  const sx = w / p.synced.w;
+  const sy = h / p.synced.h;
+  return { x: x + (rect.x - p.synced.x) * sx, y: y + (rect.y - p.synced.y) * sy, width: rect.width * sx, height: rect.height * sy };
+}
+
+// Fast cards put their hit boxes on the final layout, live ones on the glass
+function checkHits(track, parts, last) {
+  const landed = !hitSlack(track.spring) && !track.preserve.liveLayout;
+  parts.forEach((node, i) => {
+    const hit = box(node);
+    const want = landed ? last[i] : drawnBox(track, node);
+    for (const key of ["x", "y", "width", "height"]) {
+      check(Math.abs(hit[key] - want[key]) < 3,
+        `part ${i + 1} hit ${key}: ${hit[key].toFixed(1)}, expected ${want[key].toFixed(1)}`);
+    }
+  });
+}
+
+function compare(nodes, first, last = first, progress = 1, led = false, measure = box) {
   nodes.forEach((node, i) => {
-    const rect = box(node);
+    const rect = measure(node);
     for (const key of ["x", "y", "width", "height"]) {
       if (led && (key === "x" || key === "y")) continue;
       const expected = first[i][key] + (last[i][key] - first[i][key]) * progress;
@@ -76,10 +103,11 @@ async function resize(root) {
     if (track.preserve.pending) {
       await new Promise(resolve => flip.glass.canvas.addEventListener("paint", resolve, { once: true }));
     }
-    compare(parts, first, last, t, !!axisLead);
+    checkHits(track, parts, last);
+    compare(parts, first, last, t, !!axisLead, (node) => drawnBox(track, node));
     if (axisLead) {
       const i = root.matches(".overlap") ? 2 : 1;
-      const x = box(parts[i]).x - box(root).x;
+      const x = drawnBox(track, parts[i]).x - track.spring.current.x;
       const linear = (first[i].x - start.x) * (1 - t) + (last[i].x - end.x) * t;
       check(x > linear, "horizontal placement did not lead the resize");
     }

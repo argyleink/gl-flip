@@ -16,12 +16,31 @@ const NO_SHADOW = { pad: 0, ox: 0, oy: 0, blur: 0, spread: 0, r: 0, g: 0, b: 0, 
 const HIT_SLACK = 0.5;
 // While it moves, the hit box may trail the drawn quad by up to HIT_TRAIL px,
 // and above HIT_FAST px/s (any edge) it sits at the landing spot (see _syncHit)
-const HIT_TRAIL = 2;
+export const HIT_TRAIL = 2;
 const HIT_FAST = 480;
 // Where the hit box of a fully clipped element waits, off any screen
 const HIT_AWAY = -1e5;
 const TURN_RAD = Math.PI / 180;
 const _hitMatrix = typeof DOMMatrix !== "undefined" ? new DOMMatrix() : null;
+
+/**
+ * How far (px) the hit box of a moving element may trail its drawn quad, or 0
+ * while it moves too fast to aim at: then it belongs on the spring target (see
+ * GlassLayer._syncHit).
+ */
+export function hitSlack(s) {
+  const mx = Math.abs(s.magX.velocity);
+  const my = Math.abs(s.magY.velocity);
+  const speed = Math.max(Math.abs(s.x.velocity + s.magX.velocity), Math.abs(s.y.velocity + s.magY.velocity),
+    Math.abs(s.w.velocity), Math.abs(s.h.velocity));
+  if (speed > HIT_FAST) return 0;
+  // Resting geometry (what SpringRect.isResting allows), so resting keepAlive
+  // or hovered tracks, which never snap to 0, get exact boxes too
+  const still = typeof s.geometryResting === "function"
+    ? mx < 1 && my < 1 && s.geometryResting()
+    : speed < 1 && mx < 1 && my < 1 && Math.abs(s.x.velocity) < 1 && Math.abs(s.y.velocity) < 1;
+  return still ? HIT_SLACK : HIT_TRAIL;
+}
 
 export class GlassLayer {
   static getInstance(opts = {}) {
@@ -500,18 +519,9 @@ export class GlassLayer {
   //   HIT_SLACK, so it always ends glued to where the element settles.
   _syncHit(item, x, y, w, h) {
     const s = item.spring;
-    const mx = Math.abs(s.magX.velocity);
-    const my = Math.abs(s.magY.velocity);
-    const vw = Math.abs(s.w.velocity);
-    const vh = Math.abs(s.h.velocity);
-    const speed = Math.max(Math.abs(s.x.velocity + s.magX.velocity), Math.abs(s.y.velocity + s.magY.velocity), vw, vh);
-    // Resting geometry (what SpringRect.isResting allows), so resting keepAlive
-    // or hovered tracks, which never snap to 0, get exact boxes too
-    const still = typeof s.geometryResting === "function"
-      ? mx < 1 && my < 1 && s.geometryResting()
-      : speed < 1 && mx < 1 && my < 1 && Math.abs(s.x.velocity) < 1 && Math.abs(s.y.velocity) < 1;
+    const slack = hitSlack(s);
     let angle = s.angle ? s.angle.value : 0;
-    if (speed > HIT_FAST) {
+    if (!slack) {
       angle = s.angle ? s.angle.target : 0;
       x = s.x.target + s.magX.target - this._cssRect.left;
       y = s.y.target + s.magY.target - this._cssRect.top;
@@ -545,7 +555,7 @@ export class GlassLayer {
         }
       }
     }
-    this._syncGeometryXYWH(item.el, x, y, w, h, still ? HIT_SLACK : HIT_TRAIL, angle);
+    this._syncGeometryXYWH(item.el, x, y, w, h, slack || HIT_TRAIL, angle);
   }
 
   _syncGeometryXYWH(el, x, y, w, h, slack = HIT_SLACK, angle = 0) {
