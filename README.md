@@ -4,7 +4,7 @@
 
 GlFlip bridges native DOM layout and GPU shaders. Instead of fighting CSS keyframes or losing momentum on interruption, GlFlip measures your real DOM elements, projects only the elements that are actively moving onto a single shared fixed full-screen WebGL2 glass layer, and drives them with damped harmonic oscillator springs and composable GLSL ES 3.00 shaders. Where the browser supports HTML-in-Canvas, it draws your real elements, moved into the canvas on demand and moved back when they settle; elsewhere it draws a rasterized copy.
 
-Plain ES modules, no build step, no dependencies. LLMs and coding agents: see [`llms.txt`](./llms.txt).
+Plain ES modules with no runtime dependencies. The source runs in the browser as is, and `npm run build` makes a minified bundle. LLMs and coding agents: see [`llms.txt`](./llms.txt).
 
 ---
 
@@ -23,7 +23,7 @@ Plain ES modules, no build step, no dependencies. LLMs and coding agents: see [`
 
 ## Quick Start
 
-For native browser imports, use `./src/index.js` as shown below. Serve the repository over HTTP:
+The playground imports `src/` directly, so it needs no install or build. Serve the repository over HTTP:
 
 ```bash
 python3 -m http.server 8080
@@ -59,7 +59,9 @@ To try Tier 1, run Chrome with `--enable-features=CanvasDrawElement`. Every demo
 
 ## Basic Usage
 
-If your app resolves package imports, run `npm install /path/to/gl-flip` in your app and use `import { createGlFlip } from "gl-flip"`. The local package includes TypeScript declarations and points to the same ES modules. It is not published on npm.
+For native browser imports without a build, use `./src/index.js` as shown below.
+
+If your app resolves package imports, run `npm install` in your gl-flip clone, which also builds `dist/`. Then run `npm install /path/to/gl-flip` in your app and use `import { createGlFlip } from "gl-flip"`. The package includes TypeScript declarations and points to the [production build](#production-build), so run `npm run build` in the clone after you change `src/`. It is not published on npm.
 
 ```js
 import { createGlFlip } from "./src/index.js";
@@ -70,7 +72,6 @@ const flip = createGlFlip({
   physics: "fluid",             // "fluid" | "snappy" | "bouncy" | "swoop" | "heavy" | "whip" | "debugSlow"
   motionBlur: 0.65,             // 0.0 to 2.5 directional velocity blur
   gooDistance: 24,              // edge gap in CSS px for vertexEffect: "goo"
-  debug: false,                 // Telemetry HUD (off by default)
   htmlInCanvas: true,           // Tier 1: draw your real elements via HTML-in-Canvas where supported
   parkIdleMs: 600,              // how long a settled element stays in the glass canvas before going home
 });
@@ -129,7 +130,7 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `forget(el)` | Call before `el.remove()` to release the element and drop its cached textures and observers, even after the animation ends. |
 | `wake()` | Restart the loop after changing a driven body. |
 | `setEffects({ vertexEffect, fragmentEffect, gooDistance })`, `setPhysics(preset)`, `setMotionBlur(n)` | Change defaults at runtime. |
-| `setDebug(bool)`, `setReducedMotionOverride(bool)` | HUD; force reduced motion. |
+| `setReducedMotionOverride(bool)` | Force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
 
 Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`, `scrollClip` and the resize options below. Elements that start and land in the same scroll container are clipped to it in flight and ride its scroll; `scrollClip: false` lets them fly over its edges. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
@@ -374,6 +375,32 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 
 ---
 
+## Production Build
+
+`npm run build` runs [`scripts/build.mjs`](./scripts/build.mjs) (esbuild, the only dev dependency) and writes minified ES modules with source maps to `dist/`. `npm install` in the repository runs it too. `dist/` is not committed.
+
+| Import | File |
+| :--- | :--- |
+| `gl-flip` | `dist/index.js` |
+| `gl-flip/slug` | `dist/slug.js` |
+| `gl-flip/graph` | `dist/graph.js` |
+| `gl-flip/debug` | `dist/debug.js` |
+
+Code that entries share is in `dist/chunks/`, so copy the whole folder if you host the files yourself.
+
+### Telemetry HUD (`gl-flip/debug`)
+
+The HUD shows FPS, sleep state, active springs, draw calls, shader status and VRAM use. It is a separate import, so `gl-flip` does not include it.
+
+```js
+import { attachDebugHUD } from "./src/debug.js"; // or "gl-flip/debug"
+
+const detach = attachDebugHUD(flip); // shows the HUD
+detach();                            // removes it, as does flip.dispose()
+```
+
+---
+
 ## Architecture (`src/`)
 
 | File | Responsibility |
@@ -395,6 +422,7 @@ Drag drops call `onDrop` with the element already home, so DOM moves in `onDrop`
 | `src/core/Physics.js` | Closed-form damped harmonic oscillator springs (framerate independent), independent X/Y swoop configs, `0.1x` slow-motion debug preset, and `VelocityTracker`. |
 | `src/core/Parking.js` | Tier 1 parking: `<glflip-slot>` placeholders, batched `moveBefore` in/out of the glass canvas, cached fidelity verdicts, one-frame ghosts, orphan sweep. |
 | `src/core/DrawableSurface.js` | Standalone live-HTML surface (its own canvas), and `supportsHtmlInCanvas()`. |
+| `src/debug.js` | Opt-in `"gl-flip/debug"` entry point: `attachDebugHUD`. |
 | `src/core/DebugHUD.js` | Optional floating telemetry pill (FPS, sleep state, active springs, shader compilation mode, VRAM usage). |
 
 ---

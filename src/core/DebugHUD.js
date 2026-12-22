@@ -1,6 +1,6 @@
 /**
  * DebugHUD.js
- * Minimal Swiss-style floating telemetry pill (OFF by default).
+ * Minimal Swiss-style floating telemetry pill. Opt-in through gl-flip/debug.
  */
 
 export class DebugHUD {
@@ -22,24 +22,31 @@ export class DebugHUD {
       fontSize: "11px",
       lineHeight: "1.6",
       pointerEvents: "none",
-      display: "none",
       minWidth: "230px",
       boxShadow: "0 12px 32px rgba(0, 0, 0, 0.22)",
     });
     document.body.appendChild(this.el);
-    this.visible = false;
     this._frames = 0;
     this._fps = 0;
     this._lastFpsTime = performance.now();
   }
 
-  setVisible(show) {
-    this.visible = show;
-    this.el.style.display = show ? "block" : "none";
+  /** GlFlip calls this after each draw and once more when its loop goes to sleep. */
+  report({ active, glass, reducedMotion, _sleeping }, drawCalls) {
+    this.update({
+      activeCount: active.size,
+      drawCalls,
+      sleeping: _sleeping,
+      parked: glass.parking?.count || 0,
+      poolStats: glass.isWebGL2
+        ? glass.pool.getStats()
+        : { tier: "Tier 3 (CSS FLIP)", vramMB: "0.00", budgetMB: "0", cachedElements: 0 },
+      shaderStats: glass.isWebGL2 ? glass.pipeline.getStats() : null,
+      reducedMotion,
+    });
   }
 
   update({ activeCount, drawCalls, sleeping, poolStats, shaderStats, reducedMotion, parked = 0 }) {
-    if (!this.visible) return;
     this._frames++;
     const now = performance.now();
     if (now - this._lastFpsTime >= 350) {

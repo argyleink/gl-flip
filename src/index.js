@@ -5,7 +5,6 @@
 import { GlassLayer } from "./core/GlassLayer.js";
 import { SpringRect, VelocityTracker, PHYSICS_PRESETS } from "./core/Physics.js";
 import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx, cornerRadii } from "./core/ShaderPipeline.js";
-import { DebugHUD } from "./core/DebugHUD.js";
 import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
@@ -74,7 +73,6 @@ export class GlFlip {
       gooDistance: 24,
       segments: 28,
       maxVramMB: 128,
-      debug: false, // Telemetry OFF by default
       // Tier 1: move elements into the glass canvas on demand and draw their live
       // paint snapshots (WICG HTML-in-Canvas). Ignored where unsupported.
       htmlInCanvas: true,
@@ -96,8 +94,7 @@ export class GlFlip {
       segments: this.options.segments,
       maxVramMB: this.options.maxVramMB,
     });
-    this.hud = new DebugHUD();
-    this.hud.setVisible(Boolean(this.options.debug));
+    this.hud = null; // set by attachDebugHUD() from gl-flip/debug
 
     this._mql = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.reducedMotion = this._mql.matches;
@@ -499,7 +496,7 @@ export class GlFlip {
     const distance = this.reducedMotion ? null : this.options.gooDistance;
     const draws = this.glass.renderItems(ready, now * 0.001, blurAmt, distance);
     ready.length = 0;
-    this._updateHud(draws);
+    this.hud?.report(this, draws);
     return draws;
   }
 
@@ -566,11 +563,6 @@ export class GlFlip {
     for (const track of this.active.values()) {
       track.spring.setConfig(cfg);
     }
-  }
-
-  setDebug(enabled) {
-    this.hud.setVisible(enabled);
-    this._updateHud(0);
   }
 
   setReducedMotionOverride(val) {
@@ -1783,22 +1775,8 @@ export class GlFlip {
       this._sleeping = true;
       if (this.active.size === 0) this.glass.clear();
       // Resting driven tracks are still on the glass: report what is drawn
-      this._updateHud(this.active.size ? draws : 0);
+      this.hud?.report(this, this.active.size ? draws : 0);
     }
-  }
-
-  _updateHud(drawCalls) {
-    this.hud.update({
-      activeCount: this.active.size,
-      drawCalls,
-      sleeping: this._sleeping,
-      parked: this.glass.parking?.count || 0,
-      poolStats: this.glass.isWebGL2
-        ? this.glass.pool.getStats()
-        : { tier: "Tier 3 (CSS FLIP)", vramMB: "0.00", budgetMB: "0", cachedElements: 0 },
-      shaderStats: this.glass.isWebGL2 ? this.glass.pipeline.getStats() : null,
-      reducedMotion: this.reducedMotion,
-    });
   }
 
   dispose() {
@@ -1821,7 +1799,8 @@ export class GlFlip {
       c.removeEventListener("focusin", this._onCanvasIntent);
       if (this.glass.pool) this.glass.pool.onMutate = null;
     }
-    this.hud.dispose();
+    this.hud?.dispose();
+    this.hud = null;
   }
 }
 

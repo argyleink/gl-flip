@@ -1,4 +1,5 @@
 import { createGlFlip } from "../src/index.js";
+import { attachDebugHUD } from "../src/debug.js";
 
 // Leave the effects implicit until the toolbar changes them: cards can resize
 // without warping their contents, while translations still use cloth and glass.
@@ -97,11 +98,15 @@ document.addEventListener("keydown", (e) => {
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 
-let hudOn = false;
+let detachHud = null;
 btnHud.addEventListener("click", () => {
-  hudOn = !hudOn;
-  btnHud.classList.toggle("active", hudOn);
-  flip.setDebug(hudOn);
+  if (detachHud) {
+    detachHud();
+    detachHud = null;
+  } else {
+    detachHud = attachDebugHUD(flip);
+  }
+  btnHud.classList.toggle("active", Boolean(detachHud));
 });
 
 let reducedOn = false;

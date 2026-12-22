@@ -12,26 +12,33 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "default": "./src/index.js"
+      "default": "./dist/index.js"
     },
     "./slug": {
       "types": "./src/slug.d.ts",
-      "default": "./src/slug.js"
+      "default": "./dist/slug.js"
     },
     "./graph": {
       "types": "./src/graph.d.ts",
-      "default": "./src/graph.js"
+      "default": "./dist/graph.js"
+    },
+    "./debug": {
+      "types": "./src/debug.d.ts",
+      "default": "./dist/debug.js"
     }
   },
   "types": "./src/index.d.ts",
   "files": [
-    "src/index.js",
-    "src/index.d.ts",
-    "src/slug.js",
-    "src/slug.d.ts",
-    "src/graph.js",
-    "src/graph.d.ts",
-    "src/core/*.js",
+    "dist",
+    "src/*.d.ts",
     "llms.txt"
-  ]
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "npm run build",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

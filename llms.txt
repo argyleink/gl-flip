@@ -2,7 +2,7 @@
 
 > Zero-dependency WebGL2 FLIP and spring-physics transition library for the DOM. Moving elements are drawn on one fixed full-screen canvas with GLSL effects. Where HTML-in-Canvas exists, the real element is drawn; otherwise a Canvas2D raster; without WebGL2, a CSS transform animation.
 
-Plain ES modules, no build step. Import `./src/index.js` from a served page (not `file://`). For apps that resolve packages, run `npm install /path/to/gl-flip` and import from `"gl-flip"`. TypeScript declarations are included. No npm release.
+Plain ES modules. Import `./src/index.js` from a served page (not `file://`) with no build step. For apps that resolve packages, run `npm install` in the gl-flip clone (it builds the minified `dist/`), then `npm install /path/to/gl-flip` in the app and import from `"gl-flip"`. Run `npm run build` in the clone after changing `src/`. TypeScript declarations are included. No npm release.
 
 ## Use
 
@@ -19,7 +19,7 @@ Calling it again mid-flight retargets and keeps velocity. Opacity changed in the
 
 ## API
 
-Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `gooDistance: 24`, `htmlInCanvas: true`, `parkIdleMs: 600`, `debug: false`, `segments: 28`, `maxVramMB: 128`.
+Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffect: "cloth"`, `fragmentEffect: "liquidGlass"`, `physics: "fluid"`, `motionBlur: 0.65`, `gooDistance: 24`, `htmlInCanvas: true`, `parkIdleMs: 600`, `segments: 28`, `maxVramMB: 128`.
 
 - `transition(els, mutate, opts)`, or `capture(els, opts)` then `play(snapshot, opts)`
 - Per-call opts: `contentChanged` (cross-fade old to new), `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy`, `keepAlive`, `scrollClip` (default true: a flight within one scroll container is clipped to it) and the resize options below
@@ -27,10 +27,11 @@ Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffec
 - `makeDraggable(el, { handle, onDrop(el, { x, y, vx, vy }) })` returns an unbind function. `onDrop` is where you move the element in the DOM
 - `drive(el, body, opts)`, `release(el)`, `wake()`: custom physics body, see README
 - `forget(el)`: release and drop cached textures and observers before permanent removal
-- `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setDebug()`, `setReducedMotionOverride()`, `dispose()`
+- `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setReducedMotionOverride()`, `dispose()`
 - `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
 - `"gl-flip/slug"` (`./src/slug.js`): opt-in cards and text with no DOM, drawn from a TrueType file with the Slug algorithm. `loadTtf(url, { axes })`, `parseTtf(buffer, { axes })`, `new SlugSurface(stage, font, opts)` with `add(spec)`, `remove`, `moveTo`, `kick`, `setText(card, line, text)`, `setStyle`, `rectOf`, `hitTest`, `renderNow`, `dispose`. Lower level: `SlugCardRenderer`, `SlugFontAtlas`. Slower per frame than the DOM tiers, far less memory, nothing in the accessibility tree, no ligatures or complex scripts. See README
 - `"gl-flip/graph"` (`./src/graph.js`): opt-in texture-node render graph for a WebGL2 canvas you draw yourself (`RenderGraph`, `createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`). GlFlip's own transitions do not render through it
+- `"gl-flip/debug"` (`./src/debug.js`): opt-in telemetry HUD. `attachDebugHUD(flip)` shows it and returns a function that removes it
 
 Vertex effects: `none`, `jelly`, `goo`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
 `vertexEffect: "goo"` joins active rounded boxes. `gooDistance` is the gap in CSS px (0 disables, smaller value wins per pair). Change it with `setEffects({ gooDistance })`. See [the demo](./playground/goo.html).
@@ -68,6 +69,7 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 - [src/index.js](./src/index.js): public controller and exports
 - [src/slug.js](./src/slug.js): opt-in `"gl-flip/slug"` entry point (`TtfParser`, `SlugRenderer`, `SlugSurface`)
 - [src/graph.js](./src/graph.js): opt-in `"gl-flip/graph"` entry point (`RenderGraph` and post-layer presets)
+- [src/debug.js](./src/debug.js): opt-in `"gl-flip/debug"` entry point (`DebugHUD`)
 - [src/core/Parking.js](./src/core/Parking.js): HTML-in-Canvas parking
 - [src/core/DrawableSurface.js](./src/core/DrawableSurface.js): live surfaces, feature detection
 - [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets, shader uniforms and the layer's internal programs
