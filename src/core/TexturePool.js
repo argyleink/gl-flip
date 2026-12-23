@@ -231,16 +231,8 @@ export class TexturePool {
       Boolean(gl && canvas && "texElementSubImage2D" in gl && "requestPaint" in canvas);
 
     this._resizeObserver = new ResizeObserver((items) => {
-      for (const item of items) {
-        const entry = this.entries.get(item.target);
-        if (!entry) continue;
-        const box = unrotatedBox(item.target);
-        if (
-          Math.abs(box.w - entry.lastCssW) > 0.5 ||
-          Math.abs(box.h - entry.lastCssH) > 0.5
-        ) {
-          this.markDirty(item.target);
-        }
+      for (const { target } of items) {
+        if (this.entries.has(target)) this._resized(target, unrotatedBox(target));
       }
     });
 
@@ -293,6 +285,8 @@ export class TexturePool {
       texFrom: null,
       texTo: this._createSlot(),
       dirty: true,
+      // { w, h, look } of the parked snapshot in texTo, until the element changes
+      cover: null,
       version: 0,
       lastCssW: 0,
       lastCssH: 0,
@@ -326,8 +320,20 @@ export class TexturePool {
     const entry = this.entries.get(el);
     if (entry) {
       entry.dirty = true;
+      entry.cover = null;
       entry.version++;
     }
+  }
+
+  _resized(el, box) {
+    const entry = this.entries.get(el);
+    const near = (w, h) => Math.abs(box.w - w) <= 0.5 && Math.abs(box.h - h) <= 0.5;
+    if (near(entry.lastCssW, entry.lastCssH)) return;
+    // A parked box and its slot can differ by 1/64px, so a fluid card reports
+    // a resize on every landing. Its snapshot can still cover the next one.
+    const { cover } = entry;
+    this.markDirty(el);
+    if (cover && near(cover.w, cover.h)) entry.cover = cover;
   }
 
   hasTexture(el) {
@@ -368,8 +374,9 @@ export class TexturePool {
    * Tier 1: copies a parked element's latest paint snapshot into `texTo`.
    * Only valid once the browser recorded one (the first canvas `paint` event
    * after the element was parked). Returns false if there is no snapshot yet.
+   * `cover` ({ w, h, look }) is what hasCover() compares on the next flight.
    */
-  uploadParked(el, capacity = null) {
+  uploadParked(el, capacity = null, cover = null) {
     const entry = this.register(el);
     entry.hic = true;
     entry.lastUsed = performance.now();
@@ -411,6 +418,7 @@ export class TexturePool {
     entry.version++;
     this._tier1Uploads = (this._tier1Uploads || 0) + 1;
     entry.dirty = false;
+    entry.cover = cover;
     entry.snapshotValid = true;
     this._enforceBudget(el);
     return true;
@@ -420,6 +428,17 @@ export class TexturePool {
   hasValidTexture(el) {
     const entry = this.entries.get(el);
     return Boolean(entry && !entry.dirty && entry.texTo.w > 1);
+  }
+
+  /**
+   * True when texTo can stand in for the element on the one frame before its
+   * new snapshot exists: it is valid, or only a subpixel resize report made it
+   * dirty and the element still has the `look` it was uploaded with.
+   */
+  hasCover(el, look) {
+    if (this.hasValidTexture(el)) return true;
+    const entry = this.entries.get(el);
+    return Boolean(entry?.cover && entry.texTo.w > 1 && entry.cover.look === look);
   }
 
   upload(el, { force = false, raster = false, upgrade = true } = {}) {
@@ -480,6 +499,7 @@ export class TexturePool {
     }
 
     entry.dirty = false;
+    entry.cover = null;
     this._enforceBudget(el);
     return entry;
   }
