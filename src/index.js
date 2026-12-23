@@ -226,7 +226,11 @@ export class GlFlip {
     }
     for (const t of tracks) this._unhide(t);
     const pool = this.glass.pool;
-    const cached = new Set(tracks.filter((t) => pool.hasValidTexture(t.el)).map((t) => t.el));
+    const cached = new Set();
+    for (const t of tracks) {
+      t.look = this._look(t.el);
+      if (pool.hasCover(t.el, t.look)) cached.add(t.el);
+    }
     const rejected = parking.parkMany(tracks.map((t) => t.el));
     if (rejected.size) this._toRasterAll(tracks.filter((t) => rejected.has(t.el)));
     let ghosts = false;
@@ -259,6 +263,16 @@ export class GlFlip {
     if (ghosts) parking.alignGhosts();
   }
 
+  /**
+   * Colors a theme or an ancestor's class can change without touching the
+   * element. Null for form fields: typing changes their paint, not their DOM.
+   */
+  _look(el) {
+    if (el.matches(FIELDS) || el.querySelector(FIELDS)) return null;
+    const cs = getComputedStyle(el);
+    return `${cs.color}|${cs.backgroundColor}|${cs.borderTopColor}|${cs.backgroundImage}`;
+  }
+
   _dropGhost(track) {
     if (!track.ghost) return;
     track.ghost = false;
@@ -273,10 +287,14 @@ export class GlFlip {
    */
   _uploadParked(list) {
     const pool = this.glass.pool;
-    for (const track of list) {
-      if (!track.parked || track.preserve || !(track.needsUpload || track.texEntry.dirty)) continue;
+    const due = list.filter((t) => t.parked && !t.preserve && (t.needsUpload || t.texEntry.dirty));
+    // Hovered, or a theme switched, since it parked: don't keep this snapshot
+    // as a cover. Read for all first: dropping a ghost below dirties styles.
+    for (const t of due) if (t.look && t.look !== this._look(t.el)) t.look = null;
+    for (const track of due) {
       if (this.stats.frames === track.parkedAt) continue;
-      if (pool.uploadParked(track.el)) {
+      const size = track.look ? this.glass.parking.parkedSize(track.el) : null;
+      if (pool.uploadParked(track.el, null, size && { w: size.w, h: size.h, look: track.look })) {
         track.needsUpload = false;
         this._dropGhost(track);
       } else if (track.ghost && this.stats.frames - track.parkedAt > 4) {
@@ -1812,6 +1830,7 @@ export function createGlFlip(options) {
 export { DrawableSurface, supportsHtmlInCanvas } from "./core/DrawableSurface.js";
 export { Parking } from "./core/Parking.js";
 
+const FIELDS = "input,textarea,select";
 // Opacity in flight: near-critically damped, so a fade never overshoots past its ends
 const FADE = { stiffness: 170, damping: 25, mass: 1 };
 // Per snapshot: window scroll and each newly captured element's own opacity (with its live style)
