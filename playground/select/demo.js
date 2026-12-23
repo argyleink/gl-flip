@@ -395,7 +395,7 @@ if (stage) {
       this._openResyncCountdown = 2;
 
       this._syncTracksFromSample(this.morph.sample(state.gooDistance));
-      flip._renderNow();
+      flip._drawSoon();
       flip.wake();
       this._updateReadout("Opening — iOS 27 Liquid Glass Goo morph");
     }
@@ -435,7 +435,7 @@ if (stage) {
       this.handoffOpacity = 1;
 
       this._syncTracksFromSample(this.morph.sample(state.gooDistance));
-      flip._renderNow();
+      flip._drawSoon();
       flip.wake();
       this._updateReadout(
         state.placement === "aligned"
