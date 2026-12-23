@@ -1,0 +1,3 @@
+# The deployed playground loads the minified build. Locally it imports src/.
+[build]
+  command = "npm run build && node scripts/playground-dist.mjs"

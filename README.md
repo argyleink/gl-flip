@@ -23,7 +23,7 @@ Plain ES modules with no runtime dependencies. The source runs in the browser as
 
 ## Quick Start
 
-The playground imports `src/` directly, so it needs no install or build. Serve the repository over HTTP:
+The playground imports `src/` directly, so it needs no install or build. The deployed copy loads `dist/` instead ([`netlify.toml`](./netlify.toml)). Serve the repository over HTTP:
 
 ```bash
 python3 -m http.server 8080
