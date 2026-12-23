@@ -9,6 +9,7 @@ import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
+import { BeforePaint } from "./core/BeforePaint.js";
 import { boundsOf, nearestTurn, unrotatedBox } from "./core/Rotation.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
@@ -124,11 +125,11 @@ export class GlFlip {
     this._toDelete = [];
     this._ready = [];
     this._drawnSet = new Set();
-    // True from queuing a tick until the next task. See _coverNow().
-    this._afterTick = false;
-    this._coverQueued = false;
-    this._tickPort = new MessageChannel();
-    this._tickPort.port1.onmessage = () => { this._afterTick = false; };
+    this._ticking = false;
+    this._again = false;
+    this._disposed = false;
+    // The one place that draws, but for cards whose controls lay out live: see _paint()
+    this._beforePaint = new BeforePaint(() => this._renderNow());
 
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
@@ -141,13 +142,13 @@ export class GlFlip {
         // A parked element at rest would have to be redrawn on every scroll frame
         // (the glass layer is fixed); its slot scrolls natively for free. Measured
         // in the PR: go home.
-        if (this._homeIdle(() => true)) this._renderNow();
+        this._homeIdle(() => true);
       } else if (e.target instanceof Element) {
         // A nested scroller moved: idle parked elements inside it would stay
         // drawn where their slots were. Same as the document: go home. Asks the
         // slot, so hovered and dropped elements count too, not only flights.
         const records = this.glass.parking?.records;
-        if (records && this._homeIdle((t) => e.target.contains(records.get(t.el)?.ph ?? null))) this._renderNow();
+        if (records) this._homeIdle((t) => e.target.contains(records.get(t.el)?.ph ?? null));
       }
       if (this._hasMoving()) this._wake();
     };
@@ -158,7 +159,7 @@ export class GlFlip {
     // toolbar only reports through visualViewport.
     this._onResizeHome = () => {
       this._layoutDirty = true;
-      if (this._homeIdle(() => true)) this._renderNow();
+      this._homeIdle(() => true);
       this.wake();
     };
     window.addEventListener("resize", this._onResizeHome, { passive: true });
@@ -190,7 +191,7 @@ export class GlFlip {
       const el = this._parkedTarget(e.target);
       if (!el || this._bound.has(el)) return;
       const track = this.active.get(el);
-      if (track?.idle && this._homeIdle((t) => t === track)) this._renderNow();
+      if (track?.idle) this._homeIdle((t) => t === track);
     };
     this.glass.canvas.addEventListener("pointerover", this._onCanvasIntent);
     this.glass.canvas.addEventListener("focusin", this._onCanvasIntent);
@@ -204,7 +205,7 @@ export class GlFlip {
         // stale layers or omit a newly inserted sibling.
         track.preserve.invalidate();
       }
-      if (track?.idle && track.parked && this._homeIdle((t) => t === track)) this._renderNow();
+      if (track?.idle && track.parked) this._homeIdle((t) => t === track);
     };
     return parking;
   }
@@ -316,6 +317,7 @@ export class GlFlip {
     track.prevOpacity = track.el.style.opacity;
     // The priority marks this value as ours: an author write replaces it
     track.el.style.setProperty("opacity", "0", "important");
+    this._drawSoon(); // from now on the glass has to show it
   }
 
   /** Keeps an inline opacity the author set while the element was hidden. */
@@ -363,6 +365,7 @@ export class GlFlip {
     this._homeTrack(track);
     this._unhide(track);
     this.active.delete(track.el);
+    this._drawSoon(); // without it
   }
 
   _dropTrack(el) {
@@ -372,7 +375,7 @@ export class GlFlip {
     track.parked = false;
     this._unhide(track);
     this.active.delete(el);
-    this._coverNow();
+    this._drawSoon();
   }
 
   /** Homes settled (idle) parked tracks that match. Returns true if any moved. */
@@ -392,7 +395,7 @@ export class GlFlip {
     const ms = this.options.parkIdleMs;
     this._idleTimer = setTimeout(() => {
       const now = performance.now();
-      if (this._homeIdle((t) => now - t.idleSince >= ms - 4)) this._renderNow();
+      this._homeIdle((t) => now - t.idleSince >= ms - 4);
       for (const t of this.active.values()) if (t.idle) { this._scheduleIdleHome(); break; }
     }, ms);
   }
@@ -408,32 +411,17 @@ export class GlFlip {
     return false;
   }
 
-  /**
-   * Covers a change (newly hidden or homed elements) before the next paint.
-   * A tick that is already queued and has not run in this frame draws before
-   * that paint anyway, so drawing here too would only render the frame twice
-   * (once per staggered play() at 30ms apart, both landing in the same frame).
-   * Otherwise (loop asleep, or the same task that queued the tick, which may
-   * sit in a rAF callback so the tick is a frame away) draw once at the end of
-   * this task: still before its paint, but one draw for a batch of plays or
-   * for every element an author takes out of the canvas at once, not one each.
-   */
-  _coverNow() {
-    if ((this._rafId !== null && !this._afterTick) || this._coverQueued) return;
-    this._coverQueued = true;
-    queueMicrotask(() => {
-      if (!this._coverQueued) return; // disposed meanwhile
-      this._coverQueued = false;
-      this._renderNow();
-    });
+  /** Has the next paint show how things are at the end of the frame before it. */
+  _drawSoon() {
+    if (this.glass.isWebGL2) this._beforePaint.request();
   }
 
-  /** Redraws the glass layer right away (same task as a home, so no doubled frame). */
+  /** Draws every visible track. _drawSoon() is how to ask for it. */
   _renderNow(painted = false) {
     if (!this.glass.isWebGL2) return 0;
     const list = [];
     for (const t of this.active.values()) if (this._shouldRender(t)) list.push(t);
-    return this._draw(list, performance.now(), painted);
+    return this._draw(list, document.timeline.currentTime ?? performance.now(), painted);
   }
 
   /** Visible tracks on screen; driven tracks can opt out of culling (`cull: false`). */
@@ -513,8 +501,10 @@ export class GlFlip {
     const changed = e.changedElements || [];
     let any = false;
     let redraw = false;
+    let live = false;
     for (const track of this.active.values()) {
       if (track.preserve) {
+        live ||= track.preserve.liveLayout;
         if (!this._shouldRender(track)) continue;
         if (track.preserve.needsPaint(e.changedElements)) {
           if (!track.preserve.upload(e.changedElements)) {
@@ -534,7 +524,12 @@ export class GlFlip {
     // parked elements whose content changed, e.g. a caret blink or hover
     // state), wake for one frame instead of drawing here, which would land a
     // frame late.
-    if (redraw) this._renderNow(true);
+    // What this draws shows in the next frame, where the next draw would replace
+    // it. Only controls that lay out live have none: _draw() waits for this again.
+    if (redraw) {
+      if (live) this._renderNow(true);
+      else any = true;
+    }
     if (any && this._rafId === null) this._wake();
   }
 
@@ -836,7 +831,7 @@ export class GlFlip {
         this._homeTrack(track, { keepFlying: true });
       }
     }
-    if (homedIdle) this._coverNow();
+    if (homedIdle) this._drawSoon();
     // Scrolling since the last tick moved the page under the flying elements
     this._carryScroll(window.scrollX - this._lastScrollX, window.scrollY - this._lastScrollY);
     this._lastScrollX = window.scrollX;
@@ -1161,12 +1156,12 @@ export class GlFlip {
     // Parked after every measurement is done, in one batch
     if (toPark.length) this._parkTracks(toPark, plans);
     if (this.active.size > 0) {
-      // Paint frame 0 synchronously so WebGL covers newly hidden DOM elements on the very same commit
+      // The glass covers newly hidden elements in the same paint
       this._sleeping = false;
-      this._coverNow();
+      this._drawSoon();
       this._wake();
-    } else if (toCleanup.length > 0 && this.glass.isWebGL2) {
-      this.glass.clear();
+    } else if (toCleanup.length > 0) {
+      this._drawSoon();
     }
   }
 
@@ -1220,7 +1215,7 @@ export class GlFlip {
         this._lastScrollX = window.scrollX;
         this._lastScrollY = window.scrollY;
         this._sleeping = false;
-        this._renderNow();
+        this._drawSoon();
       } else {
         this._cancelHandoff(track);
         track.inTransition = false;
@@ -1334,7 +1329,7 @@ export class GlFlip {
       tracker.reset();
       tracker.add(e.clientX, e.clientY, e.timeStamp);
       this._sleeping = false;
-      this._renderNow();
+      this._drawSoon();
       this._wake();
     };
 
@@ -1461,7 +1456,6 @@ export class GlFlip {
     if (!track) return;
     this._finishTrack(track);
     if (this.active.size > 0) this._wake();
-    else if (this.glass.isWebGL2) this.glass.clear();
   }
 
   /** Release an element and drop its cached textures before permanent removal. */
@@ -1504,21 +1498,23 @@ export class GlFlip {
   }
 
   _wake() {
+    if (this._ticking) {
+      // From a body's step(), say. The tick queues the next one when it ends:
+      // queueing here too would start a second loop next to this one.
+      this._again = true;
+      return;
+    }
     if (this._rafId !== null) return;
-    this._sleeping = false;
     this._lastTime = performance.now();
     this._lastScrollX = window.scrollX;
     this._lastScrollY = window.scrollY;
-    this._rafId = requestAnimationFrame((now) => this._tick(now));
-    this._markTickQueued();
+    this._queueTick();
   }
 
-  // Until the next task, a queued tick may belong to the next frame: wake()
-  // or a tick can run inside a rAF callback, so _coverNow() keeps drawing.
-  _markTickQueued() {
-    if (this._afterTick) return;
-    this._afterTick = true;
-    this._tickPort.port2.postMessage(0);
+  _queueTick() {
+    if (this._disposed) return;
+    this._sleeping = false;
+    this._rafId = requestAnimationFrame((now) => this._tick(now));
   }
 
   /** Where a track's element really sits now: its slot when parked, else its own box. */
@@ -1530,6 +1526,20 @@ export class GlFlip {
 
   _tick(now) {
     this._rafId = null;
+    this._ticking = true;
+    this._again = false; // whether there is a next one
+    try {
+      this._step(now);
+    } finally {
+      this._ticking = false;
+      // A sleeping loop may never get another frame to release these references,
+      // and what a body that throws leaves behind is not for the next one
+      for (const list of [this._toRender, this._toReveal, this._toFinish, this._toDelete]) list.length = 0;
+      if (this._again) this._queueTick();
+    }
+  }
+
+  _step(now) {
     // Guard against negative dt when Safari's rAF display timestamp precedes performance.now()
     const dt = Math.max(0, Math.min((now - this._lastTime) / 1000, 0.033));
     this._lastTime = now;
@@ -1756,30 +1766,21 @@ export class GlFlip {
     if (newlyIdle) this._scheduleIdleHome();
 
     if (this.glass.parking?.count) this._uploadParked(toRender);
-    const draws = this._draw(toRender, now);
+    // Live controls take their size here. In the draw it would come after the
+    // page's layout, and set off another round of resize notifications.
+    for (const t of toRender) t.preserve?.update(t.spring.current);
+    this._drawSoon();
     this.stats.frames++;
 
     // Resting keepAlive (driven) tracks don't keep the loop running: the last
     // frame stays on the glass and the loop sleeps until wake().
     const pendingUpload = toRender.some((t) => t.parked && t.needsUpload);
-    // A sleeping loop may never get another frame to release these references.
-    toRender.length = 0;
-    toReveal.length = 0;
-    toFinish.length = 0;
-    toDelete.length = 0;
-    if (moving || scrolled || pendingUpload) {
-      this._rafId = requestAnimationFrame((t) => this._tick(t));
-      this._markTickQueued();
-    } else {
-      this._rafId = null;
-      this._sleeping = true;
-      if (this.active.size === 0) this.glass.clear();
-      // Resting driven tracks are still on the glass: report what is drawn
-      this.hud?.report(this, this.active.size ? draws : 0);
-    }
+    if (moving || scrolled || pendingUpload) this._again = true;
+    if (!this._again) this._sleeping = true;
   }
 
   dispose() {
+    this._disposed = true;
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
     window.removeEventListener("scroll", this._onScrollWake, { capture: true });
     window.removeEventListener("resize", this._onResizeHome);
@@ -1787,8 +1788,7 @@ export class GlFlip {
       window.visualViewport.removeEventListener("resize", this._onResizeHome);
     }
     clearTimeout(this._idleTimer);
-    this._tickPort.port1.close();
-    this._coverQueued = false;
+    this._beforePaint.dispose();
     this._mql.removeEventListener("change", this._onMqlChange);
     for (const track of [...this.active.values()]) this._finishTrack(track);
     this.active.clear();

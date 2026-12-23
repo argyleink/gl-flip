@@ -407,6 +407,7 @@ detach();                            // removes it, as does flip.dispose()
 | :--- | :--- |
 | `src/index.js` | Public `GlFlip` controller (`capture`, `play`, `transition`, `attachMagnetic`, `makeDraggable`, `drive`), offscreen/stationary culling, scroll-delta sync, and `prefers-reduced-motion` handling. |
 | `src/core/GlassLayer.js` | Strict singleton fixed full-screen WebGL2 `<canvas>` (`z-index: 900`), premultiplied alpha blending, shared 28×28 subdivided mesh, z-index draw sorting, and `webglcontextlost` recovery. |
+| `src/core/BeforePaint.js` | Runs the one render of a frame at its very end, after every callback of the page and before the paint. |
 | `src/core/Rotation.js` | Measure turned elements: the box before rotation, plus its angle. |
 | `src/core/ContentFit.js` | Match child geometry across layouts, choose layers and resolve axis timing. |
 | `src/core/Promotion.js` | Manage nested drawables, texture updates, clipping, hit testing and restoration. |

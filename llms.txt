@@ -74,6 +74,7 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 - [src/core/DrawableSurface.js](./src/core/DrawableSurface.js): live surfaces, feature detection
 - [src/core/ShaderPipeline.js](./src/core/ShaderPipeline.js): effect presets, shader uniforms and the layer's internal programs
 - [src/core/Physics.js](./src/core/Physics.js): springs and presets
+- [src/core/BeforePaint.js](./src/core/BeforePaint.js): the one render of a frame, right before the paint
 - [src/core/Rotation.js](./src/core/Rotation.js): unrotated boxes and angles of turned elements
 - [src/core/TexturePool.js](./src/core/TexturePool.js): rasterizer and texture cache
 - [src/core/GlassLayer.js](./src/core/GlassLayer.js): shared canvas
