@@ -859,15 +859,18 @@ export class GlFlip {
     for (const el of list) {
       const existing = this.active.get(el);
       if (existing) {
-        // Keep current GPU texture safely copied into texFrom so retargeting never loses content
-        if (pool && !interrupted.has(el)) pool.snapshotToFrom(el);
+        // The flight goes on drawing its own texture, so copy it only for a
+        // cross-fade. play() still can, if only it is told the content changed.
+        const cached = Boolean(pool && !interrupted.has(el) && pool.hasTexture(el));
+        if (cached && wantPreSnapshot) pool.snapshotToFrom(el);
         snapshot.set(el, {
           rect: { ...existing.spring.current, corners: existing.spring.current.corners?.slice() ?? null },
           authoredRadius: existing.spring.radius?.value,
           content: interrupted.get(el) ?? (preserve && !existing.inTransition && !existing.driven
             ? measureContent(el, this._measureBox(el), getComputedStyle(el)) : null),
           interrupted: true,
-          fromReady: Boolean(pool && !interrupted.has(el) && pool.hasTexture(el)),
+          fromReady: cached && wantPreSnapshot,
+          hadValidCache: cached,
           scroller: this._clippedIn(existing, scrollers),
         });
       } else {
@@ -1031,20 +1034,17 @@ export class GlFlip {
       }
       let texEntry;
       let fromReady = info.fromReady;
+      // Copy the old pixels only for a flight that cross-fades from them. With
+      // mix at 1 no preset shows texFrom, and a parked resize alone has no fade.
+      const wantsFrom = useHic ? contentChanged && (resized || info.interrupted) : contentChanged || resized;
+      if (wantsFrom && info.hadValidCache && !fromReady) {
+        this.glass.pool.snapshotToFrom(el);
+        fromReady = true;
+      }
       if (useHic) {
         // No rasterizing: the live snapshot arrives with the next paint event
-        if (!plan && resized && info.hadValidCache && !fromReady) {
-          this.glass.pool.snapshotToFrom(el);
-          fromReady = true;
-        }
         texEntry = this.glass.pool.register(el);
       } else {
-        // Only snapshot texFrom when a pre-mutation cached texture exists; avoids
-        // double-rasterizing and copying the new DOM onto itself on cold resizes.
-        if ((contentChanged || resized) && info.hadValidCache && !fromReady) {
-          this.glass.pool.snapshotToFrom(el);
-          fromReady = true;
-        }
         texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
       }
       const crossFade = useHic
