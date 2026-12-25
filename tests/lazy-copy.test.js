@@ -8,7 +8,7 @@ const FROM = { x: 0, y: 0, w: 70, h: 80, radius: 0 };
 /** Interrupts one flying card. Counts texture copies up to play() and in all, and reads the fade it starts. */
 function interrupt({ parked = false, resized = false, hasTexture = true, captureOpts = {}, playOpts = captureOpts }) {
   const el = { style: {} };
-  const track = { el, spring: new SpringRect(FROM), inTransition: true };
+  const track = { el, spring: new SpringRect(FROM), inTransition: true, texEntry: {} };
   const calls = [];
   const box = { x: 40, y: 0, w: resized ? 140 : 70, h: 80, angle: 0 };
   const flip = Object.assign(Object.create(GlFlip.prototype), {
@@ -18,6 +18,7 @@ function interrupt({ parked = false, resized = false, hasTexture = true, capture
       isWebGL2: true,
       syncViewport() {},
       pool: {
+        entries: new Map(),
         hasTexture: () => hasTexture,
         snapshotToFrom: () => calls.push("copy"),
         register: () => ({}),

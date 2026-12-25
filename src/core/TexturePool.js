@@ -194,6 +194,9 @@ function applyTextTransform(str, transform) {
 
 const IS_WEBKIT = typeof navigator !== "undefined" && navigator.vendor === "Apple Computer, Inc.";
 
+/** Captured, with play() still to come: texTo has to stay what capture() saw, to fade from. */
+export const isHeld = ({ hold }) => Boolean(hold) && performance.now() < hold.until;
+
 export class TexturePool {
   constructor(gl, canvas, { maxBytes = 128 * 1024 * 1024 } = {}) {
     this.gl = gl;
@@ -291,6 +294,8 @@ export class TexturePool {
       lastCssW: 0,
       lastCssH: 0,
       noUpgrade: !upgrade,
+      // { until }, shared by all that was captured together: see isHeld()
+      hold: null,
       lastUsed: performance.now(),
       mo,
     };
@@ -361,7 +366,7 @@ export class TexturePool {
     const run = () => {
       const entry = this.entries.get(el);
       // Parked (HTML-in-Canvas) entries never need the rasterizer
-      if (entry && entry.dirty && !entry.hic) this.upload(el, { upgrade: !entry.noUpgrade });
+      if (entry && entry.dirty && !entry.hic && !isHeld(entry)) this.upload(el, { upgrade: !entry.noUpgrade });
     };
     if ("requestIdleCallback" in window) {
       requestIdleCallback(run, { timeout: 400 });
@@ -563,9 +568,12 @@ export class TexturePool {
       }
       // Pull next valid job (skipping stale/disconnected/parked entries in one pass)
       let job = null;
+      const held = [];
       while (this._foQueue.length > 0) {
         const cand = this._foQueue.shift();
-        if (
+        if (isHeld(cand.entry)) {
+          held.push(cand);
+        } else if (
           this.entries.get(cand.el) === cand.entry &&
           cand.entry.version === cand.version &&
           cand.el.isConnected &&
@@ -575,6 +583,7 @@ export class TexturePool {
           break;
         }
       }
+      this._foQueue.unshift(...held);
       if (job) this._runForeignObjectUpgrade(job.el, job.entry, job.version);
       if (this._foQueue.length > 0) this._pumpForeignObjectQueue();
     }, 16);
