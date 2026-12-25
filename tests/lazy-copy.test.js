@@ -18,6 +18,7 @@ function interrupt({ parked = false, resized = false, hasTexture = true, capture
       isWebGL2: true,
       syncViewport() {},
       pool: {
+        entries: new Map(),
         hasTexture: () => hasTexture,
         snapshotToFrom: () => calls.push("copy"),
         register: () => ({}),

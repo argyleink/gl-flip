@@ -194,6 +194,9 @@ function applyTextTransform(str, transform) {
 
 const IS_WEBKIT = typeof navigator !== "undefined" && navigator.vendor === "Apple Computer, Inc.";
 
+/** Captured, with play() still to come: texTo has to stay what capture() saw, to fade from. */
+export const isHeld = ({ hold }) => Boolean(hold) && performance.now() < hold.until;
+
 export class TexturePool {
   constructor(gl, canvas, { maxBytes = 128 * 1024 * 1024 } = {}) {
     this.gl = gl;
@@ -291,8 +294,8 @@ export class TexturePool {
       lastCssW: 0,
       lastCssH: 0,
       noUpgrade: !upgrade,
-      // Until then texTo stays what capture() saw: play() may have to fade from it
-      heldUntil: 0,
+      // { until }, shared by all that was captured together: see isHeld()
+      hold: null,
       lastUsed: performance.now(),
       mo,
     };
@@ -363,7 +366,7 @@ export class TexturePool {
     const run = () => {
       const entry = this.entries.get(el);
       // Parked (HTML-in-Canvas) entries never need the rasterizer
-      if (entry && entry.dirty && !entry.hic && performance.now() >= entry.heldUntil) this.upload(el, { upgrade: !entry.noUpgrade });
+      if (entry && entry.dirty && !entry.hic && !isHeld(entry)) this.upload(el, { upgrade: !entry.noUpgrade });
     };
     if ("requestIdleCallback" in window) {
       requestIdleCallback(run, { timeout: 400 });
@@ -568,7 +571,7 @@ export class TexturePool {
       const held = [];
       while (this._foQueue.length > 0) {
         const cand = this._foQueue.shift();
-        if (performance.now() < cand.entry.heldUntil) {
+        if (isHeld(cand.entry)) {
           held.push(cand);
         } else if (
           this.entries.get(cand.el) === cand.entry &&

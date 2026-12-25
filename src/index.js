@@ -9,6 +9,7 @@ import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
 import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
+import { isHeld } from "./core/TexturePool.js";
 import { BeforePaint } from "./core/BeforePaint.js";
 import { boundsOf, nearestTurn, unrotatedBox } from "./core/Rotation.js";
 
@@ -117,6 +118,7 @@ export class GlFlip {
     this._lastTime = 0;
     this._sleeping = true;
     this._layoutDirty = false;
+    this._hold = null; // of the captures since the last frame
     // Reusable per-frame scratch buffers to avoid GC churn inside _tick/_draw
     this._reachBox = { x: 0, y: 0, w: 0, h: 0 };
     this._toRender = [];
@@ -866,7 +868,7 @@ export class GlFlip {
         // cross-fade. play() still can, if only it is told the content changed.
         const cached = Boolean(pool && !interrupted.has(el) && pool.hasTexture(el));
         if (cached && wantPreSnapshot) pool.snapshotToFrom(el);
-        existing.texEntry.heldUntil = performance.now() + HOLD_MS;
+        existing.texEntry.hold = this._hold ??= { until: performance.now() + HOLD_MS };
         snapshot.set(el, {
           rect: { ...existing.spring.current, corners: existing.spring.current.corners?.slice() ?? null },
           authoredRadius: existing.spring.radius?.value,
@@ -979,6 +981,9 @@ export class GlFlip {
     const clips = new Map();
 
     for (const [el, info] of snapshot.entries()) {
+      // Also for what was captured along with it and is not played
+      const hold = this.glass.pool?.entries.get(el)?.hold;
+      if (hold) hold.until = 0;
       const box = this._measureBox(el, Boolean(info.rect.angle));
       const hiddenOrOffscreen =
         box.w === 0 ||
@@ -1051,7 +1056,6 @@ export class GlFlip {
       } else {
         texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
       }
-      texEntry.heldUntil = 0;
       const crossFade = useHic
         ? contentChanged && fromReady
         : contentChanged || (resized && fromReady);
@@ -1566,6 +1570,7 @@ export class GlFlip {
     // Guard against negative dt when Safari's rAF display timestamp precedes performance.now()
     const dt = Math.max(0, Math.min((now - this._lastTime) / 1000, 0.033));
     this._lastTime = now;
+    this._hold = null;
 
     const scrollDx = window.scrollX - this._lastScrollX;
     const scrollDy = window.scrollY - this._lastScrollY;
@@ -1603,7 +1608,7 @@ export class GlFlip {
       const resized = Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5;
       // Captured, with play() still to come: a new size or picture shown now would
       // pop in ahead of the flight that brings it, and overwrite what it fades from
-      const held = resized && performance.now() < track.texEntry.heldUntil;
+      const held = resized && isHeld(track.texEntry);
       if (held) this._layoutDirty = true; // look again next frame
       if (resized && !held) {
         if (track.parked) {
@@ -1742,6 +1747,10 @@ export class GlFlip {
         resting = true;
       }
 
+      // Landing would show the element as it is now. Nor may the loop sleep: it
+      // has to see the wait end if nobody calls play().
+      if (resting && isHeld(track.texEntry)) resting = false;
+
       if (!resting) moving = true;
 
       if (resting && !track.keepAlive) {
@@ -1843,7 +1852,7 @@ export { Parking } from "./core/Parking.js";
 const FIELDS = "input,textarea,select";
 // Opacity in flight: near-critically damped, so a fade never overshoots past its ends
 const FADE = { stiffness: 170, damping: 25, mass: 1 };
-// How long an interrupted card keeps its old size and picture while its play() is still to come
+// How long an interrupted card stays up with its old size and picture while its play() is still to come
 const HOLD_MS = 1000;
 // Per snapshot: window scroll and each newly captured element's own opacity (with its live style)
 const SNAP_META = new WeakMap();
