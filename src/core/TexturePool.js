@@ -291,6 +291,8 @@ export class TexturePool {
       lastCssW: 0,
       lastCssH: 0,
       noUpgrade: !upgrade,
+      // Until then texTo stays what capture() saw: play() may have to fade from it
+      heldUntil: 0,
       lastUsed: performance.now(),
       mo,
     };
@@ -361,7 +363,7 @@ export class TexturePool {
     const run = () => {
       const entry = this.entries.get(el);
       // Parked (HTML-in-Canvas) entries never need the rasterizer
-      if (entry && entry.dirty && !entry.hic) this.upload(el, { upgrade: !entry.noUpgrade });
+      if (entry && entry.dirty && !entry.hic && performance.now() >= entry.heldUntil) this.upload(el, { upgrade: !entry.noUpgrade });
     };
     if ("requestIdleCallback" in window) {
       requestIdleCallback(run, { timeout: 400 });
@@ -563,9 +565,12 @@ export class TexturePool {
       }
       // Pull next valid job (skipping stale/disconnected/parked entries in one pass)
       let job = null;
+      const held = [];
       while (this._foQueue.length > 0) {
         const cand = this._foQueue.shift();
-        if (
+        if (performance.now() < cand.entry.heldUntil) {
+          held.push(cand);
+        } else if (
           this.entries.get(cand.el) === cand.entry &&
           cand.entry.version === cand.version &&
           cand.el.isConnected &&
@@ -575,6 +580,7 @@ export class TexturePool {
           break;
         }
       }
+      this._foQueue.unshift(...held);
       if (job) this._runForeignObjectUpgrade(job.el, job.entry, job.version);
       if (this._foQueue.length > 0) this._pumpForeignObjectQueue();
     }, 16);

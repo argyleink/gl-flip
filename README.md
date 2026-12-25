@@ -133,7 +133,7 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `setReducedMotionOverride(bool)` | Force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
 
-Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`, `scrollClip` and the resize options below. Elements that start and land in the same scroll container are clipped to it in flight and ride its scroll; `scrollClip: false` lets them fly over its edges. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout.
+Per-call `opts` for `transition()` / `play()`: `contentChanged`, `forceUpload`, `vertexEffect`, `fragmentEffect`, `gooDistance`, `physics`, `zIndex`, `vx`, `vy` (impulse velocity in px/s), `keepAlive`, `scrollClip` and the resize options below. Elements that start and land in the same scroll container are clipped to it in flight and ride its scroll; `scrollClip: false` lets them fly over its edges. If you call `capture()` and `play()` separately, pass the same options to both so `capture()` measures the right starting layout. They can be frames apart: an element that was already flying keeps its old size and picture until `play()`, for up to a second.
 
 An element's own opacity flies with its move: change it in `mutate()` (class or inline) and it fades from what was on screen to the new value, also when interrupted. Don't put a CSS `transition` on `opacity` for the same element, or the flight reads the transition's start value as its end. An element that ends below full opacity is drawn by the raster tier.
 

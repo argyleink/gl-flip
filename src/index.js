@@ -229,7 +229,10 @@ export class GlFlip {
     const cached = new Set();
     for (const t of tracks) {
       t.look = this._look(t.el);
-      if (pool.hasCover(t.el, t.look)) cached.add(t.el);
+      // A fade that starts now shows the old picture, not the element as it is
+      const { mix } = t.spring;
+      const fading = mix.value === 0 && mix.target === 1 && t.texEntry.texFrom && pool.hasTexture(t.el);
+      if (fading || pool.hasCover(t.el, t.look)) cached.add(t.el);
     }
     const rejected = parking.parkMany(tracks.map((t) => t.el));
     if (rejected.size) this._toRasterAll(tracks.filter((t) => rejected.has(t.el)));
@@ -863,6 +866,7 @@ export class GlFlip {
         // cross-fade. play() still can, if only it is told the content changed.
         const cached = Boolean(pool && !interrupted.has(el) && pool.hasTexture(el));
         if (cached && wantPreSnapshot) pool.snapshotToFrom(el);
+        existing.texEntry.heldUntil = performance.now() + HOLD_MS;
         snapshot.set(el, {
           rect: { ...existing.spring.current, corners: existing.spring.current.corners?.slice() ?? null },
           authoredRadius: existing.spring.radius?.value,
@@ -1047,6 +1051,7 @@ export class GlFlip {
       } else {
         texEntry = this.glass.pool.upload(el, { force: contentChanged || resized });
       }
+      texEntry.heldUntil = 0;
       const crossFade = useHic
         ? contentChanged && fromReady
         : contentChanged || (resized && fromReady);
@@ -1595,7 +1600,12 @@ export class GlFlip {
         turned = true;
       }
 
-      if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
+      const resized = Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5;
+      // Captured, with play() still to come: a new size or picture shown now would
+      // pop in ahead of the flight that brings it, and overwrite what it fades from
+      const held = resized && performance.now() < track.texEntry.heldUntil;
+      if (held) this._layoutDirty = true; // look again next frame
+      if (resized && !held) {
         if (track.parked) {
           // The snapshot follows the parked element; only the geometry moves
           s.x.target = live.x;
@@ -1833,6 +1843,8 @@ export { Parking } from "./core/Parking.js";
 const FIELDS = "input,textarea,select";
 // Opacity in flight: near-critically damped, so a fade never overshoots past its ends
 const FADE = { stiffness: 170, damping: 25, mass: 1 };
+// How long an interrupted card keeps its old size and picture while its play() is still to come
+const HOLD_MS = 1000;
 // Per snapshot: window scroll and each newly captured element's own opacity (with its live style)
 const SNAP_META = new WeakMap();
 // Running animations of the no-WebGL fallback, per element
