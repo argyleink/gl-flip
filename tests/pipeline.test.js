@@ -53,6 +53,40 @@ test("internal programs declare only the uniforms they read", () => {
   assert.equal(pipeline.getStats().cachedPrograms, 5);
 });
 
+test("starting up never waits for a shader to link", () => {
+  const gl = fakeGl();
+  const DONE = 4;
+  let linked = false;
+  const waits = [];
+  gl.getExtension = () => ({ COMPLETION_STATUS_KHR: DONE });
+  gl.getProgramParameter = (program, name) => {
+    if (name === DONE) return linked;
+    waits.push(program); // LINK_STATUS blocks until the driver is done
+    return true;
+  };
+  const pipeline = new ShaderPipeline(gl);
+  assert.equal(waits.length, 0);
+
+  // A draw that comes first waits for the stand-in only, once
+  const standIn = pipeline.getProgram("cloth", "liquidGlass");
+  assert.ok(standIn.ready);
+  assert.equal(standIn, pipeline.getProgram("none", "none"));
+  assert.equal(standIn, pipeline.getInternal("plain"));
+  assert.deepEqual(waits, [standIn.program]);
+
+  linked = true;
+  assert.notEqual(pipeline.getProgram("cloth", "liquidGlass"), standIn);
+});
+
+test("a shader error throws, a lost context does not", () => {
+  const gl = fakeGl();
+  gl.getProgramParameter = () => false;
+  gl.isContextLost = () => false;
+  assert.throws(() => new ShaderPipeline(gl).getProgram("none", "none"), /Shader Link Error/);
+  gl.isContextLost = () => true;
+  assert.doesNotThrow(() => new ShaderPipeline(gl).getProgram("none", "none"));
+});
+
 test("preset sources are unchanged by sharing GLSL with the internal programs", () => {
   const { vsSource, fsSource } = ShaderPipeline.prototype._buildSources("cloth", "dissolve");
   assert.doesNotMatch(vsSource + fsSource, /\$\{/);

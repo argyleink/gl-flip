@@ -101,6 +101,7 @@ export class GlassLayer {
     };
     this._onContextRestored = () => {
       this.contextLost = false;
+      this.pipeline._disposed = true; // ends its pre-warm: those programs are gone
       this.pipeline = new ShaderPipeline(this.gl);
       this.pool = new TexturePool(this.gl, this.canvas, {
         maxBytes: this._maxVramMB * 1024 * 1024,
