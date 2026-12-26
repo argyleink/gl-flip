@@ -341,7 +341,9 @@ export class ShaderPipeline {
     this.goo = new Goo(this);
     this.cache = new Map();
     this.parallelExt = gl.getExtension("KHR_parallel_shader_compile");
-    this._fallbackEntry = this._createProgramSync("none", "none");
+    // Stands in for programs that still compile. Only started here: asking for
+    // its link status now would block the page until the driver is done.
+    this._fallbackEntry = this._startAsyncCompile("none", "none");
     this._disposed = false;
   }
 
@@ -421,6 +423,12 @@ export class ShaderPipeline {
       return entry;
     }
 
+    return this._getFallback();
+  }
+
+  /** The flat program, waiting for it to link if a draw comes before that. */
+  _getFallback() {
+    if (!this._fallbackEntry.ready) this._finalizeEntry(this._fallbackEntry);
     return this._fallbackEntry;
   }
 
@@ -441,7 +449,7 @@ export class ShaderPipeline {
       return entry;
     }
 
-    return this._fallbackEntry;
+    return this._getFallback();
   }
 
   /**
@@ -622,7 +630,8 @@ export class ShaderPipeline {
 
   _finalizeEntry(entry, singleTexture = this.singleTexture) {
     const gl = this.gl;
-    if (!gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
+    // A lost context reports every program as unlinked: that is not a shader error
+    if (!gl.getProgramParameter(entry.program, gl.LINK_STATUS) && !gl.isContextLost()) {
       throw new Error(`GlFlip Shader Link Error:\n${gl.getProgramInfoLog(entry.program)}`);
     }
     gl.deleteShader(entry.vs);
