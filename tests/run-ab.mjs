@@ -47,7 +47,8 @@ async function parity(cdp) {
     await cdp.load(`${origin}/tests/ab-lab.html`, { dpr });
     // Same build on both sides: anything but zero here is the harness, not the code
     const control = await cdp.eval(`abParity({ a: "base", b: "base" })`);
-    for (const b of builds.slice(1)) {
+    // wt+copy: the working tree with a copy pass on attachGraph()
+    for (const b of [...builds.slice(1), "wt+copy"]) {
       await cdp.load(`${origin}/tests/ab-lab.html`, { dpr });
       const r = await cdp.eval(`abParity({ a: "base", b: "${b}" })`);
       report.parity.push({ build: b, control: control.worst, ...r });

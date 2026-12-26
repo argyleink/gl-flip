@@ -11,6 +11,7 @@ import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js
 import { Promotion } from "./core/Promotion.js";
 import { isHeld } from "./core/TexturePool.js";
 import { BeforePaint } from "./core/BeforePaint.js";
+import { LayerGraph } from "./core/LayerGraph.js";
 import { boundsOf, nearestTurn, unrotatedBox } from "./core/Rotation.js";
 
 export { PHYSICS_PRESETS, VERTEX_PRESETS, FRAGMENT_PRESETS, VelocityTracker };
@@ -97,6 +98,7 @@ export class GlFlip {
       maxVramMB: this.options.maxVramMB,
     });
     this.hud = null; // set by attachDebugHUD() from gl-flip/debug
+    this._graph = null; // set by attachGraph()
 
     this._mql = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.reducedMotion = this._mql.matches;
@@ -436,6 +438,7 @@ export class GlFlip {
 
   /** Has the next paint show how things are at the end of the frame before it. */
   _drawSoon() {
+    if (this._graph) this._graph.fresh = true;
     if (this.glass.isWebGL2) this._beforePaint.request();
   }
 
@@ -505,7 +508,14 @@ export class GlFlip {
       drawn.clear();
     }
     const distance = this.reducedMotion ? null : this.options.gooDistance;
-    const draws = this.glass.renderItems(ready, now * 0.001, blurAmt, distance);
+    const graph = this._graph;
+    let draws;
+    if (graph) {
+      if (painted) graph.fresh = true;
+      draws = graph.draw(ready, now * 0.001, blurAmt, distance, { direct: this.reducedMotion, asleep: this._sleeping });
+      // Not _drawSoon(): the cards did not change, only the graph needs this frame
+      if (graph.fading) this._beforePaint.request();
+    } else draws = this.glass.renderItems(ready, now * 0.001, blurAmt, distance);
     ready.length = 0;
     this.hud?.report(this, draws);
     return draws;
@@ -556,6 +566,27 @@ export class GlFlip {
     if (any && this._rafId === null) this._wake();
   }
 
+  /**
+   * Draws the whole glass layer through a render graph from gl-flip/graph, for
+   * what a card's own shader cannot do: trails, bloom, goo across many cards.
+   * `build(gl, cards)` returns the graph, with `graph.scene(cards)` as its
+   * scene. It runs now, and again after a lost context. One graph at a time: a
+   * second one replaces the first. Returns a function that detaches it.
+   */
+  attachGraph(build) {
+    if (!this.glass.isWebGL2) return () => {};
+    const graph = new LayerGraph(this.glass, build);
+    if (this.active.size || this._graph) this._drawSoon();
+    this._graph?.dispose();
+    this._graph = graph;
+    return () => {
+      if (this._graph !== graph) return;
+      graph.dispose();
+      this._graph = null;
+      this._drawSoon(); // what the graph left on the glass goes with it
+    };
+  }
+
   setEffects({ vertexEffect, fragmentEffect, gooDistance } = {}) {
     if (gooDistance !== undefined) {
       this.options.gooDistance = gooDistance;
@@ -585,6 +616,7 @@ export class GlFlip {
 
   setReducedMotionOverride(val) {
     this.reducedMotion = Boolean(val);
+    if (this._graph) this._drawSoon(); // a trail may still be fading with no card left to wake for
     this.wake();
   }
 
@@ -1818,6 +1850,7 @@ export class GlFlip {
 
   dispose() {
     this._disposed = true;
+    const drawn = this.active.size > 0 || this._graph || this._beforePaint.pending;
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
     window.removeEventListener("scroll", this._onScrollWake, { capture: true });
     window.removeEventListener("resize", this._onResizeHome);
@@ -1836,6 +1869,9 @@ export class GlFlip {
       c.removeEventListener("focusin", this._onCanvasIntent);
       if (this.glass.pool) this.glass.pool.onMutate = null;
     }
+    this._graph?.dispose();
+    this._graph = null;
+    if (drawn) this.glass.clear(); // the last frame would stay up: nothing draws after this
     this.hud?.dispose();
     this.hud = null;
   }

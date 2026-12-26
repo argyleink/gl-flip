@@ -38,6 +38,10 @@ export class BeforePaint {
     this._observer = new ResizeObserver(() => this._report());
   }
 
+  get pending() {
+    return this._at >= 0 || this._again > 0;
+  }
+
   request() {
     if (this._running) {
       this._again ||= requestAnimationFrame(() => {

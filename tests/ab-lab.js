@@ -18,11 +18,43 @@ async function load(impl) {
 // Compile on demand and in the calling task, so no sample ever measures a
 // fallback program or a background link.
 async function makeGlass(impl) {
+  if (impl === "wt+copy") return makeCopy();
   const GlassLayer = await load(impl);
   const glass = new GlassLayer();
   glass.pipeline.prewarm = () => {};
   glass.pipeline.parallelExt = null;
   return glass;
+}
+
+// The working tree as a page uses attachGraph(): GlFlip's own draw, through one
+// pass that copies its input. It has to come out as if nothing was attached.
+async function makeCopy() {
+  const { createGlFlip } = await import("../src/index.js");
+  const { RenderGraph } = await import("../src/graph.js");
+  const flip = createGlFlip();
+  const { glass } = flip;
+  flip.setReducedMotionOverride(false);
+  glass.pipeline.prewarm = () => {};
+  glass.pipeline.parallelExt = null;
+  flip.attachGraph((gl, cards) => {
+    const graph = new RenderGraph(gl);
+    return graph.output(graph.shader(`#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform sampler2D uSrc;
+      out vec4 fragColor;
+      void main() { fragColor = texture(uSrc, vUv); }`).connect("uSrc", graph.scene(cards)));
+  });
+  return {
+    gl: glass.gl,
+    canvas: glass.canvas,
+    renderItems(items, time, blur, goo) {
+      Object.assign(flip.options, { motionBlur: blur, gooDistance: goo });
+      flip._draw(items, time * 1000);
+      if (!flip._graph.vramBytes) throw new Error("the copy pass did not run");
+    },
+    dispose() { flip.dispose(); glass.dispose(); },
+  };
 }
 
 // ---------------------------------------------------------------------------

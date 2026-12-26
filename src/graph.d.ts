@@ -43,6 +43,15 @@ export class RenderGraph {
   feedback(fragSource: string, uniforms?: Record<string, UniformValue>, options?: NodeOptions): FeedbackNode;
   output(node: GraphNode | MiniNode): this;
   render(time?: number): number;
+  /**
+   * Call after `render()`. True once rendering the same scene again would draw the
+   * same picture, so a loop can stop. Always true without feedback nodes. With
+   * them the GPU compares their last two frames, and the answer takes a few
+   * frames. Pass true when the scene changed since the last call.
+   */
+  settled(sceneChanged?: boolean): boolean;
+  /** Frees every target and what feedback nodes remember. The next `render()` starts over. */
+  release(): void;
   dispose(): void;
 }
 

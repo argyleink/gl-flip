@@ -32,11 +32,12 @@ export class DebugHUD {
   }
 
   /** GlFlip calls this after each draw and once more when its loop goes to sleep. */
-  report({ active, glass, reducedMotion, _sleeping }, drawCalls) {
+  report({ active, glass, reducedMotion, _sleeping, _graph }, drawCalls) {
     this.update({
       activeCount: active.size,
       drawCalls,
-      sleeping: _sleeping,
+      sleeping: _sleeping && !_graph?.fading,
+      graphBytes: _graph?.vramBytes ?? 0,
       parked: glass.parking?.count || 0,
       poolStats: glass.isWebGL2
         ? glass.pool.getStats()
@@ -46,7 +47,7 @@ export class DebugHUD {
     });
   }
 
-  update({ activeCount, drawCalls, sleeping, poolStats, shaderStats, reducedMotion, parked = 0 }) {
+  update({ activeCount, drawCalls, sleeping, poolStats, shaderStats, reducedMotion, parked = 0, graphBytes = 0 }) {
     this._frames++;
     const now = performance.now();
     if (now - this._lastFpsTime >= 350) {
@@ -67,7 +68,7 @@ export class DebugHUD {
       <div>Tier: ${poolStats.tier}</div>
       <div>Springs: ${activeCount} · Draws: ${drawCalls} · Parked: ${parked}</div>
       <div>Shaders: ${shaderStats?.readyPrograms ?? 0}/${shaderStats?.cachedPrograms ?? 0} (${parallel})</div>
-      <div>VRAM: ${poolStats.vramMB} / ${poolStats.budgetMB} MB (${poolStats.cachedElements} els)</div>
+      <div>VRAM: ${poolStats.vramMB} / ${poolStats.budgetMB} MB (${poolStats.cachedElements} els)${graphBytes ? ` + ${(graphBytes / 1048576).toFixed(1)} MB graph` : ""}</div>
       <div>Reduced Motion: ${reducedMotion ? "ON" : "OFF"}</div>
     `;
   }

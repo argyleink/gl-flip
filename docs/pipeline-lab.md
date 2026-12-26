@@ -3,7 +3,7 @@
 Three ideas, each built and measured against the code it would replace.
 
 1. Give the glass layer smaller shaders. Three programs ship. Two broader versions of the idea were built, measured and dropped.
-2. Split work into passes with a texture-node graph. It ships as the opt-in `gl-flip/graph`. GlFlip does not draw through it.
+2. Split work into passes with a texture-node graph. It ships as the opt-in `gl-flip/graph`. `flip.attachGraph()` draws the glass layer through it.
 3. Draw text from font outlines with [Slug](https://github.com/EricLengyel/Slug). It ships as the opt-in `gl-flip/slug`.
 
 Every number below is from Chrome 159 (headless) on an Apple M4 Pro through ANGLE Metal, at 1440 × 900. Other GPUs will differ, and the results that did not hold here may hold there.
@@ -74,7 +74,20 @@ Each new variant links in the background on first use, and the fallback stands i
 
 `gl-flip/graph` is a small texture-node graph in the manner of [mini-gl](https://github.com/arthurcloche/mini-gl): a scene node, fullscreen shader nodes, a feedback node, and three effects built from them.
 
-GlFlip does not render through it. `transition()` has no option that routes the glass layer through a graph, and the lab only does so by calling the layer's internal `renderItems()` as the scene. Treat the module as a standalone utility until that hook exists. [#59](https://github.com/argyleink/gl-flip/issues/59) lists what the hook has to settle.
+`flip.attachGraph(build)` draws the glass layer through one. The benches below call the layer's internal `renderItems()` as the scene instead, which measures a pass without the rest of a flight.
+
+### On real flights
+
+[`tests/run-graph.mjs`](../tests/run-graph.mjs) flies real elements through `attachGraph()` in Chrome, on both tiers at DPR 1 and 2. It reads the glass back after every render and counts frames.
+
+- One copy pass attached: 0 difference in all 458 parity cases at both DPRs. `run-ab.mjs --suite=parity` runs them as `wt+copy`.
+- A trail at decay 0.9 draws 36 to 38 more frames after the last card goes home. Then every pixel of the glass is 0, the targets are freed, and a second passes with no render and no animation frame.
+- Bloom and goo hold no state and add no frames.
+- Also covered: attaching and detaching in flight, detaching while a trail fades, interrupted flights, a resize in flight, a lost and restored context, reduced motion and no WebGL2.
+
+The trail used to stop short of zero. Its target stores 8 bits, and at decay 0.84 a level of 3 rounds back to 3 (at 0.9, 4 stays 4), so a faint ghost stayed for good. It now rounds down.
+
+How long a trail needs is not guessed from its decay. While nothing moves, an occlusion query counts the pixels that differ between the feedback node's last two frames. That works for any feedback shader and needs no readback. The extra pass only runs after the springs rest.
 
 ### What a pass costs
 
@@ -183,6 +196,7 @@ node --test tests/*.test.js
 node tests/run-ab.mjs                     # parity, bench and playground sweep against the merge base
 node tests/run-ab.mjs --suite=parity
 node tests/run-ab.mjs --only=flat,rest --samples=9
+node tests/run-graph.mjs                  # attachGraph() on real flights
 node tests/run-benchmarks.mjs             # checks, pictures, graph and text benches
 ```
 
