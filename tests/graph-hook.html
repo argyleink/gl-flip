@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>attachGraph() checks</title>
+<style>
+  body { margin: 0; min-height: 100vh; background: #fff; font: 600 15px/1.3 system-ui, sans-serif; color: #111; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
+  button { font: inherit; padding: 8px 14px; }
+  #stage { position: relative; height: 560px; }
+  .card { position: absolute; left: 16px; width: 104px; height: 72px; box-sizing: border-box; padding: 12px; border-radius: 14px; color: #fff; }
+  .card.there { left: calc(100% - 120px); }
+  output { display: block; padding: 16px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+</style>
+<nav>
+  <button data-graph="none">None</button>
+  <button data-graph="trail">Trail</button>
+  <button data-graph="bloom">Bloom</button>
+  <button data-graph="goo">Goo</button>
+  <button id="move">Move</button>
+</nav>
+<div id="stage"></div>
+<output></output>
+<script type="module" src="./graph-hook.js"></script>
+</html>

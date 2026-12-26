@@ -30,7 +30,8 @@ Options (defaults): `contentFit: "preserve"`, `radiusMode: "auto"`, `vertexEffec
 - `setEffects()`, `setPhysics()`, `setMotionBlur()`, `setReducedMotionOverride()`, `dispose()`
 - `new DrawableSurface(stage, opts)`: live interactive HTML warped by a shader; `moveTo(el, {x, y, scale})`, `kick(el, vx, vy)`. Needs layout CSS, see README
 - `"gl-flip/slug"` (`./src/slug.js`): opt-in cards and text with no DOM, drawn from a TrueType file with the Slug algorithm. `loadTtf(url, { axes })`, `parseTtf(buffer, { axes })`, `new SlugSurface(stage, font, opts)` with `add(spec)`, `remove`, `moveTo`, `kick`, `setText(card, line, text)`, `setStyle`, `rectOf`, `hitTest`, `renderNow`, `dispose`. Lower level: `SlugCardRenderer`, `SlugFontAtlas`. Slower per frame than the DOM tiers, far less memory, nothing in the accessibility tree, no ligatures or complex scripts. See README
-- `"gl-flip/graph"` (`./src/graph.js`): opt-in texture-node render graph for a WebGL2 canvas you draw yourself (`RenderGraph`, `createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`). GlFlip's own transitions do not render through it
+- `"gl-flip/graph"` (`./src/graph.js`): opt-in texture-node render graph (`RenderGraph`, `createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`), for the glass layer through `attachGraph()` or a WebGL2 canvas you draw yourself
+- `attachGraph((gl, cards) => { const graph = new RenderGraph(gl); return graph.output(createTrailEffect(graph).connect("scene", graph.scene(cards))); })` draws the whole glass layer through a graph and returns a detach function. One graph at a time. The build function runs again after a lost context. Bloom and goo connect with `.connectScene(graph.scene(cards))`
 - `"gl-flip/debug"` (`./src/debug.js`): opt-in telemetry HUD. `attachDebugHUD(flip)` shows it and returns a function that removes it
 
 Vertex effects: `none`, `jelly`, `goo`, `cloth`, `perspective3d`, `pageCurl`, `shatter`, `rubberBand`.
@@ -81,6 +82,7 @@ A card can promote up to 32 layers. Promoted cards return home at rest. The root
 - [src/core/TtfParser.js](./src/core/TtfParser.js): lazy TrueType parser with `GPOS` kerning and variable-font tables
 - [src/core/SlugRenderer.js](./src/core/SlugRenderer.js): Slug glyphs and SDF card shells in one instanced draw
 - [src/core/SlugSurface.js](./src/core/SlugSurface.js): spring-driven card and text surface
+- [src/core/LayerGraph.js](./src/core/LayerGraph.js): `attachGraph()`, the glass layer as the scene of a graph
 - [src/core/RenderGraph.js](./src/core/RenderGraph.js): texture-node render graph with pooled targets
 
 ## Examples

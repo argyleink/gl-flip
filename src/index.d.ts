@@ -1,3 +1,5 @@
+import type { RenderGraph } from "./graph.js";
+
 interface SpringConfig {
   stiffness?: number;
   damping?: number;
@@ -148,6 +150,13 @@ export class GlFlip {
   release(el: HTMLElement): void;
   forget(el: HTMLElement): void;
   wake(): void;
+  /**
+   * Draws the whole glass layer through a graph from "gl-flip/graph". `build`
+   * returns the graph, with `graph.scene(cards)` as its scene. It runs once now
+   * and once more after a lost context. A second graph replaces the first.
+   * Returns a function that detaches it.
+   */
+  attachGraph(build: (gl: WebGL2RenderingContext, cards: (time: number) => void) => RenderGraph): () => void;
   setEffects(effects?: Effects): void;
   setPhysics(physics: Physics): void;
   setMotionBlur(amount: number): void;

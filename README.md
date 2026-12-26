@@ -130,6 +130,7 @@ On touch, the handle drags and the card body scrolls the page. For clickable car
 | `forget(el)` | Call before `el.remove()` to release the element and drop its cached textures and observers, even after the animation ends. |
 | `wake()` | Restart the loop after changing a driven body. |
 | `setEffects({ vertexEffect, fragmentEffect, gooDistance })`, `setPhysics(preset)`, `setMotionBlur(n)` | Change defaults at runtime. |
+| `attachGraph(build)` | Draw the whole glass layer through a [render graph](#rendergraph-gl-flipgraph): trails, bloom, goo across many cards. Returns a function that detaches it. |
 | `setReducedMotionOverride(bool)` | Force reduced motion. |
 | `dispose()` | Homes every element and removes listeners. |
 
@@ -275,7 +276,30 @@ What it costs and what it leaves out:
 
 An opt-in texture-node graph for a WebGL2 context: a scene node, fullscreen shader nodes, a feedback node and three effects built from them (`createTrailEffect`, `createBloomEffect`, `createGlobalGooEffect`). A scene connected straight to `output()` draws to the canvas with no target.
 
-GlFlip does not render through it. No option routes `transition()` through a graph ([#59](https://github.com/argyleink/gl-flip/issues/59) tracks that hook). It is a standalone utility for a canvas you draw yourself.
+**On GlFlip.** `flip.attachGraph(build)` draws everything on the glass layer through a graph: transitions, drags, magnetic and driven elements. `build(gl, cards)` returns the graph, and `graph.scene(cards)` is the layer.
+
+```js
+import { createGlFlip } from "./src/index.js";
+import { RenderGraph, createTrailEffect } from "./src/graph.js"; // or "gl-flip/graph"
+
+const flip = createGlFlip();
+const detach = flip.attachGraph((gl, cards) => {
+  const graph = new RenderGraph(gl);
+  return graph.output(createTrailEffect(graph, { decay: 0.9 }).connect("scene", graph.scene(cards)));
+});
+
+detach(); // back to drawing direct, also in the middle of a flight
+```
+
+- `build` runs once when you attach and once more after a lost WebGL context. To change a uniform later, keep the node from the latest run, call `setUniform()` on it, then `flip.wake()`.
+- One graph at a time. Attaching a second one replaces the first. To combine effects, connect them inside one graph.
+- A trail keeps drawing after the last spring rests until it has faded, then the loop sleeps. A feedback shader of your own works the same way: the GPU reports when its picture stops changing. Round what it keeps down (`floor(prev * 255.0 * decay) / 255.0`), or the last faint levels never reach zero. While only the graph is drawing, the `time` it gets stands still.
+- Decay is per frame, so a trail is shorter on a 120 Hz screen.
+- An effect covers what is on the glass. A card that has landed and gone home to the DOM no longer glows.
+- Reduced motion draws direct, and without WebGL2 `build` never runs.
+- Targets do not count toward `maxVramMB`, which limits snapshots. `graph.vramBytes` reports them and the HUD shows them. They are freed once nothing is on the glass and nothing is left to fade.
+
+**On a canvas of your own:**
 
 ```js
 import { RenderGraph, createBloomEffect } from "./src/graph.js"; // or "gl-flip/graph"
@@ -291,7 +315,7 @@ requestAnimationFrame(function tick(now) {
 });
 ```
 
-A pass costs tens of microseconds on an M4 Pro and a full-size target at DPR 2 costs 19.8 MB. Targets are pooled, so a chain of any length holds two. Passes leave blending on as `ONE, ONE_MINUS_SRC_ALPHA`.
+A pass costs tens of microseconds on an M4 Pro and a full-size target at DPR 2 costs 19.8 MB. Targets are pooled, so a chain of any length holds two. A trail holds three. `graph.settled()` says whether another `render()` would change the picture, for a loop that wants to stop, and `graph.release()` frees the targets until the next `render()`. Passes leave blending on as `ONE, ONE_MINUS_SRC_ALPHA`.
 
 ---
 
@@ -419,6 +443,7 @@ detach();                            // removes it, as does flip.dispose()
 | `src/core/SlugRenderer.js` | Slug glyphs and SDF card shells as one instanced draw in paint order, from curve, band and glyph tables that upload only the rows that changed. |
 | `src/core/SlugSurface.js` | Spring-driven card and text surface on the renderer: in-place text edits, hit testing, reduced motion. |
 | `src/graph.js` | Opt-in `"gl-flip/graph"` entry point: `RenderGraph`, its node classes, `resolveChunks`, and the trail, bloom and global goo effects. |
+| `src/core/LayerGraph.js` | `attachGraph()`: draws the glass layer as the scene of a page's graph, keeps a fading trail drawing and rebuilds after a lost context. Does not import the graph. |
 | `src/core/RenderGraph.js` | Texture-node graph with pooled targets, a feedback node, `<#category.name>` chunk injection and reusable sub-graphs. |
 | `src/core/Physics.js` | Closed-form damped harmonic oscillator springs (framerate independent), independent X/Y swoop configs, `0.1x` slow-motion debug preset, and `VelocityTracker`. |
 | `src/core/Parking.js` | Tier 1 parking: `<glflip-slot>` placeholders, batched `moveBefore` in/out of the glass canvas, cached fidelity verdicts, one-frame ghosts, orphan sweep. |

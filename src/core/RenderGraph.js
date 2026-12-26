@@ -100,6 +100,15 @@ function compileProgram(gl, vsSrc, fsSrc) {
   return prog;
 }
 
+/** A fullscreen program that reads uSrc from unit 0 and uPrev, if it has one, from unit 1. */
+function linkSamplers(gl, fsSrc) {
+  const program = compileProgram(gl, FULLSCREEN_VS, fsSrc);
+  gl.useProgram(program);
+  gl.uniform1i(gl.getUniformLocation(program, "uSrc"), 0);
+  gl.uniform1i(gl.getUniformLocation(program, "uPrev"), 1);
+  return program;
+}
+
 function createTarget(gl, width, height) {
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -176,6 +185,8 @@ export class GraphNode {
   outputTexture() {
     return this.target?.texture ?? null;
   }
+
+  release() {}
 
   dispose() {}
 }
@@ -319,11 +330,15 @@ export class FeedbackNode extends ShaderNode {
     if (toScreen) this.graph._present(dst.texture);
   }
 
-  dispose() {
+  release() {
     for (let i = 0; i < 2; i++) {
       disposeTarget(this.gl, this._pair[i]);
       this._pair[i] = null;
     }
+  }
+
+  dispose() {
+    this.release();
     super.dispose();
   }
 }
@@ -375,6 +390,19 @@ const COPY_FS = `#version 300 es
   void main() { fragColor = texture(uSrc, vUv); }
 `;
 
+// Draws a pixel only where two pictures differ
+const DIFF_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uSrc;
+  uniform sampler2D uPrev;
+  out vec4 fragColor;
+  void main() {
+    if (texture(uSrc, vUv) == texture(uPrev, vUv)) discard;
+    fragColor = vec4(1.0);
+  }
+`;
+
 export class RenderGraph {
   constructor(gl) {
     this.gl = gl;
@@ -391,6 +419,11 @@ export class RenderGraph {
     this._targets = [];
     this._free = new Map();
     this._copy = null;
+    // settled(): its program, its query, and whether an answer is on its way
+    this._diff = null;
+    this._query = null;
+    this._asked = false;
+    this._stale = false;
   }
 
   scene(drawFn, opts) {
@@ -465,18 +498,14 @@ export class RenderGraph {
 
   _present(texture) {
     const gl = this.gl;
-    if (!this._copy) {
-      const program = compileProgram(gl, FULLSCREEN_VS, COPY_FS);
-      this._copy = { program, uSrc: gl.getUniformLocation(program, "uSrc") };
-    }
+    this._copy ??= linkSamplers(gl, COPY_FS);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
     gl.disable(gl.BLEND);
-    gl.useProgram(this._copy.program);
+    gl.useProgram(this._copy);
     gl.bindVertexArray(this._emptyVao);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.uniform1i(this._copy.uSrc, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     releaseUnits(gl, 1);
     gl.enable(gl.BLEND);
@@ -499,6 +528,56 @@ export class RenderGraph {
     return this._order.length;
   }
 
+  /**
+   * Whether rendering the same scene again would draw the same picture, so a
+   * loop can stop. Always true without feedback nodes. With them the GPU counts
+   * the pixels that differ between their last two frames. That needs no
+   * readback, but the answer comes a frame or more later: false until then.
+   * `sceneChanged`: since the last call, so an answer on its way is out of date.
+   */
+  settled(sceneChanged = false) {
+    const held = this._order.filter((node) => node.persistent);
+    if (!held.length) return true;
+    const gl = this.gl;
+    this._stale ||= sceneChanged;
+    if (this._asked) {
+      if (!gl.getQueryParameter(this._query, gl.QUERY_RESULT_AVAILABLE)) return false;
+      this._asked = false;
+      if (!this._stale && !gl.getQueryParameter(this._query, gl.QUERY_RESULT)) return true;
+    }
+    this._diff ??= linkSamplers(gl, DIFF_FS);
+    this._query ??= gl.createQuery();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.BLEND);
+    gl.colorMask(false, false, false, false);
+    gl.useProgram(this._diff);
+    gl.bindVertexArray(this._emptyVao);
+    gl.beginQuery(gl.ANY_SAMPLES_PASSED, this._query);
+    for (const node of held) {
+      node._pair.forEach((target, unit) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, target?.texture ?? null);
+      });
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.endQuery(gl.ANY_SAMPLES_PASSED);
+    releaseUnits(gl, 2);
+    gl.bindVertexArray(null);
+    gl.colorMask(true, true, true, true);
+    gl.enable(gl.BLEND);
+    this._asked = true;
+    this._stale = false;
+    return false;
+  }
+
+  /** Frees every target, and with them what feedback nodes remember. The next render() starts over. */
+  release() {
+    this._dropTargets();
+    for (const node of this.nodes) node.release();
+    this._stale = true;
+  }
+
   /** Bytes held in render targets: the pool, plus each feedback node's own pair. */
   get vramBytes() {
     let sum = 0;
@@ -513,8 +592,11 @@ export class RenderGraph {
     this.nodes.length = 0;
     this._order.length = 0;
     this._output = null;
-    if (this._copy) this.gl.deleteProgram(this._copy.program);
-    this._copy = null;
+    if (this._copy) this.gl.deleteProgram(this._copy);
+    if (this._diff) this.gl.deleteProgram(this._diff);
+    if (this._query) this.gl.deleteQuery(this._query);
+    this._copy = this._diff = this._query = null;
+    this._asked = false;
     if (this._emptyVao) this.gl.deleteVertexArray(this._emptyVao);
   }
 }
@@ -532,7 +614,9 @@ export function createTrailEffect(graph, { decay = 0.84 } = {}) {
     out vec4 fragColor;
     void main() {
       vec4 cur = texture(uScene, vUv);
-      vec4 trail = texture(uPrev, vUv) * uDecay;
+      // Rounded down to what the target can store: rounded to nearest, the last
+      // few levels decay to themselves and the trail never goes away
+      vec4 trail = floor(texture(uPrev, vUv) * 255.0 * uDecay) / 255.0;
       // Premultiplied source-over: live cards sit crisp on top of decaying ghost trail
       fragColor = cur + trail * (1.0 - cur.a);
     }
