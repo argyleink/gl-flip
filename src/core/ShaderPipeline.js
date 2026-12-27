@@ -564,9 +564,12 @@ export class ShaderPipeline {
       }
 
       vec4 sampleBase(sampler2D tFrom, sampler2D tTo, vec2 uv, vec2 vel, float mixVal) {
-        if (mixVal >= 0.995) return sampleTex(tTo, uv, vel);
-        if (mixVal <= 0.005) return sampleTex(tFrom, uv, vel);
-        return mix(sampleTex(tFrom, uv, vel), sampleTex(tTo, uv, vel), smoothstep(0.0, 1.0, mixVal));
+        // One call per texture: the compiler inlines every call, blur taps and all,
+        // so a return for each end of the mix made programs slower to compile. The
+        // one kept is for a landed mix, which must not pay for the other texture.
+        vec4 cTo = sampleTex(tTo, uv, vel);
+        if (mixVal >= 0.995) return cTo;
+        return mix(sampleTex(tFrom, uv, vel), cTo, mixVal <= 0.005 ? 0.0 : smoothstep(0.0, 1.0, mixVal));
       }
 
       ${fSnippet}

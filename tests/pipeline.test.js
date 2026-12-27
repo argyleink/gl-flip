@@ -92,6 +92,9 @@ test("preset sources are unchanged by sharing GLSL with the internal programs", 
   assert.doesNotMatch(vsSource + fsSource, /\$\{/);
   assert.equal(fsSource.match(/float sdRoundedBox\(/g).length, 1);
   assert.match(fsSource, /float fbm\(/);
+  // Each call is inlined with its blur taps, so an extra one costs compile time
+  const base = fsSource.match(/vec4 sampleBase\([\s\S]*?\n      \}/)[0];
+  assert.deepEqual(base.match(/sampleTex\(\w+/g).sort(), ["sampleTex(tFrom", "sampleTex(tTo"]);
   assert.match(fsSource, /float mask = 1\.0 - smoothstep\(-aa, aa, sdf\);/);
   assert.match(fsSource, /sdRoundedBox\(localPx - uShadowGeom\.xy, shadowHalf, shadowR\)/);
 });
