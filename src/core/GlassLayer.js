@@ -66,6 +66,9 @@ export class GlassLayer {
     this._cssRect = { left: 0, top: 0, width: 1, height: 1 };
     this._dpr = this._pickDpr(window.innerWidth, window.innerHeight);
     this._viewportDirty = true;
+    this._drawn = 0; // cards in the last frame
+    this._held = false; // the canvas is larger than the window: see _holdSize()
+    this._rawDpr = 0;
     this._lastInnerW = 0;
     this._lastInnerH = 0;
 
@@ -97,6 +100,7 @@ export class GlassLayer {
     this._onContextLost = (e) => {
       e.preventDefault();
       this.contextLost = true;
+      this._drawn = 0;
       if (this.onContextLostCallback) this.onContextLostCallback();
     };
     this._onContextRestored = () => {
@@ -218,23 +222,36 @@ export class GlassLayer {
       return false;
     }
     this._viewportDirty = false;
-    // A resized or restored canvas may not keep element geometry: re-sync every
-    // parked hit box on its next draw instead of trusting the skip cache
-    if (this.parking) for (const rec of this.parking.records.values()) rec.hit = null;
     this._lastInnerW = iw;
     this._lastInnerH = ih;
 
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(1, rect.width || iw || 1);
-    const cssH = Math.max(1, rect.height || ih || 1);
-    const effectiveDpr = this._pickDpr(cssW, cssH);
+    const box = this._cssRect;
+    const raw = window.devicePixelRatio || 1;
+    let rect = this.canvas.getBoundingClientRect();
+    const held = !force && this._drawn > 0 && raw === this._rawDpr ? this._holdSize(rect, iw, ih) : null;
+    if (!held && this._held) {
+      this._held = false;
+      this.canvas.style.minWidth = this.canvas.style.minHeight = "";
+      rect = this.canvas.getBoundingClientRect();
+    }
+    this._rawDpr = raw;
+    const cssW = held ? held.w : Math.max(1, rect.width || iw || 1);
+    const cssH = held ? held.h : Math.max(1, rect.height || ih || 1);
+    const effectiveDpr = held ? this._dpr : this._pickDpr(cssW, cssH);
     const pxW = Math.max(1, Math.round(cssW * effectiveDpr));
     const pxH = Math.max(1, Math.round(cssH * effectiveDpr));
 
-    this._cssRect.left = rect.left;
-    this._cssRect.top = rect.top;
-    this._cssRect.width = cssW;
-    this._cssRect.height = cssH;
+    // A resized, moved or restored canvas may not keep element geometry: re-sync
+    // every parked hit box on its next draw instead of trusting the skip cache
+    if (this.parking && (force || rect.left !== box.left || rect.top !== box.top ||
+        cssW !== box.width || cssH !== box.height || effectiveDpr !== this._dpr)) {
+      for (const rec of this.parking.records.values()) rec.hit = null;
+    }
+
+    box.left = rect.left;
+    box.top = rect.top;
+    box.width = cssW;
+    box.height = cssH;
     this._dpr = effectiveDpr;
 
     if (this.canvas.width !== pxW || this.canvas.height !== pxH) {
@@ -246,6 +263,31 @@ export class GlassLayer {
     return false;
   }
 
+  /**
+   * Resizing a WebGL canvas waits for the GPU to catch up, and with cards in the
+   * air it has uploads and draws to get through first, on every resize event. So
+   * while cards are drawn, the canvas keeps its size when the window shrinks (the
+   * rest hangs off the edge) and grows with room to spare. fitViewport() ends it.
+   * Returns the canvas's CSS size, or null for the window's.
+   */
+  _holdSize(rect, iw, ih) {
+    const { width, height } = this._cssRect;
+    if (!this._held && rect.width === width && rect.height === height) return null;
+    const grow = (need, has) => (need > has ? Math.ceil(need * 1.125) : has);
+    const w = grow(rect.width, width);
+    const h = grow(rect.height, height);
+    if (w * h > 1.5 * iw * ih) return null; // a turned phone, or a much smaller window
+    this._held = true;
+    this.canvas.style.minWidth = `${w}px`;
+    this.canvas.style.minHeight = `${h}px`;
+    return { w, h };
+  }
+
+  /** The canvas back at the window's size, once nothing is drawn on it. */
+  fitViewport() {
+    if (this._held) this.syncViewport(true);
+  }
+
   resize() {
     this.syncViewport(true);
   }
@@ -255,6 +297,8 @@ export class GlassLayer {
     const gl = this.gl;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    this._drawn = 0;
+    this.fitViewport();
   }
 
   renderItems(items, nowSec, motionBlur = 0.6, gooDistance = 0) {
@@ -263,6 +307,7 @@ export class GlassLayer {
     const gl = this.gl;
     gl.clear(gl.COLOR_BUFFER_BIT);
     const count = items.length;
+    this._drawn = count;
     if (count === 0) return 0;
 
     // Sort only when out-of-order (common case: already in z order)

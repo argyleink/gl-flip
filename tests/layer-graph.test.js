@@ -14,6 +14,7 @@ function setup({ still = 0, lost = false } = {}) {
     canvas: new EventTarget(),
     gl: { isContextLost: () => state.lost },
     syncViewport: () => calls.push("size"),
+    fitViewport() {},
     renderItems: (items, time, blur, goo) => (calls.push(["cards", items.length, time, blur, goo]), items.length),
   };
   const build = (gl, cards) => {
@@ -146,4 +147,19 @@ test("without WebGL2 nothing is built", () => {
   flip.attachGraph(build)();
   assert.equal(state.builds, 0);
   assert.equal(flip._graph, null);
+});
+
+test("the canvas waits for the trail before it takes the window's size again", () => {
+  const { flip, glass, build } = setup({ still: 1 });
+  let fits = 0;
+  glass.fitViewport = () => fits++;
+  flip.attachGraph(build);
+  flip._sleeping = false; // release() of the last card between two frames
+  flip._draw([], 1000);
+  assert.equal(fits, 0);
+  flip._sleeping = true;
+  flip._draw([], 1016);
+  assert.equal(fits, 0, "still fading");
+  flip._draw([], 1032);
+  assert.equal(fits, 1);
 });

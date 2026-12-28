@@ -517,6 +517,8 @@ export class GlFlip {
       if (graph.fading) this._beforePaint.request();
     } else draws = this.glass.renderItems(ready, now * 0.001, blurAmt, distance);
     ready.length = 0;
+    // A new canvas size blanks it, so not while a graph may still show a trail
+    if (!this.active.size && (!graph || (this._sleeping && !graph.fading))) this.glass.fitViewport();
     this.hud?.report(this, draws);
     return draws;
   }
