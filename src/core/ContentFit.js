@@ -25,11 +25,16 @@ function relative(r, box) {
   return { x: r.left - box.x, y: r.top - box.y, w: r.width, h: r.height };
 }
 
-function textRun(el, box, range) {
+// One for all cards. A Range is live: until it is garbage collected, every DOM
+// change on the page has to update it, so one per card slows the page's own work.
+let range = null;
+
+function textRun(el, box) {
   let text;
   for (const node of el.childNodes) {
     if (node.nodeType !== 3 || !node.data.trim()) continue;
     if (text) return null;
+    range ??= document.createRange();
     range.selectNodeContents(node);
     const lines = range.getClientRects();
     if (lines.length !== 1) return null;
@@ -61,13 +66,12 @@ export function measureContent(el, box, cs) {
 
   const parts = new Map();
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
-  const range = document.createRange();
   let count = 0;
   for (let child = walker.nextNode(); child; child = walker.nextNode()) {
     if (++count > MAX_NODES || child.hasAttribute("drawable")) return null;
     if (!(child instanceof HTMLElement)) continue;
     const rect = relative(child.getBoundingClientRect(), box);
-    parts.set(child, { rect, parent: child.parentElement, text: textRun(child, box, range) });
+    parts.set(child, { rect, parent: child.parentElement, text: textRun(child, box) });
   }
   const rgb = (match) => match.slice(1).map((component) => Number(component) / 255);
   return { w: box.w, h: box.h, fill: rgb(fill), stroke: rgb(stroke), border, clip, parts };
