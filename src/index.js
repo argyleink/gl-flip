@@ -7,7 +7,7 @@ import { SpringRect, VelocityTracker, PHYSICS_PRESETS } from "./core/Physics.js"
 import { VERTEX_PRESETS, FRAGMENT_PRESETS, radiusPx, cornerRadii } from "./core/ShaderPipeline.js";
 import { Spring } from "./core/Physics.js";
 import { clampShift } from "./core/Scroll.js";
-import { measureContent, planContent, uniformRadius } from "./core/ContentFit.js";
+import { planContent, readContent, reuseContent, uniformRadius } from "./core/ContentFit.js";
 import { Promotion } from "./core/Promotion.js";
 import { isHeld } from "./core/TexturePool.js";
 import { BeforePaint } from "./core/BeforePaint.js";
@@ -907,7 +907,7 @@ export class GlFlip {
           rect: { ...existing.spring.current, corners: existing.spring.current.corners?.slice() ?? null },
           authoredRadius: existing.spring.radius?.value,
           content: interrupted.get(el) ?? (preserve && !existing.inTransition && !existing.driven
-            ? measureContent(el, this._measureBox(el), getComputedStyle(el)) : null),
+            ? readContent(el, this._measureBox(el), getComputedStyle(el)) : null),
           interrupted: true,
           fromReady: cached && wantPreSnapshot,
           hadValidCache: cached,
@@ -926,7 +926,8 @@ export class GlFlip {
         // Only snapshot here when contentChanged/forceUpload needs a pre-mutation capture.
         let fromReady = false;
         let hadValidCache = false;
-        if (pool && this._isOnScreen(rect)) {
+        const visible = this._isOnScreen(rect);
+        if (pool && visible) {
           if (wantPreSnapshot) {
             if (!pool.hasValidTexture(el)) pool.upload(el, { force: true, upgrade: false });
             pool.snapshotToFrom(el);
@@ -936,7 +937,7 @@ export class GlFlip {
           }
         }
         const authoredRadius = uniformRadius(cs) ? rawR : undefined;
-        const content = preserve && cs.opacity === "1" ? measureContent(el, box, cs) : null;
+        const content = preserve && cs.opacity === "1" ? (visible ? readContent : reuseContent)(el, box, cs) : null;
         const scroller = this._scrollerOf(el, cs, scrollers);
         snapshot.set(el, { rect, interrupted: false, fromReady, hadValidCache, authoredRadius, content, scroller });
       }
@@ -1062,7 +1063,7 @@ export class GlFlip {
       }
       let plan = null;
       if (resized && useHic && preserve && info.content && (info.interrupted || cs.opacity === "1")) {
-        const last = measureContent(el, box, cs);
+        const last = readContent(el, box, cs);
         if (last && !Array.from(last.parts.keys()).some((node) => snapshot.has(node))) {
           plan = planContent(el, info.content, last, opts, this.glass.pool);
         }

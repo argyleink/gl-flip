@@ -74,7 +74,51 @@ export function measureContent(el, box, cs) {
     parts.set(child, { rect, parent: child.parentElement, text: textRun(child, box) });
   }
   const rgb = (match) => match.slice(1).map((component) => Number(component) / 255);
-  return { w: box.w, h: box.h, fill: rgb(fill), stroke: rgb(stroke), border, clip, parts };
+  return { w: box.w, h: box.h, color: fill.input, fill: rgb(fill), stroke: rgb(stroke), border, clip, parts };
+}
+
+// Last measurement of each card, for the next capture() that finds it offscreen
+const measured = new WeakMap();
+
+/** measureContent(), kept for reuseContent(). */
+export function readContent(el, box, cs) {
+  const content = measureContent(el, box, cs);
+  if (content) measured.set(el, { content, name: el.getAttribute("class"), text: el.textContent });
+  else measured.delete(el);
+  return content;
+}
+
+/**
+ * readContent() for a card nobody can see. Most of capture() goes to reading
+ * styles and text boxes that only a card resizing into view ever needs. So a
+ * card with the same size, class, color, text and child boxes as last time
+ * gets its last measurement back.
+ */
+export function reuseContent(el, box, cs) {
+  const old = measured.get(el);
+  return old && !box.angle && unchanged(el, box, cs, old) ? old.content : readContent(el, box, cs);
+}
+
+const same = (a, b) => Math.abs(a - b) < 0.1; // equal grid columns differ by 1/64px
+
+function unchanged(el, box, cs, { content, name, text }) {
+  const { w, h, color, parts } = content;
+  if (!same(box.w, w) || !same(box.h, h) || el.getAttribute("class") !== name ||
+      cs.backgroundColor !== color || el.textContent !== text) return false;
+  let count = 0;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+  for (let child = walker.nextNode(); child; child = walker.nextNode()) {
+    if (!(child instanceof HTMLElement)) continue;
+    const old = parts.get(child);
+    if (old?.parent !== child.parentElement) return false;
+    const r = child.getBoundingClientRect();
+    if (!same(r.width, old.rect.w) || !same(r.height, old.rect.h)) return false;
+    // A display: none child has no box: its rect is all zeros wherever the card is
+    if ((r.width || r.height) &&
+        (!same(r.left - box.x, old.rect.x) || !same(r.top - box.y, old.rect.y))) return false;
+    count++;
+  }
+  return count === parts.size;
 }
 
 function valid(r) {
