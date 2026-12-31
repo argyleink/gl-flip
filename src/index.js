@@ -260,6 +260,12 @@ export class GlFlip {
       // no cover for a frame its scroller hides anyway, a raster for one it cuts
       const clip = t.clipRect ? this._clipCover(t.spring.current, t.clipRect) : 1;
       if (clip === 0) continue;
+      // Most cards of a long list fly in from off screen, where nobody can see a
+      // cover. Wait for the snapshot as if there was one, without making it.
+      if (!this._isOnScreen(t.spring.current)) {
+        t.ghost = true;
+        continue;
+      }
       if (clip === 1 && parking.ghost(t.el, { ...t.spring.current })) {
         t.ghost = true;
         ghosts = true;

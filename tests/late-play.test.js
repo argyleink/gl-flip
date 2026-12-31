@@ -187,7 +187,7 @@ test("a fade covers its first frame with the old picture, not a clone of the new
     let ghosts = 0;
     const flip = Object.assign(Object.create(GlFlip.prototype), {
       stats: { frames: 0 },
-      glass: { pool: { hasCover: () => false, hasTexture: () => true } },
+      glass: { _cssRect: { width: 400, height: 800 }, pool: { hasCover: () => false, hasTexture: () => true } },
       _parking: () => ({ parkMany: () => new Set(), ghost: () => ++ghosts, alignGhosts() {} }),
       _look: () => null,
     });
@@ -197,4 +197,30 @@ test("a fade covers its first frame with the old picture, not a clone of the new
   assert.equal(ghosted(0, {}), 0);
   assert.equal(ghosted(0, null), 1);
   assert.equal(ghosted(1, {}), 1);
+});
+
+test("a card that starts off screen waits for its snapshot without a cover", () => {
+  const park = (y, clonable = true) => {
+    const made = [];
+    const flip = Object.assign(Object.create(GlFlip.prototype), {
+      stats: { frames: 0 },
+      glass: {
+        _cssRect: { width: 400, height: 800 },
+        pool: { hasCover: () => false, hasTexture: () => false, upload: () => made.push("raster") },
+      },
+      _parking: () => ({
+        parkMany: () => new Set(), ghost: () => clonable && made.push("ghost"), alignGhosts() {},
+      }),
+      _look: () => null,
+    });
+    const track = { el: {}, spring: new SpringRect({ ...BOX, y }), texEntry: {} };
+    flip._parkTracks([track]);
+    // ghost: not drawn before its snapshot, and rasterized if that never comes
+    return [made.join(), Boolean(track.ghost)];
+  };
+  assert.deepEqual(park(700), ["ghost", true]);
+  assert.deepEqual(park(700, false), ["raster", false]);
+  assert.deepEqual(park(840), ["ghost", true], "its shadow can still show");
+  assert.deepEqual(park(2000), ["", true]);
+  assert.deepEqual(park(-2000, false), ["", true]);
 });

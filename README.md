@@ -370,7 +370,7 @@ Tested: `display: none` on a parked element drops its paint record, so there is 
 
 ### Handoffs (no blank or doubled frame)
 
-WebGL drawing done inside the canvas `paint` event is presented a frame late. In the frame where elements move into the canvas, it is not presented at all. GlFlip therefore draws in `requestAnimationFrame`, uploading the snapshot recorded in the previous frame. The single move-in frame is covered by the first of these that applies:
+WebGL drawing done inside the canvas `paint` event is presented a frame late. In the frame where elements move into the canvas, it is not presented at all. GlFlip therefore draws in `requestAnimationFrame`, uploading the snapshot recorded in the previous frame. The single move-in frame is covered by the first of these that applies (a card that starts off screen needs no cover, so it gets neither 2 nor 3):
 
 1. The element's cached texture, if it is still valid (any warm transition).
 2. A one-frame *ghost*: an inert, `aria-hidden`, id-less clone in the element's own parent, positioned where the GL frame would draw it.
